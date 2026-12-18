@@ -16,6 +16,7 @@ using SkiliteScholar.Application.Settings;
 using SkiliteScholar.Application.Sources;
 using SkiliteScholar.Application.Templates;
 using SkiliteScholar.Application.Workspaces;
+using SkiliteScholar.Application.Writer;
 using SkiliteScholar.Domain.AI;
 using SkiliteScholar.Infrastructure.AI;
 using SkiliteScholar.Infrastructure.AI.Adapters;
@@ -33,6 +34,7 @@ using SkiliteScholar.Infrastructure.Sources;
 using SkiliteScholar.Infrastructure.Storage;
 using SkiliteScholar.Infrastructure.Templates;
 using SkiliteScholar.Infrastructure.Workspaces;
+using SkiliteScholar.Infrastructure.Writer;
 
 namespace SkiliteScholar.Infrastructure;
 
@@ -104,6 +106,11 @@ public static class DependencyInjection
         services.AddSingleton<ITemplateFileImporter, UnifiedTemplateFileImporter>();
         services.AddSingleton<IResearchTemplateService, ResearchTemplateService>();
         services.AddSingleton<IResearchTemplateContextService, ResearchTemplateContextService>();
+
+        // Phase 7A: Native WPF Research Writer persistent document service & Phase 7B AI bridge
+        services.AddSingleton<ResearchDocumentService>();
+        services.AddSingleton<IResearchDocumentService>(sp => sp.GetRequiredService<ResearchDocumentService>());
+        services.AddSingleton<IResearchWriterAiExtensionPoint>(sp => sp.GetRequiredService<ResearchDocumentService>());
 
         // Phase 5: Academic Source Library, Project Evidence, Document Processing & RAG Preparation
         services.AddSingleton<IDocumentTextExtractor, DocumentTextExtractor>();

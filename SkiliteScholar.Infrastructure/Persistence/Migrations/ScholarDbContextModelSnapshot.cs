@@ -2492,6 +2492,176 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                     b.ToTable("Workspaces", (string)null);
                 });
 
+            modelBuilder.Entity("SkiliteScholar.Domain.Writer.ResearchDocument", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ActiveTemplateId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ActiveTemplateRevision")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ConcurrencyVersion")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FormattingJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("LastSavedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Subtitle")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("TotalCharacterCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("TotalWordCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("UpdatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId")
+                        .IsUnique();
+
+                    b.ToTable("ResearchDocuments");
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Writer.ResearchDocumentRecoverySnapshot", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CapturedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PlainTextSnapshot")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ResearchDocumentId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("SectionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("StructuredContentJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("WordCount")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ResearchDocumentId", "SectionId")
+                        .IsUnique();
+
+                    b.ToTable("ResearchDocumentRecoverySnapshots");
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Writer.ResearchDocumentSection", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("CharacterCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("CitationProvenanceJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Classification")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("CompletionStatus")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ConcurrencyVersion")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ContentFormatVersion")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DisplayNumber")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DisplayOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsArchivedByTemplateSync")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("LastSavedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("NestingLevel")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid?>("ParentSectionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PlainTextSnapshot")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ResearchDocumentId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("StructuredContentJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("TemplateSectionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("WordCount")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ResearchDocumentId", "DisplayOrder");
+
+                    b.HasIndex("ResearchDocumentId", "TemplateSectionId");
+
+                    b.ToTable("ResearchDocumentSections");
+                });
+
             modelBuilder.Entity("SkiliteScholar.Domain.AI.AiModelAssignment", b =>
                 {
                     b.HasOne("SkiliteScholar.Domain.AI.AiProviderProfile", "ProviderProfile")
@@ -3146,6 +3316,35 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                     b.Navigation("Owner");
                 });
 
+            modelBuilder.Entity("SkiliteScholar.Domain.Writer.ResearchDocument", b =>
+                {
+                    b.HasOne("SkiliteScholar.Domain.Workspaces.Workspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Writer.ResearchDocumentRecoverySnapshot", b =>
+                {
+                    b.HasOne("SkiliteScholar.Domain.Writer.ResearchDocument", null)
+                        .WithMany()
+                        .HasForeignKey("ResearchDocumentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Writer.ResearchDocumentSection", b =>
+                {
+                    b.HasOne("SkiliteScholar.Domain.Writer.ResearchDocument", "ResearchDocument")
+                        .WithMany("Sections")
+                        .HasForeignKey("ResearchDocumentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ResearchDocument");
+                });
+
             modelBuilder.Entity("SkiliteScholar.Domain.AI.AiProviderProfile", b =>
                 {
                     b.Navigation("Models");
@@ -3222,6 +3421,11 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("SkiliteScholar.Domain.Templates.SectionCustomField", b =>
                 {
                     b.Navigation("Options");
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Writer.ResearchDocument", b =>
+                {
+                    b.Navigation("Sections");
                 });
 #pragma warning restore 612, 618
         }

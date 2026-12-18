@@ -126,13 +126,16 @@ docker compose -f dev-oidc/docker-compose.yml up -d
 dotnet test SkiliteScholar.sln --verbosity minimal
 ```
 
-All 185 automated tests (`154` Desktop + `31` Cloud) run offline using in-memory/isolated SQLite databases, fake AI providers, and mock Paystack gateways.
+All 191 automated tests (`160` Desktop + `31` Cloud) run offline using in-memory/isolated SQLite databases, fake AI providers, and mock Paystack gateways.
 
 ---
 
 ## Current Implementation Status
 
-- **Completed:** Phases 1 through 6F-B plus Final Corrective Sprint (Guest Mode, Starter Default, Centralized Feature Authorization, Passwordless Auth & ECDSA P-256 Device PoP, Monthly/Annual Subscriptions, 12-Month Credit Scheduling, Multi-Provider AI Registry, Local SQLite RAG, Research Context Engine, PDF/DOCX Template Engine, Cloud Workspace Sync & Backups).
+- **Completed:** Phases 1 through 7A:
+  - Passwordless TOTP authentication, Guest Mode, Starter Default, Centralized Feature Authorization, and ECDSA P-256 Device Proof-of-Possession.
+  - Researcher-owned workspaces, Research Starter, Dynamic PDF/DOCX Template Engine, Academic Source & Project Evidence Libraries, Local SQLite RAG, Research Context Engine, Multi-Provider AI Registry, Monthly/Annual Subscriptions & 12-Month Credit Scheduling, Cloud Workspace Sync & Backups.
+  - **Phase 7A — Native WPF Research Writer:** Template-driven hierarchical manuscript outline, Word-like rich-text editor (`FlowDocument` + safe XAML-free versioned JSON v1 persistence), independent Light Paper / Follow Theme toggle, debounced autosave + crash recovery snapshots, non-destructive template sync with archive confirmation, validated local image & table insertion, and Saved AI Draft insertion with citation provenance preservation.
 - **Next Planned Milestones:**
-  - **Phase 6G:** Server-side Administration & Commercial Policy Management Dashboard.
-  - **Phase 7+:** Rich-text Research Writer, Diagram Studio, Citation/Bibliography Formatter (IEEE/APA/Harvard), Document Export, and future integration with the shared Java commercial backend (see [docs/FUTURE_JAVA_INTEGRATION.md](docs/FUTURE_JAVA_INTEGRATION.md)).
+  - **Phase 7B+:** Context-aware AI Draft Assistant inside the Research Writer, Diagram Studio, Citation/Bibliography Formatter (IEEE/APA/Harvard), and DOCX/PDF Manuscript Export.
+  - **Deferred Until After Examinations:** Server-side Administration & Commercial Policy Management Portal (Phase 6G) and full commercialization migration to the shared Java backend (see [docs/FUTURE_JAVA_INTEGRATION.md](docs/FUTURE_JAVA_INTEGRATION.md)).

@@ -3,11 +3,706 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             xmlns:controls="clr-namespace:SkiliteScholar.Desktop.Controls"
              xmlns:pages="clr-namespace:SkiliteScholar.Desktop.ViewModels.Pages"
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance Type=pages:ResearchWriterViewModel}"
-             d:DesignWidth="1000" d:DesignHeight="700">
-    <controls:ModuleOverview>
-    </controls:ModuleOverview>
+             d:DesignWidth="1280" d:DesignHeight="800"
+             Background="{DynamicResource Brush.Background}">
+
+    <UserControl.InputBindings>
+        <KeyBinding Key="S" Modifiers="Control" Command="{Binding SaveNowCommand}" />
+        <KeyBinding Key="F" Modifiers="Control" Command="{Binding ToggleFindReplaceCommand}" />
+        <KeyBinding Key="H" Modifiers="Control" Command="{Binding ToggleFindReplaceCommand}" />
+    </UserControl.InputBindings>
+
+    <UserControl.Resources>
+        <Style x:Key="WriterToolbarButton" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="7,4" />
+            <Setter Property="MinHeight" Value="28" />
+            <Setter Property="MinWidth" Value="28" />
+            <Setter Property="Margin" Value="1,2" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="4"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Hover}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Border}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Pressed}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ToolbarDivider" TargetType="Border">
+            <Setter Property="Width" Value="1" />
+            <Setter Property="Height" Value="20" />
+            <Setter Property="Margin" Value="5,2" />
+            <Setter Property="Background" Value="{DynamicResource Brush.Border}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <HierarchicalDataTemplate x:Key="OutlineNodeTemplate"
+                                  DataType="{x:Type pages:WriterOutlineNodeViewModel}"
+                                  ItemsSource="{Binding Children}">
+            <Grid Margin="0,2">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Orientation="Vertical" Margin="0,0,6,0">
+                    <TextBlock Text="{Binding DisplayHeading}"
+                               Foreground="{DynamicResource Brush.Text.Primary}"
+                               FontSize="12.5"
+                               FontWeight="Medium"
+                               TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding DisplayHeading}" />
+                    <TextBlock Text="{Binding StatusBadgeText}"
+                               Foreground="{DynamicResource Brush.Text.Secondary}"
+                               FontSize="10.5" />
+                </StackPanel>
+                <Border Grid.Column="1"
+                        Background="{DynamicResource Brush.SurfaceAlt}"
+                        BorderBrush="{DynamicResource Brush.Border}"
+                        BorderThickness="1"
+                        CornerRadius="4"
+                        Padding="5,1"
+                        VerticalAlignment="Center">
+                    <TextBlock Text="{Binding WordCountDisplay}"
+                               FontSize="10.5"
+                               Foreground="{DynamicResource Brush.Text.Secondary}" />
+                </Border>
+            </Grid>
+        </HierarchicalDataTemplate>
+    </UserControl.Resources>
+
+    <Grid>
+        <!-- No Active Workspace State -->
+        <Border Visibility="{Binding HasActiveWorkspace, Converter={StaticResource InverseBoolToVisibility}}"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                MaxWidth="520"
+                Padding="32"
+                Background="{DynamicResource Brush.Surface}"
+                BorderBrush="{DynamicResource Brush.Border}"
+                BorderThickness="1"
+                CornerRadius="10">
+            <StackPanel HorizontalAlignment="Center">
+                <TextBlock Text="Research Writer"
+                           FontSize="20"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource Brush.Text.Primary}"
+                           HorizontalAlignment="Center" />
+                <TextBlock Text="Select or create a research workspace to initialize your template-driven manuscript and begin writing."
+                           Margin="0,10,0,20"
+                           TextWrapping="Wrap"
+                           TextAlignment="Center"
+                           Foreground="{DynamicResource Brush.Text.Secondary}" />
+                <Button Content="Open Workspaces"
+                        Style="{StaticResource Button.Primary}"
+                        Command="{Binding OpenWorkspacesCommand}"
+                        HorizontalAlignment="Center" />
+            </StackPanel>
+        </Border>
+
+        <!-- Main Workspace Research Writer -->
+        <Grid Visibility="{Binding HasActiveWorkspace, Converter={StaticResource BoolToVisibility}}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- Top Document Header Bar -->
+            <Border Grid.Row="0"
+                    Background="{DynamicResource Brush.Surface}"
+                    BorderBrush="{DynamicResource Brush.Border}"
+                    BorderThickness="0,0,0,1"
+                    Padding="14,10">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Orientation="Vertical" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="RESEARCH WRITER"
+                                       FontSize="10.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Brush.Accent}"
+                                       Margin="0,0,8,0"
+                                       VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding WorkspaceTitle}"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource Brush.Text.Secondary}"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding DocumentTitle}"
+                                   FontSize="16"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Brush.Text.Primary}"
+                                   TextTrimming="CharacterEllipsis"
+                                   Margin="0,2,0,0" />
+                    </StackPanel>
+
+                    <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="Outline"
+                                Style="{StaticResource Button.Secondary}"
+                                MinHeight="30" Padding="10,4" Margin="0,0,6,0"
+                                Command="{Binding ToggleLeftPanelCommand}"
+                                ToolTip="Toggle document outline panel" />
+                        <Button Content="Context &amp; Drafts"
+                                Style="{StaticResource Button.Secondary}"
+                                MinHeight="30" Padding="10,4" Margin="0,0,6,0"
+                                Command="{Binding ToggleRightPanelCommand}"
+                                ToolTip="Toggle template guidance and saved AI drafts panel" />
+                        <Button Content="Paper Mode"
+                                Style="{StaticResource Button.Secondary}"
+                                MinHeight="30" Padding="10,4" Margin="0,0,6,0"
+                                Command="{Binding TogglePaperAppearanceCommand}"
+                                ToolTip="Toggle between classic Light Paper and application theme surface" />
+                        <Button Content="Sync Template"
+                                Style="{StaticResource Button.Secondary}"
+                                MinHeight="30" Padding="10,4" Margin="0,0,6,0"
+                                Command="{Binding SyncWithTemplateCommand}"
+                                IsEnabled="{Binding CanEdit}"
+                                Visibility="{Binding HasTemplateUpdateAvailable, Converter={StaticResource BoolToVisibility}}"
+                                ToolTip="Synchronize headings with updated active research template" />
+                        <Button Content="Save (Ctrl+S)"
+                                Style="{StaticResource Button.Primary}"
+                                MinHeight="30" Padding="12,4"
+                                IsEnabled="{Binding CanEdit}"
+                                Command="{Binding SaveNowCommand}" />
+                    </WrapPanel>
+                </Grid>
+            </Border>
+
+            <!-- Archived Workspace Read-Only Banner -->
+            <Border Grid.Row="1"
+                    Visibility="{Binding IsReadOnly, Converter={StaticResource BoolToVisibility}}"
+                    Background="{DynamicResource Brush.WarningSubtle}"
+                    BorderBrush="{DynamicResource Brush.WarningBorder}"
+                    BorderThickness="0,0,0,1"
+                    Padding="14,7">
+                <TextBlock Text="This workspace is archived. You can read your research manuscript, but editing and saving are disabled until the workspace is restored."
+                           Foreground="{DynamicResource Brush.WarningText}"
+                           FontSize="12.5"
+                           TextWrapping="Wrap" />
+            </Border>
+
+            <!-- Interrupted Session Crash Recovery Banner -->
+            <Border Grid.Row="2"
+                    Visibility="{Binding HasPendingRecovery, Converter={StaticResource BoolToVisibility}}"
+                    Background="{DynamicResource Brush.InfoSubtle}"
+                    BorderBrush="{DynamicResource Brush.InfoBorder}"
+                    BorderThickness="0,0,0,1"
+                    Padding="14,8">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0"
+                               Text="{Binding RecoveryBannerMessage}"
+                               Foreground="{DynamicResource Brush.InfoText}"
+                               VerticalAlignment="Center"
+                               TextWrapping="Wrap"
+                               FontSize="12.5" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="12,0,0,0">
+                        <Button Content="Restore Edits"
+                                Style="{StaticResource Button.Primary}"
+                                MinHeight="28" Padding="10,3" Margin="0,0,6,0"
+                                Command="{Binding RestoreRecoveryCommand}" />
+                        <Button Content="Discard"
+                                Style="{StaticResource Button.Secondary}"
+                                MinHeight="28" Padding="10,3"
+                                Command="{Binding DiscardRecoveryCommand}" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Three-Panel Responsive Workspace -->
+            <Grid Grid.Row="3">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <!-- LEFT PANEL: Template-Driven Document Outline -->
+                <Border Grid.Column="0"
+                        Width="265"
+                        Visibility="{Binding IsLeftPanelExpanded, Converter={StaticResource BoolToVisibility}}"
+                        Background="{DynamicResource Brush.Surface}"
+                        BorderBrush="{DynamicResource Brush.Border}"
+                        BorderThickness="0,0,1,0">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <Border Grid.Row="0" Padding="12,10" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,0,1">
+                            <Grid>
+                                <TextBlock Text="Document Outline"
+                                           FontWeight="SemiBold"
+                                           FontSize="13"
+                                           Foreground="{DynamicResource Brush.Text.Primary}"
+                                           VerticalAlignment="Center" />
+                                <Button Content="Sync"
+                                        Style="{StaticResource WriterToolbarButton}"
+                                        HorizontalAlignment="Right"
+                                        Command="{Binding SyncWithTemplateCommand}"
+                                        ToolTip="Check for template updates" />
+                            </Grid>
+                        </Border>
+
+                        <TreeView x:Name="OutlineTreeView"
+                                  Grid.Row="1"
+                                  ItemsSource="{Binding OutlineRoots}"
+                                  ItemTemplate="{StaticResource OutlineNodeTemplate}"
+                                  Background="Transparent"
+                                  BorderThickness="0"
+                                  Padding="6"
+                                  SelectedItemChanged="OnOutlineSelectedItemChanged">
+                            <TreeView.ItemContainerStyle>
+                                <Style TargetType="TreeViewItem">
+                                    <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+                                    <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
+                                    <Setter Property="Padding" Value="4,3" />
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                </Style>
+                            </TreeView.ItemContainerStyle>
+                        </TreeView>
+
+                        <Border Grid.Row="2"
+                                Padding="12,9"
+                                Background="{DynamicResource Brush.SurfaceAlt}"
+                                BorderBrush="{DynamicResource Brush.Border}"
+                                BorderThickness="0,1,0,0">
+                            <Grid>
+                                <StackPanel Orientation="Vertical">
+                                    <TextBlock Foreground="{DynamicResource Brush.Text.Primary}" FontSize="12" FontWeight="SemiBold">
+                                        <Run Text="Manuscript: " />
+                                        <Run Text="{Binding DocumentTotalWordCount, StringFormat={}{0:N0}, Mode=OneWay}" />
+                                        <Run Text=" words" />
+                                    </TextBlock>
+                                    <TextBlock Foreground="{DynamicResource Brush.Text.Secondary}" FontSize="11">
+                                        <Run Text="{Binding DocumentTotalCharacterCount, StringFormat={}{0:N0}, Mode=OneWay}" />
+                                        <Run Text=" characters" />
+                                    </TextBlock>
+                                </StackPanel>
+                                <Button Content="Templates"
+                                        Style="{StaticResource WriterToolbarButton}"
+                                        HorizontalAlignment="Right"
+                                        VerticalAlignment="Center"
+                                        Command="{Binding OpenTemplatesCommand}" />
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Border>
+
+                <GridSplitter Grid.Column="1"
+                              Width="4"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Stretch"
+                              Background="Transparent"
+                              Visibility="{Binding IsLeftPanelExpanded, Converter={StaticResource BoolToVisibility}}" />
+
+                <!-- CENTRE PANEL: Word-Like Formatting Toolbar + Paper Canvas + Status Bar -->
+                <Grid Grid.Column="2">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Formatting Toolbar (WrapPanel ensures zero clipped buttons) -->
+                    <Border Grid.Row="0"
+                            Background="{DynamicResource Brush.Surface}"
+                            BorderBrush="{DynamicResource Brush.Border}"
+                            BorderThickness="0,0,0,1"
+                            Padding="10,6">
+                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="Undo" Style="{StaticResource WriterToolbarButton}" Click="OnUndoClick" ToolTip="Undo (Ctrl+Z)" />
+                            <Button Content="Redo" Style="{StaticResource WriterToolbarButton}" Click="OnRedoClick" ToolTip="Redo (Ctrl+Y)" />
+                            <Border Style="{StaticResource ToolbarDivider}" />
+
+                            <Button Content="Cut" Style="{StaticResource WriterToolbarButton}" Click="OnCutClick" ToolTip="Cut (Ctrl+X)" />
+                            <Button Content="Copy" Style="{StaticResource WriterToolbarButton}" Click="OnCopyClick" ToolTip="Copy (Ctrl+C)" />
+                            <Button Content="Paste" Style="{StaticResource WriterToolbarButton}" Click="OnPasteClick" ToolTip="Paste (Ctrl+V)" />
+                            <Border Style="{StaticResource ToolbarDivider}" />
+
+                            <ComboBox x:Name="HeadingStyleCombo"
+                                      Width="106" Height="28" Margin="2"
+                                      SelectionChanged="OnHeadingStyleChanged"
+                                      ToolTip="Paragraph Heading Style">
+                                <ComboBoxItem Content="Normal" Tag="normal" IsSelected="True" />
+                                <ComboBoxItem Content="Heading 1" Tag="h1" />
+                                <ComboBoxItem Content="Heading 2" Tag="h2" />
+                                <ComboBoxItem Content="Heading 3" Tag="h3" />
+                            </ComboBox>
+
+                            <ComboBox x:Name="FontFamilyCombo"
+                                      Width="136" Height="28" Margin="2"
+                                      ItemsSource="{Binding FontFamilies}"
+                                      SelectedItem="{Binding SelectedFontFamily, Mode=TwoWay}"
+                                      SelectionChanged="OnFontFamilyChanged"
+                                      ToolTip="Font Family" />
+
+                            <ComboBox x:Name="FontSizeCombo"
+                                      Width="58" Height="28" Margin="2"
+                                      ItemsSource="{Binding FontSizes}"
+                                      SelectedItem="{Binding SelectedFontSize, Mode=TwoWay}"
+                                      SelectionChanged="OnFontSizeChanged"
+                                      ToolTip="Font Size (pt)" />
+
+                            <Border Style="{StaticResource ToolbarDivider}" />
+
+                            <Button Content="B" FontWeight="Bold" Style="{StaticResource WriterToolbarButton}" Click="OnBoldClick" ToolTip="Bold (Ctrl+B)" />
+                            <Button Content="I" FontStyle="Italic" Style="{StaticResource WriterToolbarButton}" Click="OnItalicClick" ToolTip="Italic (Ctrl+I)" />
+                            <Button Style="{StaticResource WriterToolbarButton}" Click="OnUnderlineClick" ToolTip="Underline (Ctrl+U)">
+                                <TextBlock Text="U" TextDecorations="Underline" />
+                            </Button>
+
+                            <ComboBox x:Name="TextColorCombo"
+                                      Width="88" Height="28" Margin="2"
+                                      SelectionChanged="OnTextColorChanged"
+                                      ToolTip="Text Colour">
+                                <ComboBoxItem Content="Auto Ink" Tag="" IsSelected="True" />
+                                <ComboBoxItem Content="Navy" Tag="#142238" />
+                                <ComboBoxItem Content="Blue" Tag="#2563EB" />
+                                <ComboBoxItem Content="Crimson" Tag="#B91C1C" />
+                                <ComboBoxItem Content="Forest" Tag="#15803D" />
+                                <ComboBoxItem Content="Slate" Tag="#475569" />
+                            </ComboBox>
+
+                            <ComboBox x:Name="HighlightColorCombo"
+                                      Width="92" Height="28" Margin="2"
+                                      SelectionChanged="OnHighlightColorChanged"
+                                      ToolTip="Highlight Colour">
+                                <ComboBoxItem Content="No Highlight" Tag="" IsSelected="True" />
+                                <ComboBoxItem Content="Yellow" Tag="#FEF08A" />
+                                <ComboBoxItem Content="Mint" Tag="#BBF7D0" />
+                                <ComboBoxItem Content="Sky" Tag="#BAE6FD" />
+                                <ComboBoxItem Content="Peach" Tag="#FED7AA" />
+                            </ComboBox>
+
+                            <Border Style="{StaticResource ToolbarDivider}" />
+
+                            <Button Content="Left" Style="{StaticResource WriterToolbarButton}" Click="OnAlignLeftClick" ToolTip="Align Left" />
+                            <Button Content="Center" Style="{StaticResource WriterToolbarButton}" Click="OnAlignCenterClick" ToolTip="Align Center" />
+                            <Button Content="Right" Style="{StaticResource WriterToolbarButton}" Click="OnAlignRightClick" ToolTip="Align Right" />
+                            <Button Content="Justify" Style="{StaticResource WriterToolbarButton}" Click="OnAlignJustifyClick" ToolTip="Justify" />
+
+                            <Border Style="{StaticResource ToolbarDivider}" />
+
+                            <Button Content="• List" Style="{StaticResource WriterToolbarButton}" Click="OnBulletListClick" ToolTip="Bulleted List" />
+                            <Button Content="1. List" Style="{StaticResource WriterToolbarButton}" Click="OnNumberedListClick" ToolTip="Numbered List" />
+                            <Button Content="Indent +" Style="{StaticResource WriterToolbarButton}" Click="OnIncreaseIndentClick" ToolTip="Increase Indent" />
+                            <Button Content="Indent -" Style="{StaticResource WriterToolbarButton}" Click="OnDecreaseIndentClick" ToolTip="Decrease Indent" />
+
+                            <ComboBox x:Name="LineSpacingCombo"
+                                      Width="68" Height="28" Margin="2"
+                                      ItemsSource="{Binding LineSpacings}"
+                                      SelectedItem="{Binding SelectedLineSpacing, Mode=TwoWay}"
+                                      SelectionChanged="OnLineSpacingChanged"
+                                      ToolTip="Line Spacing" />
+
+                            <Border Style="{StaticResource ToolbarDivider}" />
+
+                            <Button Content="+ Table" Style="{StaticResource WriterToolbarButton}" Click="OnInsertTableClick" ToolTip="Insert a 3x3 academic table" />
+                            <Button Content="+ Image" Style="{StaticResource WriterToolbarButton}" Click="OnInsertImageClick" ToolTip="Insert a validated local PNG/JPG/BMP image" />
+                            <Button Content="Find" Style="{StaticResource WriterToolbarButton}" Command="{Binding ToggleFindReplaceCommand}" ToolTip="Find and Replace (Ctrl+F)" />
+
+                            <Border Style="{StaticResource ToolbarDivider}" />
+
+                            <Button Content="-" Style="{StaticResource WriterToolbarButton}" Command="{Binding ZoomOutCommand}" ToolTip="Zoom Out" />
+                            <Button Style="{StaticResource WriterToolbarButton}" Command="{Binding ResetZoomCommand}" ToolTip="Reset Zoom to 100%">
+                                <TextBlock Text="{Binding ZoomPercent, StringFormat={}{0}%}" />
+                            </Button>
+                            <Button Content="+" Style="{StaticResource WriterToolbarButton}" Command="{Binding ZoomInCommand}" ToolTip="Zoom In" />
+                        </WrapPanel>
+                    </Border>
+
+                    <!-- Collapsible Find & Replace Bar -->
+                    <Border Grid.Row="1"
+                            Visibility="{Binding IsFindReplaceOpen, Converter={StaticResource BoolToVisibility}}"
+                            Background="{DynamicResource Brush.SurfaceAlt}"
+                            BorderBrush="{DynamicResource Brush.Border}"
+                            BorderThickness="0,0,0,1"
+                            Padding="12,7">
+                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="Find:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource Brush.Text.Secondary}" FontSize="12" />
+                            <TextBox x:Name="FindTextBox" Width="170" Height="28" Margin="0,0,10,0" Text="{Binding FindQuery, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Text="Replace:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource Brush.Text.Secondary}" FontSize="12" />
+                            <TextBox x:Name="ReplaceTextBox" Width="170" Height="28" Margin="0,0,10,0" Text="{Binding ReplaceQuery, UpdateSourceTrigger=PropertyChanged}" />
+                            <Button Content="Find Next" Style="{StaticResource Button.Secondary}" MinHeight="28" Padding="10,3" Margin="0,0,6,0" Click="OnFindNextClick" />
+                            <Button Content="Replace" Style="{StaticResource Button.Secondary}" MinHeight="28" Padding="10,3" Margin="0,0,6,0" Click="OnReplaceNextClick" />
+                            <Button Content="Replace All" Style="{StaticResource Button.Secondary}" MinHeight="28" Padding="10,3" Margin="0,0,6,0" Click="OnReplaceAllClick" />
+                            <Button Content="Close" Style="{StaticResource WriterToolbarButton}" Command="{Binding ToggleFindReplaceCommand}" />
+                        </WrapPanel>
+                    </Border>
+
+                    <!-- Academic Paper Editor Canvas -->
+                    <ScrollViewer Grid.Row="2"
+                                  HorizontalScrollBarVisibility="Auto"
+                                  VerticalScrollBarVisibility="Auto"
+                                  Background="{DynamicResource Brush.Background}"
+                                  Padding="24,20">
+                        <Border x:Name="PaperSurfaceBorder"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Top"
+                                Width="816"
+                                MinHeight="960"
+                                Background="#FFFFFF"
+                                BorderBrush="{DynamicResource Brush.BorderStrong}"
+                                BorderThickness="1"
+                                CornerRadius="4"
+                                Padding="56,48">
+                            <Border.LayoutTransform>
+                                <ScaleTransform x:Name="PaperScaleTransform" ScaleX="1.0" ScaleY="1.0" />
+                            </Border.LayoutTransform>
+
+                            <StackPanel>
+                                <TextBlock Text="{Binding SelectedSectionHeading}"
+                                           x:Name="PaperSectionHeadingText"
+                                           FontFamily="Georgia"
+                                           FontSize="20"
+                                           FontWeight="Bold"
+                                           Foreground="#0F172A"
+                                           Margin="0,0,0,16"
+                                           TextWrapping="Wrap" />
+
+                                <RichTextBox x:Name="EditorRichTextBox"
+                                             BorderThickness="0"
+                                             Background="Transparent"
+                                             Foreground="#0F172A"
+                                             CaretBrush="#1D4ED8"
+                                             FontFamily="Times New Roman"
+                                             FontSize="16"
+                                             AcceptsTab="True"
+                                             SpellCheck.IsEnabled="True"
+                                             IsReadOnly="{Binding IsReadOnly}"
+                                             MinHeight="820"
+                                             VerticalScrollBarVisibility="Disabled"
+                                             TextChanged="OnEditorTextChanged" />
+                            </StackPanel>
+                        </Border>
+                    </ScrollViewer>
+
+                    <!-- Bottom Editor Status Bar -->
+                    <Border Grid.Row="3"
+                            Background="{DynamicResource Brush.Surface}"
+                            BorderBrush="{DynamicResource Brush.Border}"
+                            BorderThickness="0,1,0,0"
+                            Padding="14,6">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding SelectedSectionHeading}"
+                                           FontWeight="SemiBold"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource Brush.Text.Primary}"
+                                           Margin="0,0,14,0" />
+                                <TextBlock FontSize="12" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,14,0">
+                                    <Run Text="Section: " />
+                                    <Run Text="{Binding SectionWordCount, StringFormat={}{0:N0}, Mode=OneWay}" />
+                                    <Run Text=" words (" />
+                                    <Run Text="{Binding SectionCharacterCount, StringFormat={}{0:N0}, Mode=OneWay}" />
+                                    <Run Text=" chars)" />
+                                </TextBlock>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding SaveStatusText}"
+                                           FontSize="12"
+                                           FontWeight="Medium"
+                                           Foreground="{DynamicResource Brush.Accent}"
+                                           Margin="0,0,14,0" />
+                                <TextBlock Text="{Binding LastSavedDisplay}"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource Brush.Text.Secondary}" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <GridSplitter Grid.Column="3"
+                              Width="4"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Stretch"
+                              Background="Transparent"
+                              Visibility="{Binding IsRightPanelExpanded, Converter={StaticResource BoolToVisibility}}" />
+
+                <!-- RIGHT PANEL: Section Status, Template Guidance, Project Context & Saved AI Drafts -->
+                <Border Grid.Column="4"
+                        Width="310"
+                        Visibility="{Binding IsRightPanelExpanded, Converter={StaticResource BoolToVisibility}}"
+                        Background="{DynamicResource Brush.Surface}"
+                        BorderBrush="{DynamicResource Brush.Border}"
+                        BorderThickness="1,0,0,0">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="14">
+                        <StackPanel>
+                            <!-- Section Completion Status -->
+                            <TextBlock Text="Section Status"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Brush.Text.Secondary}"
+                                       Margin="0,0,0,6" />
+                            <ComboBox ItemsSource="{Binding CompletionStatuses}"
+                                      SelectedItem="{Binding SelectedSectionStatus, Mode=TwoWay}"
+                                      SelectionChanged="OnSectionStatusSelectionChanged"
+                                      IsEnabled="{Binding CanEdit}"
+                                      Margin="0,0,0,16" />
+
+                            <!-- Template Guidance Card -->
+                            <Border Background="{DynamicResource Brush.SurfaceAlt}"
+                                    BorderBrush="{DynamicResource Brush.Border}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="12"
+                                    Margin="0,0,0,14">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,6">
+                                        <TextBlock Text="Template Guidance"
+                                                   FontWeight="SemiBold"
+                                                   FontSize="13"
+                                                   Foreground="{DynamicResource Brush.Text.Primary}" />
+                                        <TextBlock Text="{Binding SectionGuidanceTargetWords}"
+                                                   HorizontalAlignment="Right"
+                                                   FontSize="11.5"
+                                                   Foreground="{DynamicResource Brush.Accent}" />
+                                    </Grid>
+                                    <TextBlock Text="{Binding SectionGuidancePurpose}"
+                                               TextWrapping="Wrap"
+                                               FontSize="12.5"
+                                               Foreground="{DynamicResource Brush.Text.Primary}" />
+                                    <TextBlock Text="{Binding SectionGuidanceTopics}"
+                                               Visibility="{Binding SectionGuidanceTopics, Converter={StaticResource NullToVisibility}}"
+                                               TextWrapping="Wrap"
+                                               FontSize="11.5"
+                                               Margin="0,8,0,0"
+                                               Foreground="{DynamicResource Brush.Text.Secondary}" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Project Context Card -->
+                            <Border Background="{DynamicResource Brush.SurfaceAlt}"
+                                    BorderBrush="{DynamicResource Brush.Border}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="12"
+                                    Margin="0,0,0,14">
+                                <StackPanel>
+                                    <TextBlock Text="Research Starter Context"
+                                               FontWeight="SemiBold"
+                                               FontSize="13"
+                                               Foreground="{DynamicResource Brush.Text.Primary}"
+                                               Margin="0,0,0,6" />
+                                    <TextBlock Text="{Binding ProjectContextSummary}"
+                                               TextWrapping="Wrap"
+                                               FontSize="12"
+                                               Foreground="{DynamicResource Brush.Text.Secondary}" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Saved AI Drafts Card -->
+                            <Border Background="{DynamicResource Brush.SurfaceAlt}"
+                                    BorderBrush="{DynamicResource Brush.Border}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="12">
+                                <StackPanel>
+                                    <TextBlock Text="Saved AI Drafts"
+                                               FontWeight="SemiBold"
+                                               FontSize="13"
+                                               Foreground="{DynamicResource Brush.Text.Primary}"
+                                               Margin="0,0,0,6" />
+
+                                    <!-- Guest Restriction Banner -->
+                                    <Border Visibility="{Binding CanUseSavedAiDrafts, Converter={StaticResource InverseBoolToVisibility}}"
+                                            Background="{DynamicResource Brush.WarningSubtle}"
+                                            BorderBrush="{DynamicResource Brush.WarningBorder}"
+                                            BorderThickness="1"
+                                            CornerRadius="6"
+                                            Padding="10">
+                                        <TextBlock Text="{Binding GuestDraftRestrictionMessage}"
+                                                   Foreground="{DynamicResource Brush.WarningText}"
+                                                   FontSize="12"
+                                                   TextWrapping="Wrap" />
+                                    </Border>
+
+                                    <!-- Starter / Paid Saved Draft Controls -->
+                                    <StackPanel Visibility="{Binding CanUseSavedAiDrafts, Converter={StaticResource BoolToVisibility}}">
+                                        <ComboBox ItemsSource="{Binding SavedDrafts}"
+                                                  SelectedItem="{Binding SelectedDraft, Mode=TwoWay}"
+                                                  DisplayMemberPath="Title"
+                                                  Margin="0,0,0,8" />
+
+                                        <Border Background="{DynamicResource Brush.Surface}"
+                                                BorderBrush="{DynamicResource Brush.Border}"
+                                                BorderThickness="1"
+                                                CornerRadius="6"
+                                                Padding="8"
+                                                MaxHeight="180"
+                                                Margin="0,0,0,10">
+                                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                                <TextBlock Text="{Binding SelectedDraftPreview}"
+                                                           TextWrapping="Wrap"
+                                                           FontSize="12"
+                                                           Foreground="{DynamicResource Brush.Text.Secondary}" />
+                                            </ScrollViewer>
+                                        </Border>
+
+                                        <WrapPanel Orientation="Horizontal">
+                                            <Button Content="Append to Section"
+                                                    Style="{StaticResource Button.Primary}"
+                                                    MinHeight="30" Padding="10,4" Margin="0,0,6,6"
+                                                    IsEnabled="{Binding CanEdit}"
+                                                    Command="{Binding AppendSelectedDraftCommand}" />
+                                            <Button Content="Replace Section…"
+                                                    Style="{StaticResource Button.Secondary}"
+                                                    MinHeight="30" Padding="10,4" Margin="0,0,0,6"
+                                                    IsEnabled="{Binding CanEdit}"
+                                                    Command="{Binding ReplaceWithSelectedDraftCommand}" />
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+            </Grid>
+        </Grid>
+    </Grid>
 </UserControl>

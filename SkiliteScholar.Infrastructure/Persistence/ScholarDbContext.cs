@@ -9,6 +9,7 @@ using SkiliteScholar.Domain.Sources;
 using SkiliteScholar.Domain.Sync;
 using SkiliteScholar.Domain.Templates;
 using SkiliteScholar.Domain.Workspaces;
+using SkiliteScholar.Domain.Writer;
 
 namespace SkiliteScholar.Infrastructure.Persistence;
 
@@ -101,6 +102,11 @@ public sealed class ScholarDbContext(DbContextOptions<ScholarDbContext> options)
     public DbSet<AiModelDefinition> AiModelDefinitions => Set<AiModelDefinition>();
     public DbSet<AiModelAssignment> AiModelAssignments => Set<AiModelAssignment>();
 
+    // Phase 7A: Native WPF Research Writer persistent documents, sections & crash-recovery snapshots
+    public DbSet<ResearchDocument> ResearchDocuments => Set<ResearchDocument>();
+    public DbSet<ResearchDocumentSection> ResearchDocumentSections => Set<ResearchDocumentSection>();
+    public DbSet<ResearchDocumentRecoverySnapshot> ResearchDocumentRecoverySnapshots => Set<ResearchDocumentRecoverySnapshot>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(ScholarDbContext).Assembly);
@@ -147,6 +153,38 @@ public sealed class ScholarDbContext(DbContextOptions<ScholarDbContext> options)
             b.Property(x => x.ModelId).IsRequired().HasMaxLength(200);
             b.HasIndex(x => new { x.ResearcherId, x.WorkspaceId, x.TaskRole }).IsUnique();
             b.HasOne(x => x.ProviderProfile).WithMany().HasForeignKey(x => x.ProviderProfileId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ResearchDocument>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Title).IsRequired().HasMaxLength(300);
+            b.Property(x => x.Subtitle).HasMaxLength(500);
+            b.Property(x => x.FormattingJson).IsRequired();
+            b.HasIndex(x => x.WorkspaceId).IsUnique();
+            b.HasOne<Workspace>().WithMany().HasForeignKey(x => x.WorkspaceId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ResearchDocumentSection>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Title).IsRequired().HasMaxLength(300);
+            b.Property(x => x.DisplayNumber).HasMaxLength(40);
+            b.Property(x => x.StructuredContentJson).IsRequired();
+            b.Property(x => x.PlainTextSnapshot).IsRequired();
+            b.Property(x => x.CitationProvenanceJson).IsRequired();
+            b.HasIndex(x => new { x.ResearchDocumentId, x.DisplayOrder });
+            b.HasIndex(x => new { x.ResearchDocumentId, x.TemplateSectionId });
+            b.HasOne(x => x.ResearchDocument).WithMany(d => d.Sections).HasForeignKey(x => x.ResearchDocumentId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ResearchDocumentRecoverySnapshot>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.Property(x => x.StructuredContentJson).IsRequired();
+            b.Property(x => x.PlainTextSnapshot).IsRequired();
+            b.HasIndex(x => new { x.ResearchDocumentId, x.SectionId }).IsUnique();
+            b.HasOne<ResearchDocument>().WithMany().HasForeignKey(x => x.ResearchDocumentId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 }
