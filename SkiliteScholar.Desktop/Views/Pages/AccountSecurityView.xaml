@@ -1,0 +1,205 @@
+<UserControl x:Class="SkiliteScholar.Desktop.Views.Pages.AccountSecurityView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:controls="clr-namespace:SkiliteScholar.Desktop.Controls"
+             xmlns:pages="clr-namespace:SkiliteScholar.Desktop.ViewModels.Pages"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=pages:AccountSecurityViewModel}"
+             d:DesignWidth="1040" d:DesignHeight="1200">
+
+    <ScrollViewer Style="{StaticResource ScrollViewer.Page}">
+        <StackPanel Margin="32,28,32,32" MaxWidth="1040">
+
+            <controls:PageHeader Glyph="{Binding Glyph}" Title="{Binding Title}" Subtitle="{Binding Summary}">
+                <Button Style="{StaticResource Button.Secondary}" Content="Lock Application Now"
+                        Command="{Binding LockNowCommand}" />
+            </controls:PageHeader>
+
+            <!-- Authenticator status & replacement -->
+            <Border Style="{StaticResource Card}" Margin="0,0,0,20">
+                <StackPanel>
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="TOTP Authenticator" />
+                            <TextBlock Style="{StaticResource Text.BodySecondary}" Text="{Binding AuthenticatorStatusText}" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Style="{StaticResource Button.Secondary}" Content="Replace Authenticator"
+                                Command="{Binding StartReplaceAuthenticatorCommand}"
+                                Visibility="{Binding IsReplacingAuthenticator, Converter={StaticResource InverseBoolToVisibility}}" />
+                    </Grid>
+
+                    <Border Style="{StaticResource Panel.Inset}"
+                            Visibility="{Binding IsReplacingAuthenticator, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.BodyStrong}" Margin="0,0,0,8"
+                                       Text="Scan the new QR code with your replacement authenticator, then confirm with both codes." />
+                            <Border Background="#FFFFFF" CornerRadius="8" Padding="10" HorizontalAlignment="Left" Margin="0,0,0,10">
+                                <Image Source="{Binding ReplacementQrImage}" Width="168" Height="168" />
+                            </Border>
+                            <TextBlock Style="{StaticResource Text.Mono}" Margin="0,0,0,12" Text="{Binding ReplacementManualKey}" />
+
+                            <controls:ResponsiveUniformGrid MinItemWidth="220" MaxColumns="2" Spacing="12" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Current 6-digit authenticator code" />
+                                    <TextBox Text="{Binding ReplaceCurrentTotpInput, UpdateSourceTrigger=PropertyChanged}" MaxLength="8" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="New 6-digit authenticator code" />
+                                    <TextBox Text="{Binding ReplaceNewTotpInput, UpdateSourceTrigger=PropertyChanged}" MaxLength="8" />
+                                </StackPanel>
+                            </controls:ResponsiveUniformGrid>
+
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource Button.Primary}" Content="Confirm Replacement"
+                                        Command="{Binding CompleteReplaceAuthenticatorCommand}" Margin="0,0,8,0" />
+                                <Button Style="{StaticResource Button.Secondary}" Content="Cancel"
+                                        Command="{Binding CancelReplaceAuthenticatorCommand}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Border>
+
+            <!-- Recovery codes -->
+            <Border Style="{StaticResource Card}" Margin="0,0,0,20">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Text.CardTitle}" Text="Single-Use Recovery Codes" />
+                    <TextBlock Style="{StaticResource Text.BodySecondary}" Margin="0,0,0,12"
+                               Text="{Binding RemainingRecoveryCodes, StringFormat='Remaining unused recovery codes: {0} of 10'}" />
+
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="220" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox Text="{Binding RegenerateTotpInput, UpdateSourceTrigger=PropertyChanged}" MaxLength="8"
+                                 ToolTip="Enter a fresh 6-digit code from your authenticator" Margin="0,0,10,0" />
+                        <Button Grid.Column="1" Style="{StaticResource Button.Secondary}" Content="Regenerate 10 Recovery Codes"
+                                Command="{Binding RegenerateRecoveryCodesCommand}" />
+                    </Grid>
+                    <TextBlock Style="{StaticResource Text.Caption}" Text="Enter a fresh 6-digit TOTP code to regenerate recovery codes." />
+
+                    <Border Style="{StaticResource Panel.Inset}" Margin="0,12,0,0"
+                            Visibility="{Binding ShowGeneratedRecoveryCodes, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.BodyStrong}" Margin="0,0,0,8" Text="New recovery codes (save them now — shown once):" />
+                            <ItemsControl ItemsSource="{Binding NewlyGeneratedRecoveryCodes}" Focusable="False" Margin="0,0,0,10">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><UniformGrid Columns="2" /></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate><TextBlock Style="{StaticResource Text.Mono}" Margin="4,3" Text="{Binding}" /></DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource Button.Secondary}" Content="Copy" Command="{Binding CopyGeneratedRecoveryCodesCommand}" Margin="0,0,8,0" />
+                                <Button Style="{StaticResource Button.Secondary}" Content="Save to File..." Command="{Binding SaveGeneratedRecoveryCodesCommand}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Border>
+
+            <!-- Inactivity Lock & Sessions -->
+            <Border Style="{StaticResource Card}" Margin="0,0,0,20">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Text.CardTitle}" Text="Inactivity Lock &amp; Active Sessions" />
+                    <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,12"
+                               Text="Automatically lock the application after inactivity or when Windows is locked. Unlocking always requires a fresh TOTP code." />
+
+                    <StackPanel MaxWidth="280" HorizontalAlignment="Left" Margin="0,0,0,16">
+                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Auto-lock after inactivity" />
+                        <ComboBox ItemsSource="{Binding InactivityOptions}" SelectedItem="{Binding SelectedInactivityOption}" DisplayMemberPath="Label" />
+                    </StackPanel>
+
+                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Active local sessions" />
+                    <DataGrid ItemsSource="{Binding ActiveSessions}" MaxHeight="180">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Remembered" Binding="{Binding IsRemembered}" Width="110" />
+                            <DataGridTextColumn Header="Current" Binding="{Binding IsCurrent}" Width="80" />
+                            <DataGridTextColumn Header="Created (UTC)" Binding="{Binding CreatedUtc, StringFormat='{}{0:yyyy-MM-dd HH:mm}'}" Width="140" />
+                            <DataGridTextColumn Header="Expires (UTC)" Binding="{Binding ExpiresUtc, StringFormat='{}{0:yyyy-MM-dd HH:mm}'}" Width="*" />
+                            <DataGridTemplateColumn Header="Action" Width="90">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Button Style="{StaticResource Button.Ghost}" Content="Revoke" Padding="6,2"
+                                                Command="{Binding DataContext.RevokeSessionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding SessionId}" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </StackPanel>
+            </Border>
+
+            <!-- Change Phone Number -->
+            <Border Style="{StaticResource Card}" Margin="0,0,0,20">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Text.CardTitle}" Text="Change Local Phone Identifier" />
+                    <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,12"
+                               Text="{Binding CurrentPhoneNumber, StringFormat='Current local phone identifier: {0}. Updating this changes only your local sign-in identifier and does not verify phone ownership.'}" />
+
+                    <controls:ResponsiveUniformGrid MinItemWidth="200" MaxColumns="3" Spacing="12" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Country" />
+                            <ComboBox ItemsSource="{Binding Countries}" SelectedItem="{Binding SelectedCountry}" DisplayMemberPath="DisplayLabel" />
+                        </StackPanel>
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="New phone number" />
+                            <TextBox Text="{Binding NewPhoneInput, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Fresh 6-digit TOTP code" />
+                            <TextBox Text="{Binding ChangePhoneTotpInput, UpdateSourceTrigger=PropertyChanged}" MaxLength="8" />
+                        </StackPanel>
+                    </controls:ResponsiveUniformGrid>
+
+                    <Button Style="{StaticResource Button.Secondary}" Content="Update Phone Number"
+                            Command="{Binding ChangePhoneNumberCommand}" HorizontalAlignment="Left" />
+                </StackPanel>
+            </Border>
+
+            <!-- Recent Security Activity -->
+            <Border Style="{StaticResource Card}" Margin="0,0,0,20">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Text.CardTitle}" Text="Recent Security Activity" />
+                    <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,12"
+                               Text="Recent authentication, lock and credential events recorded for this account." />
+                    <DataGrid ItemsSource="{Binding RecentActivity}" MaxHeight="220">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Time (UTC)" Binding="{Binding OccurredUtc, StringFormat='{}{0:yyyy-MM-dd HH:mm}'}" Width="140" />
+                            <DataGridTextColumn Header="Event" Binding="{Binding EventType}" Width="180" />
+                            <DataGridTextColumn Header="Details" Binding="{Binding Summary}" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </StackPanel>
+            </Border>
+
+            <!-- Delete Local Account -->
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Text.CardTitle}" Text="Delete Local Account" />
+                    <TextBlock Style="{StaticResource Text.BodySecondary}" Margin="0,0,0,12"
+                               Text="Permanently deletes this local researcher account, protected TOTP credentials, recovery codes, sessions and researcher-specific cache. Other local accounts and shared application settings are never deleted." />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="220" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox Text="{Binding DeleteAccountTotpInput, UpdateSourceTrigger=PropertyChanged}" MaxLength="8"
+                                 ToolTip="Enter a fresh 6-digit authenticator code to confirm deletion" Margin="0,0,10,0" />
+                        <Button Grid.Column="1" Style="{StaticResource Button.Danger}" Content="Delete Local Account"
+                                Command="{Binding DeleteLocalAccountCommand}" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

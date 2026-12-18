@@ -1,0 +1,6 @@
+@SkiliteScholar.Cloud.Api_HostAddress = http://localhost:5216
+
+GET {{SkiliteScholar.Cloud.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

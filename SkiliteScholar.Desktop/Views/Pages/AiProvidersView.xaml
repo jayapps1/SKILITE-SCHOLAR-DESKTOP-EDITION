@@ -1,0 +1,232 @@
+<UserControl x:Class="SkiliteScholar.Desktop.Views.Pages.AiProvidersView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:controls="clr-namespace:SkiliteScholar.Desktop.Controls"
+             xmlns:pages="clr-namespace:SkiliteScholar.Desktop.ViewModels.Pages"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=pages:AiProvidersViewModel}"
+             d:DesignWidth="1180" d:DesignHeight="900">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="28,24,28,32">
+            <!-- Header -->
+            <DockPanel LastChildFill="True" Margin="0,0,0,16">
+                <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+                    <Button Style="{StaticResource Button.Primary}" Content="+ Add Provider"
+                            Command="{Binding StartNewConnectionCommand}" Margin="0,0,8,4" />
+                    <Button Style="{StaticResource Button.Secondary}" Content="Refresh"
+                            Command="{Binding LoadAllCommand}" Margin="0,0,8,4" />
+                    <Button Style="{StaticResource Button.Secondary}" Content="Plans &amp; Billing"
+                            Command="{Binding OpenPlansBillingCommand}" Margin="0,0,0,4" />
+                </WrapPanel>
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Text.PageTitle}" Text="AI Providers" />
+                    <TextBlock Style="{StaticResource Text.Caption}"
+                               Text="Configure multiple personal, local (Ollama), OpenAI-compatible, or Managed Skilite Cloud AI connections and assign independent models per research task." />
+                </StackPanel>
+            </DockPanel>
+
+            <!-- Provider-Specific Add / Edit Connection Card -->
+            <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Text.CardTitle}" Text="Add or Edit AI Connection" Margin="0,0,0,8" />
+
+                    <controls:ResponsiveUniformGrid MinItemWidth="240" MaxColumns="2" Spacing="12" Margin="0,0,0,10">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Provider / Protocol *" />
+                            <ComboBox ItemsSource="{Binding ProviderPresets}" SelectedItem="{Binding SelectedPreset}" DisplayMemberPath="DisplayName" />
+                        </StackPanel>
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Connection Name *" />
+                            <TextBox Text="{Binding ConnectionNameInput, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+                    </controls:ResponsiveUniformGrid>
+
+                    <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding ProviderGuidanceText}" TextWrapping="Wrap" Margin="0,0,0,10" />
+
+                    <!-- Managed Skilite Cloud notice (Personal API key fields hidden; prominent Upgrade CTA!) -->
+                    <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,10"
+                            Visibility="{Binding IsManagedCloudSelected, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.BodyStrong}" Text="Skilite Cloud AI — Managed Paid Service (No Personal API Key Required)" Margin="0,0,0,4" />
+                            <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding CloudConnectionHint}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                            <WrapPanel>
+                                <Button Style="{StaticResource Button.Primary}" Content="Upgrade Plan"
+                                        Command="{Binding OpenPlansBillingCommand}" Margin="0,0,8,4" />
+                                <Button Style="{StaticResource Button.Secondary}" Content="Manage Cloud Account"
+                                        Command="{Binding OpenCloudSettingsCommand}" Margin="0,0,0,4" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Provider-specific API Key input (hidden for Skilite Cloud & Ollama Local) -->
+                    <StackPanel Margin="0,0,0,10" Visibility="{Binding ShowApiKeyField, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="{Binding ApiKeyFieldLabel}" />
+                        <TextBox Text="{Binding PendingApiKeyInput, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="Stored encrypted locally via Windows DPAPI; never sent to Skilite Cloud or logs." />
+                    </StackPanel>
+
+                    <!-- Endpoint URL (hidden for Skilite Cloud) -->
+                    <StackPanel Margin="0,0,0,10" Visibility="{Binding ShowBaseUrlField, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="API Base URL (HTTPS required for remote endpoints)" />
+                        <TextBox Text="{Binding BaseUrlInput, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,6" />
+                        <CheckBox Content="Allow explicitly authorized local HTTP endpoint (localhost / 127.0.0.1 only, e.g. Ollama)"
+                                  IsChecked="{Binding AllowLocalHttpInput}"
+                                  Visibility="{Binding ShowLocalHttpOption, Converter={StaticResource BoolToVisibility}}" />
+                    </StackPanel>
+
+                    <!-- Expandable Advanced Configuration -->
+                    <Expander Header="Advanced Configuration (Timeouts, Token &amp; Local Usage Limits)" Margin="0,0,0,12">
+                        <Border Style="{StaticResource Panel.Inset}" Margin="0,6,0,0">
+                            <controls:ResponsiveUniformGrid MinItemWidth="180" MaxColumns="3" Spacing="10">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Timeout (seconds)" />
+                                    <TextBox Text="{Binding TimeoutSecondsInput, UpdateSourceTrigger=PropertyChanged}" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Max Request Tokens" />
+                                    <TextBox Text="{Binding MaxRequestTokensInput, UpdateSourceTrigger=PropertyChanged}" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Max Concurrent Requests" />
+                                    <TextBox Text="{Binding MaxConcurrentRequestsInput, UpdateSourceTrigger=PropertyChanged}" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Daily Request Limit" />
+                                    <TextBox Text="{Binding DailyRequestLimitInput, UpdateSourceTrigger=PropertyChanged}" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Monthly Spend Cap (USD est.)" />
+                                    <TextBox Text="{Binding MonthlySpendLimitInput, UpdateSourceTrigger=PropertyChanged}" />
+                                </StackPanel>
+                                <CheckBox Content="Enforce local usage limits" IsChecked="{Binding EnforceLocalLimitsInput}" VerticalAlignment="Bottom" />
+                            </controls:ResponsiveUniformGrid>
+                        </Border>
+                    </Expander>
+
+                    <WrapPanel>
+                        <Button Style="{StaticResource Button.Primary}" Content="Save Connection"
+                                Command="{Binding SaveConnectionCommand}" Margin="0,0,8,4" />
+                        <Button Style="{StaticResource Button.Secondary}" Content="Reset Form"
+                                Command="{Binding StartNewConnectionCommand}" Margin="0,0,0,4" />
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Saved AI Provider Connections -->
+            <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Text.CardTitle}" Text="Saved AI Connections" Margin="0,0,0,10" />
+                    <ItemsControl ItemsSource="{Binding Profiles}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,8">
+                                    <StackPanel>
+                                        <DockPanel LastChildFill="True" Margin="0,0,0,6">
+                                            <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+                                                <Border Style="{StaticResource Badge.Info}" Margin="0,0,6,2">
+                                                    <TextBlock Text="{Binding StatusBadgeText}" />
+                                                </Border>
+                                                <Border Style="{StaticResource Badge.Success}" Margin="0,0,0,2"
+                                                        Visibility="{Binding DefaultBadgeText, Converter={StaticResource NullToVisibility}}">
+                                                    <TextBlock Text="{Binding DefaultBadgeText}" />
+                                                </Border>
+                                            </WrapPanel>
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding ConnectionName}" />
+                                                <TextBlock Style="{StaticResource Text.Caption}">
+                                                    <Run Text="{Binding ProviderDisplayName, Mode=OneWay}" />
+                                                    <Run Text=" · " />
+                                                    <Run Text="{Binding BaseUrl, Mode=OneWay}" />
+                                                </TextBlock>
+                                            </StackPanel>
+                                        </DockPanel>
+                                        <WrapPanel>
+                                            <Button Style="{StaticResource Button.Secondary}" Content="Edit" Padding="8,3" Margin="0,0,6,4"
+                                                    Command="{Binding DataContext.EditConnectionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}" />
+                                            <Button Style="{StaticResource Button.Secondary}" Content="Test Connection" Padding="8,3" Margin="0,0,6,4"
+                                                    Command="{Binding DataContext.TestConnectionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}" />
+                                            <Button Style="{StaticResource Button.Secondary}" Content="Discover Models" Padding="8,3" Margin="0,0,6,4"
+                                                    Command="{Binding DataContext.DiscoverModelsCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}" />
+                                            <Button Style="{StaticResource Button.Secondary}" Content="Set Default Gen" Padding="8,3" Margin="0,0,6,4"
+                                                    Command="{Binding DataContext.SetDefaultGenerationCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}" />
+                                            <Button Style="{StaticResource Button.Secondary}" Content="Set Default Embeddings" Padding="8,3" Margin="0,0,6,4"
+                                                    Command="{Binding DataContext.SetDefaultEmbeddingCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}" />
+                                            <Button Style="{StaticResource Button.Secondary}" Content="Enable / Disable" Padding="8,3" Margin="0,0,6,4"
+                                                    Command="{Binding DataContext.ToggleEnabledCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}" />
+                                            <Button Style="{StaticResource Button.Secondary}" Content="Remove" Padding="8,3" Margin="0,0,0,4"
+                                                    Command="{Binding DataContext.RemoveConnectionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}" />
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <!-- Manual Model Registration & Independent Task Routing -->
+            <controls:ResponsiveUniformGrid MinItemWidth="380" MaxColumns="2" Spacing="16">
+                <!-- Manual Model Registration -->
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Text.CardTitle}" Text="Manual Model Registration" Margin="0,0,0,8" />
+                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Target Connection" />
+                        <ComboBox ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}" DisplayMemberPath="ConnectionName" Margin="0,0,0,8" />
+                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Model Identifier *" />
+                        <TextBox Text="{Binding ManualModelIdInput, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" />
+                        <WrapPanel Margin="0,0,0,8">
+                            <CheckBox Content="Text Generation" IsChecked="{Binding ManualSupportsText}" Margin="0,0,12,4" />
+                            <CheckBox Content="Embeddings" IsChecked="{Binding ManualSupportsEmbeddings}" Margin="0,0,12,4" />
+                            <CheckBox Content="Structured JSON" IsChecked="{Binding ManualSupportsStructured}" Margin="0,0,12,4" />
+                            <CheckBox Content="Vision" IsChecked="{Binding ManualSupportsVision}" Margin="0,0,0,4" />
+                        </WrapPanel>
+                        <Button Style="{StaticResource Button.Secondary}" Content="Add Model Manually" HorizontalAlignment="Left"
+                                Command="{Binding RegisterManualModelCommand}" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Independent Model Routing -->
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Text.CardTitle}" Text="Independent AI Task Routing" Margin="0,0,0,8" />
+                        <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,8"
+                                   Text="Assign independent connections and models for generation vs RAG embeddings. Changing an incompatible embedding model flags indexes for explicit reindexing." TextWrapping="Wrap" />
+                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Task Role" />
+                        <ComboBox ItemsSource="{Binding TaskRoles}" SelectedItem="{Binding SelectedRoutingRole}" Margin="0,0,0,8" />
+                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Provider Connection" />
+                        <ComboBox ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedRoutingProfile}" DisplayMemberPath="ConnectionName" Margin="0,0,0,8" />
+                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Model ID" />
+                        <TextBox Text="{Binding SelectedRoutingModelId, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,10" />
+                        <Button Style="{StaticResource Button.Primary}" Content="Save Task Route" HorizontalAlignment="Left"
+                                Command="{Binding SaveRoutingAssignmentCommand}" Margin="0,0,0,10" />
+
+                        <ItemsControl ItemsSource="{Binding Assignments}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,4">
+                                        <Run Text="{Binding TaskRole, Mode=OneWay}" FontWeight="SemiBold" />
+                                        <Run Text=" → " />
+                                        <Run Text="{Binding ConnectionName, Mode=OneWay}" />
+                                        <Run Text=" (" />
+                                        <Run Text="{Binding ModelId, Mode=OneWay}" />
+                                        <Run Text=")" />
+                                    </TextBlock>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+            </controls:ResponsiveUniformGrid>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

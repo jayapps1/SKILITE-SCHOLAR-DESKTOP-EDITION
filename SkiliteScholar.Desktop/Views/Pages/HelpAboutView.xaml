@@ -1,0 +1,125 @@
+<UserControl x:Class="SkiliteScholar.Desktop.Views.Pages.HelpAboutView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:controls="clr-namespace:SkiliteScholar.Desktop.Controls"
+             xmlns:pages="clr-namespace:SkiliteScholar.Desktop.ViewModels.Pages"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=pages:HelpAboutViewModel}"
+             d:DesignWidth="1040" d:DesignHeight="800">
+
+    <ScrollViewer Style="{StaticResource ScrollViewer.Page}">
+        <StackPanel Margin="32,28,32,32" MaxWidth="1120">
+
+            <controls:PageHeader Glyph="{Binding Glyph}"
+                                 Title="{Binding Title}"
+                                 Subtitle="{Binding Summary}">
+                <StackPanel Orientation="Horizontal">
+                    <Button Style="{StaticResource Button.Secondary}" Content="Open Settings"
+                            Command="{Binding OpenSettingsCommand}" Margin="0,0,8,0" />
+                    <Button Style="{StaticResource Button.Secondary}" Content="Open Logs Folder"
+                            Command="{Binding OpenLogsFolderCommand}" />
+                </StackPanel>
+            </controls:PageHeader>
+
+            <controls:TwoColumnPanel SecondaryWidth="340" Breakpoint="880" Spacing="24">
+
+                <!-- Primary column -->
+                <StackPanel>
+
+                    <!-- Overview topics -->
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,20">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="How Skilite Scholar Works" />
+                            <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,16"
+                                       Text="Designed exclusively for software development academic research projects." />
+
+                            <ItemsControl ItemsSource="{Binding Topics}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type pages:HelpTopic}">
+                                        <Grid Margin="0,0,0,14">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Style="{StaticResource IconTile.Small}" VerticalAlignment="Top" Margin="0,2,14,0">
+                                                <TextBlock Style="{StaticResource Icon}" Text="{Binding Glyph}" />
+                                            </Border>
+                                            <StackPanel Grid.Column="1">
+                                                <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding Title}" />
+                                                <TextBlock Style="{StaticResource Text.BodySecondary}" Margin="0,2,0,0"
+                                                           Text="{Binding Description}" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Keyboard shortcuts -->
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Keyboard Shortcuts" />
+                            <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,14"
+                                       Text="Navigate quickly without leaving the keyboard." />
+
+                            <DataGrid ItemsSource="{Binding Shortcuts}" AutomationProperties.Name="Keyboard shortcuts">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Shortcut" Binding="{Binding Keys}" Width="140" />
+                                    <DataGridTextColumn Header="Action" Binding="{Binding Action}" Width="*" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- Secondary column -->
+                <StackPanel>
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,20">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                                <Border Width="40" Height="40" CornerRadius="8" Background="{DynamicResource Brush.Accent}" Margin="0,0,12,0">
+                                    <TextBlock Text="&#xE82D;" FontFamily="{StaticResource Font.Icons}" FontSize="18" Foreground="{DynamicResource Brush.Text.OnAccent}"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Style="{StaticResource Text.Subtitle}" Text="{Binding ApplicationInfo.ProductName}" />
+                                    <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding ApplicationInfo.Edition}" />
+                                </StackPanel>
+                            </StackPanel>
+
+                            <Border Style="{StaticResource Divider}" />
+
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Version" />
+                            <TextBlock Style="{StaticResource Text.FieldValue}" Text="{Binding ApplicationInfo.Version}" />
+
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Runtime" />
+                            <TextBlock Style="{StaticResource Text.FieldValue}" Text="{Binding ApplicationInfo.RuntimeVersion}" />
+
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Operating System" />
+                            <TextBlock Style="{StaticResource Text.FieldValue}" Text="{Binding ApplicationInfo.OperatingSystem}" />
+
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Architecture" />
+                            <TextBlock Style="{StaticResource Text.FieldValue}" Text="{Binding ApplicationInfo.Architecture}" />
+
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Local data directory" />
+                            <Border Style="{StaticResource Panel.Inset}">
+                                <TextBlock Style="{StaticResource Text.Mono}" Text="{Binding DataDirectory}" />
+                            </Border>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Single-Researcher Design" />
+                            <TextBlock Style="{StaticResource Text.BodySecondary}" Margin="0,6,0,0"
+                                       Text="Skilite Scholar Desktop Edition runs entirely on your Windows PC. There are no accounts, subscriptions, or local web servers required. All manual research tools operate offline." />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </controls:TwoColumnPanel>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

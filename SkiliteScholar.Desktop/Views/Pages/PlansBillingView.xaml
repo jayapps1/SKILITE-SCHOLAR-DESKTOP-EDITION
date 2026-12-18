@@ -1,0 +1,387 @@
+<UserControl x:Class="SkiliteScholar.Desktop.Views.Pages.PlansBillingView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:controls="clr-namespace:SkiliteScholar.Desktop.Controls"
+             xmlns:pages="clr-namespace:SkiliteScholar.Desktop.ViewModels.Pages"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=pages:PlansBillingViewModel}"
+             d:DesignWidth="1120" d:DesignHeight="880">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="28,24,28,32">
+            <!-- Header -->
+            <DockPanel LastChildFill="True" Margin="0,0,0,18">
+                <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+                    <Button Style="{StaticResource Button.Secondary}" Content="Refresh"
+                            Command="{Binding RefreshAllCommand}" Margin="0,0,8,4" />
+                    <Button Style="{StaticResource Button.Secondary}" Content="AI Providers"
+                            Command="{Binding OpenAiProvidersCommand}" Margin="0,0,0,4" />
+                </WrapPanel>
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Text.PageTitle}" Text="Plans &amp; Billing" />
+                    <TextBlock Style="{StaticResource Text.Caption}"
+                               Text="Transparent academic plans. Use Starter free offline with your own AI providers, or upgrade for managed Skilite Cloud AI and cloud backups." />
+                </StackPanel>
+            </DockPanel>
+
+            <!-- Guest Mode Restriction Card (hides paid subscription management until registered) -->
+            <Border Style="{StaticResource Card}" Margin="0,0,0,16"
+                    Visibility="{Binding IsGuestMode, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Text.Overline}" Text="GUEST ACCESS MODE" />
+                    <TextBlock Style="{StaticResource Text.CardTitle}" Text="Continue locally or create a free Starter account" Margin="0,2,0,6" />
+                    <TextBlock Style="{StaticResource Text.Body}" Text="{Binding GuestRestrictionBannerText}" TextWrapping="Wrap" Margin="0,0,0,10" />
+                    <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap"
+                               Text="Guest Mode lets you build offline workspaces, templates, and source libraries. Register a free Starter account with your phone number and authenticator app to unlock Personal/Local AI and optional paid upgrades." />
+                </StackPanel>
+            </Border>
+
+            <!-- Current Plan Summary Card -->
+            <Border Style="{StaticResource Card}" Margin="0,0,0,16"
+                    Visibility="{Binding ShowRegisteredBillingContent, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel>
+                    <DockPanel LastChildFill="True" Margin="0,0,0,8">
+                        <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+                            <Border Style="{StaticResource Badge.Success}" Margin="0,0,8,4">
+                                <TextBlock Text="{Binding SubscriptionStatusText}" />
+                            </Border>
+                            <Button Style="{StaticResource Button.Secondary}" Content="Cancel Subscription"
+                                    Command="{Binding CancelSubscriptionCommand}"
+                                    Visibility="{Binding CanCancelSubscription, Converter={StaticResource BoolToVisibility}}" Margin="0,0,8,4" />
+                            <Button Style="{StaticResource Button.Primary}" Content="Reactivate Subscription"
+                                    Command="{Binding ReactivateSubscriptionCommand}"
+                                    Visibility="{Binding CanReactivateSubscription, Converter={StaticResource BoolToVisibility}}" Margin="0,0,0,4" />
+                        </WrapPanel>
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.Overline}" Text="CURRENT PLAN" />
+                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="{Binding CurrentPlanName}" />
+                        </StackPanel>
+                    </DockPanel>
+
+                    <TextBlock Style="{StaticResource Text.BodySecondary}" Text="{Binding CurrentPlanSummaryText}" TextWrapping="Wrap" />
+
+                    <!-- Paid-only Subscription Metrics & Credits (HIDDEN when on Starter!) -->
+                    <StackPanel Margin="0,14,0,0" Visibility="{Binding ShowPaidSubscriptionDetails, Converter={StaticResource BoolToVisibility}}">
+                        <controls:InfoBar Severity="Warning" Title="Subscription expired — Managed AI paused"
+                                          Message="Your purchased credits and local research files remain safely preserved. Renew your subscription to restore Managed Cloud AI, or continue using Personal and Local AI providers."
+                                          Visibility="{Binding IsSubscriptionExpired, Converter={StaticResource BoolToVisibility}}"
+                                          Margin="0,0,0,10" />
+
+                        <controls:InfoBar Severity="Info" Title="Low or exhausted monthly AI credits"
+                                          Message="You can purchase add-on AI credits below, upgrade your plan, wait for your next monthly credit reset, or switch explicitly to a configured Personal or Local AI provider."
+                                          Visibility="{Binding IsCreditsLowOrExhausted, Converter={StaticResource BoolToVisibility}}"
+                                          Margin="0,0,0,10" />
+
+                        <controls:ResponsiveUniformGrid MinItemWidth="200" MaxColumns="3" Spacing="12" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Next Payment / Renewal Date" />
+                                <TextBlock Style="{StaticResource Text.FieldValue}" Text="{Binding RenewalDateText}" />
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Next Monthly Credit Reset" />
+                                <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding ResetCountdownText}" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Cloud Storage" />
+                                <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding StorageEntitlementText}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </controls:ResponsiveUniformGrid>
+
+                        <Border Style="{StaticResource Panel.Inset}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,6">
+                                    <Run Text="Monthly AI Credits Remaining: " />
+                                    <Run Text="{Binding RemainingCredits, Mode=OneWay, StringFormat=N0}" FontWeight="SemiBold" />
+                                    <Run Text=" / " />
+                                    <Run Text="{Binding AllocatedCredits, Mode=OneWay, StringFormat=N0}" />
+                                    <Run Text="  ·  Purchased Top-ups: " />
+                                    <Run Text="{Binding PurchasedCredits, Mode=OneWay, StringFormat=N0}" FontWeight="SemiBold" />
+                                    <Run Text="  ·  Reserved: " />
+                                    <Run Text="{Binding ReservedCredits, Mode=OneWay, StringFormat=N0}" />
+                                </TextBlock>
+                                <ProgressBar Minimum="0" Maximum="100" Value="{Binding CreditUsagePercent}" Height="8" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Dedicated Inline Account Linking & Checkout Review Panel -->
+            <Border Style="{StaticResource Card}" Margin="0,0,0,16"
+                    Visibility="{Binding IsCheckoutPanelOpen, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel>
+                    <DockPanel LastChildFill="True" Margin="0,0,0,10">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Button.Secondary}" Content="Cancel"
+                                Command="{Binding CancelCheckoutFlowCommand}" />
+                        <TextBlock Style="{StaticResource Text.CardTitle}" Text="{Binding CheckoutItemTitle, StringFormat='Upgrade &amp; Checkout — {0}'}" />
+                    </DockPanel>
+
+                    <!-- Inline Step: Confirm existing local Google Authenticator TOTP -> direct cryptographic cloud device session -> Checkout Review -->
+                    <StackPanel Visibility="{Binding IsInlineLinkStage, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Style="{StaticResource Text.BodyStrong}" TextWrapping="Wrap" Margin="0,0,0,6"
+                                   Text="Confirm your identity using the existing Skilite Scholar authenticator code." />
+                        <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,0,0,10"
+                                   Text="No additional authenticator entry, QR code, or SMS challenge is needed on this authorized device. Your local authenticator secret stays strictly on this computer." />
+                        <controls:InfoBar Severity="Warning" Title="Identity confirmation notice" Message="{Binding InlineLinkStatusMessage}" Margin="0,0,0,10"
+                                          Visibility="{Binding InlineLinkStatusMessage, Converter={StaticResource NullToVisibility}}" />
+
+                        <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,10"
+                                Visibility="{Binding LocalPrefillPhoneDisplay, Converter={StaticResource NullToVisibility}}">
+                            <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap">
+                                <Run Text="Local researcher profile: " />
+                                <Run Text="{Binding LocalPrefillPhoneDisplay, Mode=OneWay}" FontWeight="SemiBold" />
+                            </TextBlock>
+                        </Border>
+
+                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="6-digit Skilite Scholar authenticator code *" />
+                        <WrapPanel Margin="0,4,0,8">
+                            <TextBox Width="160" Text="{Binding InlineLinkTotpCode, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,4" />
+                            <Button Style="{StaticResource Button.Primary}" Content="Confirm &amp; Continue to Checkout"
+                                    Command="{Binding CompleteInlineAccountLinkingCommand}" Margin="0,0,8,4" />
+                            <Button Style="{StaticResource Button.Secondary}" Content="Keep Starter Plan"
+                                    Command="{Binding CancelCheckoutFlowCommand}" Margin="0,0,0,4" />
+                        </WrapPanel>
+
+                        <Button Style="{StaticResource Button.Secondary}" Content="Already subscribed on another device? Sign in or recover existing cloud account"
+                                Command="{Binding LinkExistingCloudAccountViaBrowserCommand}" HorizontalAlignment="Left" Margin="0,2,0,0" />
+                    </StackPanel>
+
+                    <!-- Stage 1: Authoritative Server-Quoted Checkout Review -->
+                    <StackPanel Visibility="{Binding IsCheckoutReviewStage, Converter={StaticResource BoolToVisibility}}">
+                        <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,12">
+                            <StackPanel>
+                                <controls:ResponsiveUniformGrid MinItemWidth="180" MaxColumns="4" Spacing="10" Margin="0,0,0,8">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Base Price" />
+                                        <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding CheckoutBasePriceText}" />
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Promotion / Discount" />
+                                        <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding CheckoutDiscountText}" />
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Applicable Taxes" />
+                                        <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding CheckoutTotalTaxText}" />
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Final Payable Total" />
+                                        <TextBlock Style="{StaticResource Text.CardTitle}" Text="{Binding CheckoutFinalPayableText}" />
+                                    </StackPanel>
+                                </controls:ResponsiveUniformGrid>
+
+                                <ItemsControl ItemsSource="{Binding CheckoutTaxLines}" Margin="0,0,0,6" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding DisplayLine}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding CheckoutTaxDisclosureText}" TextWrapping="Wrap" Margin="0,0,0,4" />
+                                <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding CheckoutRenewalTermsText}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+
+                        <controls:ResponsiveUniformGrid MinItemWidth="220" MaxColumns="2" Spacing="12" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Billing Interval" />
+                                <ComboBox ItemsSource="{Binding BillingIntervals}" SelectedItem="{Binding SelectedBillingInterval}" />
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Billing Email (for Paystack checkout &amp; receipt) *" />
+                                <TextBox Text="{Binding BillingEmailInput, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+                        </controls:ResponsiveUniformGrid>
+
+                        <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,10" TextWrapping="Wrap"
+                                   Text="Payment is processed securely via Paystack-hosted checkout in your browser (Ghanaian Mobile Money &amp; Cards). Card numbers, PINs, and OTPs are never entered inside Skilite Scholar." />
+
+                        <WrapPanel>
+                            <Button Style="{StaticResource Button.Primary}" Content="Continue to Paystack Checkout"
+                                    Command="{Binding LaunchPaystackCheckoutCommand}" Margin="0,0,8,4" />
+                            <Button Style="{StaticResource Button.Secondary}" Content="Cancel"
+                                    Command="{Binding CancelCheckoutFlowCommand}" Margin="0,0,0,4" />
+                        </WrapPanel>
+                    </StackPanel>
+
+                    <!-- Stage 2: Pending Payment & Server Verification -->
+                    <StackPanel Visibility="{Binding IsCheckoutPendingStage, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Style="{StaticResource Text.BodyStrong}" Text="Waiting for Payment Verification" Margin="0,0,0,6" />
+                        <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,0,0,10"
+                                   Text="Complete payment in your browser, then click Verify Payment. Your plan updates immediately once the server confirms payment." />
+                        <WrapPanel>
+                            <TextBox Width="240" Text="{Binding ActivePaymentReference, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,4" />
+                            <Button Style="{StaticResource Button.Primary}" Content="Verify Payment"
+                                    Command="{Binding VerifyActivePaymentCommand}" Margin="0,0,8,4" />
+                            <Button Style="{StaticResource Button.Secondary}" Content="Cancel"
+                                    Command="{Binding CancelCheckoutFlowCommand}" Margin="0,0,0,4" />
+                        </WrapPanel>
+                    </StackPanel>
+
+                    <!-- Stage 3: Result -->
+                    <StackPanel Visibility="{Binding IsCheckoutResultStage, Converter={StaticResource BoolToVisibility}}">
+                        <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,10">
+                            <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding CheckoutResultMessage}" TextWrapping="Wrap" />
+                        </Border>
+                        <Button Style="{StaticResource Button.Primary}" Content="Done" HorizontalAlignment="Left"
+                                Command="{Binding CancelCheckoutFlowCommand}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Context-Sensitive Available Plans Grid with Monthly / Yearly Segmented Selector -->
+            <Border Style="{StaticResource Card}" Margin="0,0,0,16"
+                    Visibility="{Binding ShowRegisteredBillingContent, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel>
+                    <DockPanel LastChildFill="True" Margin="0,0,0,12">
+                        <Border DockPanel.Dock="Right" Style="{StaticResource Panel.Inset}" Padding="4">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource Button.Secondary}" Content="Monthly"
+                                        Command="{Binding SelectMonthlyBillingCommand}" Margin="0,0,4,0" />
+                                <Button Style="{StaticResource Button.Primary}" Content="Yearly (Save up to 17%)"
+                                        Command="{Binding SelectYearlyBillingCommand}" />
+                            </StackPanel>
+                        </Border>
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Available Plans" />
+                            <TextBlock Style="{StaticResource Text.Caption}"
+                                       Text="Switch between Monthly and Yearly billing. Annual plans are billed once for the entire year while monthly AI credits reset automatically each month." />
+                        </StackPanel>
+                    </DockPanel>
+                    <ItemsControl ItemsSource="{Binding PlanCards}" Focusable="False">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <controls:ResponsiveUniformGrid MinItemWidth="270" MaxColumns="3" Spacing="14" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource Panel.Inset}">
+                                    <DockPanel LastChildFill="True">
+                                        <Button DockPanel.Dock="Bottom" Style="{StaticResource Button.Primary}"
+                                                Content="{Binding ActionLabel}" IsEnabled="{Binding IsActionEnabled}"
+                                                Margin="0,12,0,0"
+                                                Command="{Binding DataContext.ExecutePlanCardActionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}" />
+                                        <StackPanel>
+                                            <DockPanel LastChildFill="True" Margin="0,0,0,4">
+                                                <Border DockPanel.Dock="Right" Style="{StaticResource Badge.Info}"
+                                                        Visibility="{Binding HasBadge, Converter={StaticResource BoolToVisibility}}">
+                                                    <TextBlock Text="{Binding BadgeText}" />
+                                                </Border>
+                                                <TextBlock Style="{StaticResource Text.CardTitle}" Text="{Binding Name}" />
+                                            </DockPanel>
+                                            <TextBlock Style="{StaticResource Text.Subtitle}" Text="{Binding MonthlyPriceDisplay}" Margin="0,0,0,2" />
+                                            <Border Style="{StaticResource Badge.Success}" HorizontalAlignment="Left" Margin="0,2,0,4"
+                                                    Visibility="{Binding HasSavingsBadge, Converter={StaticResource BoolToVisibility}}">
+                                                <TextBlock Text="{Binding SavingsBadgeText}" />
+                                            </Border>
+                                            <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding AnnualEquivalentNote}" TextWrapping="Wrap" Margin="0,0,0,6"
+                                                       Visibility="{Binding HasAnnualEquivalentNote, Converter={StaticResource BoolToVisibility}}" />
+                                            <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding Description}" TextWrapping="Wrap" Margin="0,0,0,10" />
+                                            <ItemsControl ItemsSource="{Binding Highlights}" Focusable="False">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding StringFormat='• {0}'}" TextWrapping="Wrap" Margin="0,0,0,4" />
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <!-- Paid-Only Add-On AI Credit Top-Ups (HIDDEN on Starter!) -->
+            <Border Style="{StaticResource Card}" Margin="0,0,0,16"
+                    Visibility="{Binding ShowPaidSubscriptionDetails, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Text.CardTitle}" Text="Additional AI Credit Packages" Margin="0,0,0,4" />
+                    <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,12"
+                               Text="Add extra managed AI credits anytime. Personal API and local Ollama usage never consume Skilite Cloud credits." />
+                    <ItemsControl ItemsSource="{Binding CreditPackages}" Focusable="False">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource Panel.Inset}" Width="280" Margin="0,0,12,8">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding Name}" TextWrapping="Wrap" />
+                                        <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding PriceDisplay}" Margin="0,2,0,8" />
+                                        <Button Style="{StaticResource Button.Secondary}" Content="Purchase Credits" HorizontalAlignment="Left"
+                                                Command="{Binding DataContext.BeginCreditPackageCheckoutCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}" />
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <!-- Invoices & Payment History (shown only when payments/invoices exist) -->
+            <Border Style="{StaticResource Card}"
+                    Visibility="{Binding HasPaymentsOrInvoices, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Text.CardTitle}" Text="Invoices &amp; Payment History" Margin="0,0,0,10" />
+                    <ItemsControl ItemsSource="{Binding Invoices}" Margin="0,0,0,12" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,6">
+                                    <DockPanel LastChildFill="True">
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource Button.Secondary}" Content="Download Receipt" Padding="10,4"
+                                                Command="{Binding DataContext.DownloadReceiptCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}" />
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Style="{StaticResource Text.BodyStrong}">
+                                                <Run Text="{Binding InvoiceNumber, Mode=OneWay}" />
+                                                <Run Text=" — " />
+                                                <Run Text="{Binding ItemDescription, Mode=OneWay}" />
+                                            </TextBlock>
+                                            <TextBlock Style="{StaticResource Text.Caption}">
+                                                <Run Text="{Binding TotalDisplay, Mode=OneWay}" />
+                                                <Run Text=" · Ref: " />
+                                                <Run Text="{Binding PaymentReference, Mode=OneWay}" />
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <ItemsControl ItemsSource="{Binding Payments}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,6">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding Purpose}" />
+                                            <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding Reference, StringFormat='Reference: {0}'}" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" HorizontalAlignment="Right">
+                                            <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding TotalDisplay}" HorizontalAlignment="Right" />
+                                            <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding Status}" HorizontalAlignment="Right" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

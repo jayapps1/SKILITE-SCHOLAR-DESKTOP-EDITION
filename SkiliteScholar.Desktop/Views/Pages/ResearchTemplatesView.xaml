@@ -1,0 +1,664 @@
+﻿<UserControl x:Class="SkiliteScholar.Desktop.Views.Pages.ResearchTemplatesView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:controls="clr-namespace:SkiliteScholar.Desktop.Controls"
+             xmlns:pages="clr-namespace:SkiliteScholar.Desktop.ViewModels.Pages"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=pages:ResearchTemplatesViewModel}"
+             d:DesignWidth="1180" d:DesignHeight="880">
+
+    <ScrollViewer Style="{StaticResource ScrollViewer.Page}">
+        <StackPanel Margin="32,28,32,36" MaxWidth="1280">
+
+            <controls:PageHeader Glyph="{Binding Glyph}"
+                                 Title="Research Templates"
+                                 Subtitle="Configure the document hierarchy, institutional Word structure, section-specific AI guidance, custom fields, and academic formatting."
+                                 Badge="{Binding CurrentStatusBadge}" />
+
+            <!-- Prominent active workspace bar & responsive wrapping actions -->
+            <Border Style="{StaticResource Card}" Margin="0,0,0,16"
+                    Visibility="{Binding HasWorkspace, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel>
+                    <DockPanel LastChildFill="True" Margin="0,0,0,10">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Button.Secondary}" Content="Switch Workspace"
+                                Command="{Binding OpenWorkspacesCommand}" Margin="12,0,0,0" VerticalAlignment="Center" />
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding ActiveWorkspaceBannerText}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding SaveStatusText}" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </DockPanel>
+
+                    <WrapPanel>
+                        <Button Style="{StaticResource Button.Secondary}" Content="Use Built-In Template"
+                                Command="{Binding UseBuiltInTemplateCommand}" IsEnabled="{Binding CanCreateTemplate}"
+                                Margin="0,0,8,8"
+                                ToolTip="Create an independent editable copy of the built-in software development template" />
+                        <Button Style="{StaticResource Button.Secondary}" Content="Import Template (PDF or DOCX)…"
+                                Command="{Binding ImportDocxCommand}" IsEnabled="{Binding CanCreateTemplate}"
+                                Margin="0,0,8,8"
+                                ToolTip="Inspect and import an institutional PDF (.pdf) or Microsoft Word (.docx) template" />
+                        <Button Style="{StaticResource Button.Secondary}" Content="New Manual Template"
+                                Command="{Binding CreateManualTemplateCommand}" IsEnabled="{Binding CanCreateTemplate}"
+                                Margin="0,0,8,8"
+                                ToolTip="Create a new manually constructed research template" />
+                        <Button Style="{StaticResource Button.Primary}" Content="Save Template"
+                                Command="{Binding SaveTemplateCommand}" IsEnabled="{Binding IsEditable}"
+                                Margin="0,0,0,8" />
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- No workspace selected -->
+            <Border Style="{StaticResource Card}" Padding="32"
+                    Visibility="{Binding HasWorkspace, Converter={StaticResource InverseBoolToVisibility}}">
+                <controls:EmptyState Glyph="&#xE8A5;" Title="No active workspace selected"
+                                     Description="Select or create a workspace to manage its research templates and section guidance.">
+                    <Button Style="{StaticResource Button.Primary}" Content="Go to Workspaces"
+                            Command="{Binding OpenWorkspacesCommand}" />
+                </controls:EmptyState>
+            </Border>
+
+            <!-- Active workspace content -->
+            <StackPanel Visibility="{Binding HasWorkspace, Converter={StaticResource BoolToVisibility}}">
+
+                <!-- Archived workspace warning -->
+                <controls:InfoBar Severity="Warning"
+                                  Title="Archived workspace — read-only"
+                                  Message="Restore this workspace from the Workspaces page before creating, importing, editing, or activating templates."
+                                  Margin="0,0,0,16"
+                                  Visibility="{Binding IsWorkspaceArchived, Converter={StaticResource BoolToVisibility}}" />
+
+                <!-- Validation / error banner -->
+                <controls:InfoBar Severity="Error" Title="Template notice" Message="{Binding ErrorMessage}"
+                                  Margin="0,0,0,16"
+                                  Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}">
+                    <Button Style="{StaticResource Button.Secondary}" Content="Dismiss" Command="{Binding ClearErrorCommand}" />
+                </controls:InfoBar>
+
+                <!-- ==================== DOCX IMPORT REVIEW WORKFLOW ==================== -->
+                <Border Style="{StaticResource Card}" Margin="0,0,0,20"
+                        Visibility="{Binding IsImportReviewOpen, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.CardTitle}" Text="Review Imported Institutional Template" />
+                                <TextBlock Style="{StaticResource Text.Caption}"
+                                           Text="{Binding ImportFileName, StringFormat='Source file: {0} — Review headings, hierarchy, and candidate institutional instructions before saving.'}" />
+                            </StackPanel>
+                            <WrapPanel Grid.Column="1" VerticalAlignment="Center">
+                                <Button Style="{StaticResource Button.Secondary}" Content="Cancel Import"
+                                        Command="{Binding CancelImportCommand}" Margin="0,0,8,6" />
+                                <Button Style="{StaticResource Button.Secondary}" Content="Save as Draft"
+                                        Command="{Binding CommitImportAsDraftCommand}" Margin="0,0,8,6" />
+                                <Button Style="{StaticResource Button.Primary}" Content="Save &amp; Activate"
+                                        Command="{Binding CommitImportAndActivateCommand}" Margin="0,0,0,6" />
+                            </WrapPanel>
+                        </Grid>
+
+                        <controls:InfoBar Severity="Info"
+                                          Title="Substantial body text detected"
+                                          Message="Sample paragraphs are not imported as confirmed facts about your project. Only approved headings and explicitly opted-in institutional instructions will be saved."
+                                          Margin="0,0,0,12"
+                                          Visibility="{Binding ImportHasSubstantialBodyText, Converter={StaticResource BoolToVisibility}}" />
+
+                        <ItemsControl ItemsSource="{Binding ImportWarnings}" Margin="0,0,0,12" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,6">
+                                        <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding StringFormat='⚠ {0}'}" />
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <controls:ResponsiveUniformGrid MinItemWidth="240" MaxColumns="4" Spacing="12" Margin="0,0,0,14">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Template name *" />
+                                <TextBox Text="{Binding ImportTemplateName, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Description" />
+                                <TextBox Text="{Binding ImportTemplateDescription, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+                            <Border Style="{StaticResource Panel.Inset}">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.Caption}" Text="Selected headings" />
+                                    <TextBlock Style="{StaticResource Text.CardTitle}" Text="{Binding ImportDetectedHeadingCount}" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Panel.Inset}">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.Caption}" Text="Top-level chapters/sections" />
+                                    <TextBlock Style="{StaticResource Text.CardTitle}" Text="{Binding ImportDetectedChapterCount}" />
+                                </StackPanel>
+                            </Border>
+                        </controls:ResponsiveUniformGrid>
+
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox Text="{Binding NewImportHeadingTitle, UpdateSourceTrigger=PropertyChanged}"
+                                     Tag="Add a missing heading manually…" Margin="0,0,8,0" />
+                            <Button Grid.Column="1" Style="{StaticResource Button.Secondary}" Content="Add Heading"
+                                    Command="{Binding AddManualImportCandidateCommand}" />
+                        </Grid>
+
+                        <ItemsControl ItemsSource="{Binding ImportCandidates}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type pages:EditableImportCandidate}">
+                                    <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,6">
+                                        <StackPanel Margin="{Binding IndentMargin}">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="150" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <CheckBox IsChecked="{Binding IsSelected}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                                <TextBox Grid.Column="1" Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0" />
+                                                <ComboBox Grid.Column="2"
+                                                          ItemsSource="{Binding DataContext.ClassificationOptions, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                          SelectedItem="{Binding Classification}" Margin="0,0,8,0" />
+                                                <StackPanel Grid.Column="3" Orientation="Horizontal">
+                                                    <Border Style="{StaticResource Badge.Info}" Margin="0,0,6,0" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding ConfidenceLabel}" />
+                                                    </Border>
+                                                    <Button Style="{StaticResource Button.Secondary}" Content="←" Padding="6,2" Margin="0,0,4,0"
+                                                            ToolTip="Outdent level"
+                                                            Command="{Binding DataContext.OutdentImportCandidateCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CommandParameter="{Binding}" />
+                                                    <Button Style="{StaticResource Button.Secondary}" Content="→" Padding="6,2" Margin="0,0,4,0"
+                                                            ToolTip="Indent level"
+                                                            Command="{Binding DataContext.IndentImportCandidateCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CommandParameter="{Binding}" />
+                                                    <Button Style="{StaticResource Button.Secondary}" Content="↑" Padding="6,2" Margin="0,0,4,0"
+                                                            Command="{Binding DataContext.MoveImportCandidateUpCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CommandParameter="{Binding}" />
+                                                    <Button Style="{StaticResource Button.Secondary}" Content="↓" Padding="6,2" Margin="0,0,4,0"
+                                                            Command="{Binding DataContext.MoveImportCandidateDownCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CommandParameter="{Binding}" />
+                                                    <Button Style="{StaticResource Button.Secondary}" Content="✕" Padding="6,2"
+                                                            Command="{Binding DataContext.RemoveImportCandidateCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CommandParameter="{Binding}" />
+                                                </StackPanel>
+                                            </Grid>
+                                            <TextBlock Style="{StaticResource Text.Caption}" Margin="26,4,0,0"
+                                                       Text="{Binding DetectionSource, StringFormat='Detected via: {0}'}" />
+                                            <CheckBox Margin="26,4,0,0" IsChecked="{Binding IncludeInstruction}"
+                                                      Visibility="{Binding HasInstruction, Converter={StaticResource BoolToVisibility}}"
+                                                      Content="{Binding CandidateInstruction, StringFormat='Keep institutional instruction as guidance: {0}'}" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <!-- ==================== EMPTY TEMPLATE STATE ==================== -->
+                <Border Style="{StaticResource Card}" Padding="32"
+                        Visibility="{Binding ShowEmptyTemplateState, Converter={StaticResource BoolToVisibility}}">
+                    <controls:EmptyState Glyph="&#xE8A5;" Title="No research template configured for this workspace"
+                                         Description="Start with the editable built-in software development structure, import your university's PDF or Microsoft Word (.docx) template, or construct a custom outline from scratch.">
+                        <WrapPanel HorizontalAlignment="Center">
+                            <Button Style="{StaticResource Button.Primary}" Content="Use Built-In Template"
+                                    Command="{Binding UseBuiltInTemplateCommand}" IsEnabled="{Binding CanCreateTemplate}"
+                                    Margin="0,0,10,8" />
+                            <Button Style="{StaticResource Button.Secondary}" Content="Import Template (PDF or DOCX)…"
+                                    Command="{Binding ImportDocxCommand}" IsEnabled="{Binding CanCreateTemplate}"
+                                    Margin="0,0,10,8" />
+                            <Button Style="{StaticResource Button.Secondary}" Content="Create Manual Template"
+                                    Command="{Binding CreateManualTemplateCommand}" IsEnabled="{Binding CanCreateTemplate}"
+                                    Margin="0,0,0,8" />
+                        </WrapPanel>
+                    </controls:EmptyState>
+                </Border>
+
+                <!-- ==================== TEMPLATE MANAGEMENT BAR & EDITOR ==================== -->
+                <StackPanel Visibility="{Binding ShowEditor, Converter={StaticResource BoolToVisibility}}">
+
+                    <!-- Template selector & lifecycle toolbar (responsive wrapping) -->
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                        <StackPanel>
+                            <WrapPanel VerticalAlignment="Center" Margin="0,0,0,8">
+                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Template:" VerticalAlignment="Center" Margin="0,0,8,6" />
+                                <ComboBox MinWidth="220" MaxWidth="360" ItemsSource="{Binding Templates}" SelectedItem="{Binding SelectedTemplateSummary}" Margin="0,0,10,6">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock>
+                                                <Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold" />
+                                                <Run Text=" (" />
+                                                <Run Text="{Binding Status, Mode=OneWay}" />
+                                                <Run Text=", Rev " />
+                                                <Run Text="{Binding Revision, Mode=OneWay}" />
+                                                <Run Text=")" />
+                                            </TextBlock>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <Border Style="{StaticResource Badge.Info}" VerticalAlignment="Center" Margin="0,0,0,6">
+                                    <TextBlock Text="{Binding CurrentOriginBadge}" />
+                                </Border>
+                            </WrapPanel>
+
+                            <WrapPanel VerticalAlignment="Center">
+                                <Button Style="{StaticResource Button.Primary}" Content="Activate"
+                                        Command="{Binding ActivateTemplateCommand}" Margin="0,0,8,6"
+                                        Visibility="{Binding CanActivate, Converter={StaticResource BoolToVisibility}}" />
+                                <Button Style="{StaticResource Button.Secondary}" Content="Duplicate"
+                                        Command="{Binding DuplicateTemplateCommand}" IsEnabled="{Binding CanCreateTemplate}" Margin="0,0,8,6" />
+                                <Button Style="{StaticResource Button.Secondary}" Content="Archive"
+                                        Command="{Binding ArchiveTemplateCommand}" Margin="0,0,8,6"
+                                        Visibility="{Binding CanArchive, Converter={StaticResource BoolToVisibility}}" />
+                                <Button Style="{StaticResource Button.Secondary}" Content="Restore to Draft"
+                                        Command="{Binding RestoreTemplateCommand}" Margin="0,0,8,6"
+                                        Visibility="{Binding CanRestore, Converter={StaticResource BoolToVisibility}}" />
+                                <Button Style="{StaticResource Button.Secondary}" Content="Delete"
+                                        Command="{Binding DeleteTemplateCommand}" Margin="0,0,0,6"
+                                        Visibility="{Binding CanDelete, Converter={StaticResource BoolToVisibility}}" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Two-column Outline + Section Inspector -->
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="360" />
+                            <ColumnDefinition Width="16" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- LEFT: Document Outline -->
+                        <Border Grid.Column="0" Style="{StaticResource Card}" VerticalAlignment="Top">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.CardTitle}" Text="Document Outline" Margin="0,0,0,6" />
+                                <WrapPanel Margin="0,0,0,10">
+                                    <Button Style="{StaticResource Button.Secondary}" Content="+ Chapter" Padding="8,4" Margin="0,0,6,6"
+                                            Command="{Binding AddChapterCommand}" IsEnabled="{Binding IsEditable}" />
+                                    <Button Style="{StaticResource Button.Secondary}" Content="+ Sub" Padding="8,4" Margin="0,0,6,6"
+                                            Command="{Binding AddSubsectionCommand}" IsEnabled="{Binding IsEditable}" />
+                                    <Button Style="{StaticResource Button.Secondary}" Content="↑" Padding="8,4" Margin="0,0,6,6"
+                                            ToolTip="Move section up" Command="{Binding MoveSectionUpCommand}" IsEnabled="{Binding IsEditable}" />
+                                    <Button Style="{StaticResource Button.Secondary}" Content="↓" Padding="8,4" Margin="0,0,6,6"
+                                            ToolTip="Move section down" Command="{Binding MoveSectionDownCommand}" IsEnabled="{Binding IsEditable}" />
+                                    <Button Style="{StaticResource Button.Secondary}" Content="←" Padding="8,4" Margin="0,0,6,6"
+                                            ToolTip="Outdent section" Command="{Binding OutdentSectionCommand}" IsEnabled="{Binding IsEditable}" />
+                                    <Button Style="{StaticResource Button.Secondary}" Content="→" Padding="8,4" Margin="0,0,6,6"
+                                            ToolTip="Indent section" Command="{Binding IndentSectionCommand}" IsEnabled="{Binding IsEditable}" />
+                                    <Button Style="{StaticResource Button.Secondary}" Content="Dup" Padding="8,4" Margin="0,0,6,6"
+                                            ToolTip="Duplicate section" Command="{Binding DuplicateSectionCommand}" IsEnabled="{Binding IsEditable}" />
+                                    <Button Style="{StaticResource Button.Secondary}" Content="Del" Padding="8,4" Margin="0,0,0,6"
+                                            ToolTip="Delete section" Command="{Binding DeleteSectionCommand}" IsEnabled="{Binding IsEditable}" />
+                                </WrapPanel>
+
+                                <ListBox ItemsSource="{Binding Sections}" SelectedItem="{Binding SelectedSection}"
+                                         MaxHeight="580" BorderThickness="1" BorderBrush="{DynamicResource Brush.Border}"
+                                         Background="{DynamicResource Brush.Surface}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type pages:EditableTemplateSection}">
+                                            <Grid Margin="{Binding IndentMargin}">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Margin="2,4">
+                                                    <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding DisplayTitle}" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding Classification}" />
+                                                </StackPanel>
+                                                <Border Grid.Column="1" Style="{StaticResource Badge.Info}" VerticalAlignment="Center" Margin="6,0,2,0"
+                                                        Visibility="{Binding IsOptional, Converter={StaticResource BoolToVisibility}}">
+                                                    <TextBlock Text="Opt" />
+                                                </Border>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- RIGHT: Section & Template Inspector -->
+                        <Border Grid.Column="2" Style="{StaticResource Card}" VerticalAlignment="Top">
+                            <StackPanel>
+                                <!-- Tab Bar -->
+                                <WrapPanel Margin="0,0,0,12">
+                                    <Button Style="{StaticResource Button.Secondary}" Content="1. General" Margin="0,0,8,6"
+                                            Command="{Binding SelectEditorTabCommand}" CommandParameter="0" />
+                                    <Button Style="{StaticResource Button.Secondary}" Content="2. AI Guidance" Margin="0,0,8,6"
+                                            Command="{Binding SelectEditorTabCommand}" CommandParameter="1" />
+                                    <Button Style="{StaticResource Button.Secondary}" Content="3. Custom Fields" Margin="0,0,8,6"
+                                            Command="{Binding SelectEditorTabCommand}" CommandParameter="2" />
+                                    <Button Style="{StaticResource Button.Secondary}" Content="4. Formatting &amp; Context" Margin="0,0,0,6"
+                                            Command="{Binding SelectEditorTabCommand}" CommandParameter="3" />
+                                </WrapPanel>
+
+                                <!-- TAB 0: GENERAL -->
+                                <StackPanel Visibility="{Binding IsTabGeneral, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Style="{StaticResource Text.Overline}" Text="TEMPLATE METADATA" Margin="0,0,0,8" />
+                                    <controls:ResponsiveUniformGrid MinItemWidth="240" MaxColumns="2" Spacing="12" Margin="0,0,0,16">
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Template name *" />
+                                            <TextBox Text="{Binding TemplateName, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsEditable}" />
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Template description" />
+                                            <TextBox Text="{Binding TemplateDescription, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsEditable}" />
+                                        </StackPanel>
+                                    </controls:ResponsiveUniformGrid>
+
+                                    <StackPanel Visibility="{Binding HasSelectedSection, Converter={StaticResource BoolToVisibility}}">
+                                        <TextBlock Style="{StaticResource Text.Overline}" Text="SELECTED SECTION" Margin="0,0,0,8" />
+                                        <controls:ResponsiveUniformGrid MinItemWidth="240" MaxColumns="2" Spacing="12" Margin="0,0,0,12">
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Section heading title *" />
+                                                <TextBox Text="{Binding SelectedSection.Title, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsEditable}" />
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Semantic classification" />
+                                                <ComboBox ItemsSource="{Binding ClassificationOptions}"
+                                                          SelectedItem="{Binding SelectedSection.Classification}" IsEnabled="{Binding IsEditable}" />
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Custom numbering prefix (optional)" />
+                                                <TextBox Text="{Binding SelectedSection.CustomNumberingPrefix, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsEditable}" />
+                                            </StackPanel>
+                                            <StackPanel VerticalAlignment="Bottom">
+                                                <CheckBox Content="Include in automatic numbering" IsChecked="{Binding SelectedSection.IsNumbered}"
+                                                          IsEnabled="{Binding IsEditable}" Margin="0,0,0,6" />
+                                                <CheckBox Content="Mark section as optional" IsChecked="{Binding SelectedSection.IsOptional}"
+                                                          IsEnabled="{Binding IsEditable}" />
+                                            </StackPanel>
+                                        </controls:ResponsiveUniformGrid>
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <!-- TAB 1: SECTION-SPECIFIC AI GUIDANCE -->
+                                <StackPanel Visibility="{Binding IsTabGuidance, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Style="{StaticResource Text.Caption}"
+                                               Text="Configure structured generation guidance for this section. Overrides are explicit; leaving style or depth as 'Inherit' uses your workspace Research Starter writing preferences."
+                                               Margin="0,0,0,12" />
+
+                                    <StackPanel Visibility="{Binding HasSelectedSection, Converter={StaticResource BoolToVisibility}}">
+                                        <StackPanel Margin="0,0,0,10">
+                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Section purpose" />
+                                            <TextBox Text="{Binding SelectedSection.Purpose, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsEditable}" />
+                                        </StackPanel>
+
+                                        <StackPanel Margin="0,0,0,10">
+                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Required topics (one per line or comma-separated)" />
+                                            <TextBox Text="{Binding SelectedSection.RequiredTopics, UpdateSourceTrigger=PropertyChanged}"
+                                                     AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" VerticalContentAlignment="Top"
+                                                     IsEnabled="{Binding IsEditable}" />
+                                        </StackPanel>
+
+                                        <controls:ResponsiveUniformGrid MinItemWidth="240" MaxColumns="2" Spacing="12" Margin="0,0,0,10">
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Information to include" />
+                                                <TextBox Text="{Binding SelectedSection.IncludeInformation, UpdateSourceTrigger=PropertyChanged}"
+                                                         AcceptsReturn="True" TextWrapping="Wrap" MinHeight="56" VerticalContentAlignment="Top"
+                                                         IsEnabled="{Binding IsEditable}" />
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Information to avoid" />
+                                                <TextBox Text="{Binding SelectedSection.AvoidInformation, UpdateSourceTrigger=PropertyChanged}"
+                                                         AcceptsReturn="True" TextWrapping="Wrap" MinHeight="56" VerticalContentAlignment="Top"
+                                                         IsEnabled="{Binding IsEditable}" />
+                                            </StackPanel>
+                                        </controls:ResponsiveUniformGrid>
+
+                                        <controls:ResponsiveUniformGrid MinItemWidth="160" MaxColumns="3" Spacing="12" Margin="0,0,0,10">
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Target word count" />
+                                                <TextBox Text="{Binding SelectedSection.TargetWordCount, TargetNullValue='', UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsEditable}" />
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Minimum words" />
+                                                <TextBox Text="{Binding SelectedSection.MinWordCount, TargetNullValue='', UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsEditable}" />
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Maximum words" />
+                                                <TextBox Text="{Binding SelectedSection.MaxWordCount, TargetNullValue='', UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsEditable}" />
+                                            </StackPanel>
+                                        </controls:ResponsiveUniformGrid>
+
+                                        <controls:ResponsiveUniformGrid MinItemWidth="220" MaxColumns="2" Spacing="12" Margin="0,0,0,10">
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Writing style override" />
+                                                <ComboBox ItemsSource="{Binding WritingStyleOverrideOptions}"
+                                                          DisplayMemberPath="Label" SelectedValuePath="Value"
+                                                          SelectedValue="{Binding SelectedSection.WritingStyleOverride}"
+                                                          IsEnabled="{Binding IsEditable}" />
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Explanation depth override" />
+                                                <ComboBox ItemsSource="{Binding ExplanationDepthOverrideOptions}"
+                                                          DisplayMemberPath="Label" SelectedValuePath="Value"
+                                                          SelectedValue="{Binding SelectedSection.ExplanationDepthOverride}"
+                                                          IsEnabled="{Binding IsEditable}" />
+                                            </StackPanel>
+                                        </controls:ResponsiveUniformGrid>
+
+                                        <WrapPanel Margin="0,4,0,12">
+                                            <CheckBox Content="Require citations" IsChecked="{Binding SelectedSection.RequireCitations}" IsEnabled="{Binding IsEditable}" Margin="0,0,16,6" />
+                                            <CheckBox Content="Require academic sources" IsChecked="{Binding SelectedSection.RequireAcademicSources}" IsEnabled="{Binding IsEditable}" Margin="0,0,16,6" />
+                                            <CheckBox Content="Require project implementation evidence" IsChecked="{Binding SelectedSection.RequireProjectEvidence}" IsEnabled="{Binding IsEditable}" Margin="0,0,16,6" />
+                                            <CheckBox Content="Include Research Starter context" IsChecked="{Binding SelectedSection.IncludeResearchStarterContext}" IsEnabled="{Binding IsEditable}" Margin="0,0,0,6" />
+                                        </WrapPanel>
+
+                                        <StackPanel Margin="0,0,0,10">
+                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Diagram or table expectations" />
+                                            <TextBox Text="{Binding SelectedSection.DiagramOrTableExpectations, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsEditable}" />
+                                        </StackPanel>
+
+                                        <StackPanel Margin="0,0,0,12">
+                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Additional section instructions" />
+                                            <TextBox Text="{Binding SelectedSection.AdditionalInstructions, UpdateSourceTrigger=PropertyChanged}"
+                                                     AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" VerticalContentAlignment="Top"
+                                                     IsEnabled="{Binding IsEditable}" />
+                                        </StackPanel>
+
+                                        <TextBlock Style="{StaticResource Text.Overline}" Text="LINKED RESEARCH OBJECTIVES" Margin="0,4,0,6" />
+                                        <ItemsControl ItemsSource="{Binding AvailableObjectives}" Focusable="False">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type pages:SelectableObjectiveLink}">
+                                                    <CheckBox Content="{Binding Statement}" IsChecked="{Binding IsLinked}"
+                                                              IsEnabled="{Binding DataContext.IsEditable, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                              Margin="0,0,0,6" />
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <!-- TAB 2: SECTION-SPECIFIC CUSTOM FIELDS -->
+                                <StackPanel Visibility="{Binding IsTabCustomFields, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Style="{StaticResource Text.Caption}"
+                                               Text="Attach section-specific dynamic custom fields or map directly to an existing Research Starter field/property without duplicating data."
+                                               Margin="0,0,0,12" />
+
+                                    <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,14">
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource Text.BodyStrong}" Text="Add Section Custom Field" Margin="0,0,0,8" />
+                                            <controls:ResponsiveUniformGrid MinItemWidth="180" MaxColumns="3" Spacing="10" Margin="0,0,0,8">
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Field name *" />
+                                                    <TextBox Text="{Binding NewFieldName, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsEditable}" />
+                                                </StackPanel>
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Field type" />
+                                                    <ComboBox ItemsSource="{Binding CustomFieldTypeOptions}" SelectedItem="{Binding NewFieldType}" IsEnabled="{Binding IsEditable}" />
+                                                </StackPanel>
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Map to Research Starter (optional)" />
+                                                    <ComboBox ItemsSource="{Binding StarterMappingChoices}" DisplayMemberPath="Label"
+                                                              SelectedItem="{Binding NewFieldMapping}" IsEnabled="{Binding IsEditable}" />
+                                                </StackPanel>
+                                            </controls:ResponsiveUniformGrid>
+                                            <controls:ResponsiveUniformGrid MinItemWidth="200" MaxColumns="2" Spacing="10" Margin="0,0,0,8">
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Description (optional)" />
+                                                    <TextBox Text="{Binding NewFieldDescription, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsEditable}" />
+                                                </StackPanel>
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Choice options (comma-separated, for choice types)" />
+                                                    <TextBox Text="{Binding NewFieldOptionsCsv, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsEditable}" />
+                                                </StackPanel>
+                                            </controls:ResponsiveUniformGrid>
+                                            <Grid>
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <CheckBox Content="Required" IsChecked="{Binding NewFieldIsRequired}" IsEnabled="{Binding IsEditable}" Margin="0,0,14,0" />
+                                                    <CheckBox Content="Include in AI context" IsChecked="{Binding NewFieldIncludeInAi}" IsEnabled="{Binding IsEditable}" />
+                                                </StackPanel>
+                                                <Button Style="{StaticResource Button.Primary}" Content="Add Field" HorizontalAlignment="Right"
+                                                        Command="{Binding AddSectionCustomFieldCommand}" IsEnabled="{Binding IsEditable}" />
+                                            </Grid>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <ItemsControl ItemsSource="{Binding SelectedSection.CustomFields}" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type pages:EditableSectionCustomField}">
+                                                <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,8">
+                                                    <StackPanel>
+                                                        <Grid Margin="0,0,0,6">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <StackPanel>
+                                                                <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding Name}" />
+                                                                <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding MappingLabel}" />
+                                                            </StackPanel>
+                                                            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                                                <CheckBox Content="Local override" IsChecked="{Binding OverrideMappedValue}"
+                                                                          Visibility="{Binding IsMapped, Converter={StaticResource BoolToVisibility}}"
+                                                                          IsEnabled="{Binding DataContext.IsEditable, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                          VerticalAlignment="Center" Margin="0,0,10,0" />
+                                                                <Button Style="{StaticResource Button.Secondary}" Content="Remove" Padding="8,3"
+                                                                        Command="{Binding DataContext.RemoveSectionCustomFieldCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                        CommandParameter="{Binding}"
+                                                                        IsEnabled="{Binding DataContext.IsEditable, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                                            </StackPanel>
+                                                        </Grid>
+
+                                                        <CheckBox Content="Yes / True" IsChecked="{Binding BoolValue}"
+                                                                  Visibility="{Binding IsBooleanType, Converter={StaticResource BoolToVisibility}}" />
+                                                        <ComboBox ItemsSource="{Binding Options}" SelectedItem="{Binding Value}"
+                                                                  Visibility="{Binding IsSingleChoiceType, Converter={StaticResource BoolToVisibility}}" />
+                                                        <TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}"
+                                                                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="52" VerticalContentAlignment="Top"
+                                                                 Visibility="{Binding IsMultilineType, Converter={StaticResource BoolToVisibility}}" />
+                                                        <TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}"
+                                                                 Visibility="{Binding IsStandardTextInput, Converter={StaticResource BoolToVisibility}}" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+
+                                <!-- TAB 3: FORMATTING, REVISIONS & LOCAL CONTEXT PREVIEW -->
+                                <StackPanel Visibility="{Binding IsTabFormatting, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Style="{StaticResource Text.Overline}" Text="DOCUMENT FORMATTING OPTIONS" Margin="0,0,0,8" />
+                                    <controls:ResponsiveUniformGrid MinItemWidth="180" MaxColumns="3" Spacing="10" Margin="0,0,0,12">
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Font family" />
+                                            <TextBox Text="{Binding FontFamily, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsEditable}" />
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Body font size (pt)" />
+                                            <TextBox Text="{Binding BodyFontSizePt, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsEditable}" />
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Line spacing" />
+                                            <TextBox Text="{Binding LineSpacing, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsEditable}" />
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Page size" />
+                                            <ComboBox ItemsSource="{Binding PageSizeOptions}" SelectedItem="{Binding PageSize}" IsEnabled="{Binding IsEditable}" />
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Orientation" />
+                                            <ComboBox ItemsSource="{Binding OrientationOptions}" SelectedItem="{Binding PageOrientation}" IsEnabled="{Binding IsEditable}" />
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Text alignment" />
+                                            <ComboBox ItemsSource="{Binding AlignmentOptions}" SelectedItem="{Binding TextAlignment}" IsEnabled="{Binding IsEditable}" />
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Left margin (cm)" />
+                                            <TextBox Text="{Binding MarginLeftCm, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsEditable}" />
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Right/Top/Bottom (cm)" />
+                                            <TextBox Text="{Binding MarginRightCm, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsEditable}" />
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Citation style" />
+                                            <ComboBox ItemsSource="{Binding CitationStyleOptions}" SelectedItem="{Binding CitationStyle}" IsEnabled="{Binding IsEditable}" />
+                                        </StackPanel>
+                                    </controls:ResponsiveUniformGrid>
+
+                                    <WrapPanel Margin="0,0,0,16">
+                                        <CheckBox Content="Chapter numbering" IsChecked="{Binding EnableChapterNumbering}" IsEnabled="{Binding IsEditable}" Margin="0,0,16,6" />
+                                        <CheckBox Content="Section numbering" IsChecked="{Binding EnableSectionNumbering}" IsEnabled="{Binding IsEditable}" Margin="0,0,16,6" />
+                                        <CheckBox Content="Number figures by chapter" IsChecked="{Binding NumberFiguresByChapter}" IsEnabled="{Binding IsEditable}" Margin="0,0,16,6" />
+                                        <CheckBox Content="Number tables by chapter" IsChecked="{Binding NumberTablesByChapter}" IsEnabled="{Binding IsEditable}" Margin="0,0,0,6" />
+                                    </WrapPanel>
+
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource Text.Overline}" Text="LOCAL SECTION AI CONTEXT PREVIEW" />
+                                            <TextBlock Style="{StaticResource Text.Caption}"
+                                                       Text="Generated locally on this PC. No data is transmitted to any external AI provider." />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                            <Button Style="{StaticResource Button.Secondary}" Content="Refresh Preview"
+                                                    Command="{Binding RefreshSectionContextPreviewCommand}" Margin="0,0,8,0" />
+                                            <Button Style="{StaticResource Button.Secondary}" Content="Copy"
+                                                    Command="{Binding CopySectionContextCommand}" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <TextBox Text="{Binding SectionContextPreviewText, Mode=OneWay}" IsReadOnly="True"
+                                             FontFamily="{StaticResource Font.Mono}" FontSize="{DynamicResource FontSize.Caption}"
+                                             TextWrapping="Wrap" MinHeight="180" MaxHeight="320"
+                                             VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" Margin="0,0,0,16" />
+
+                                    <TextBlock Style="{StaticResource Text.Overline}" Text="RECENT REVISIONS" Margin="0,0,0,6" />
+                                    <ItemsControl ItemsSource="{Binding Revisions}" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Style="{StaticResource Text.Caption}" Margin="0,2">
+                                                    <Run Text="Rev " FontWeight="SemiBold" />
+                                                    <Run Text="{Binding RevisionNumber, Mode=OneWay}" FontWeight="SemiBold" />
+                                                    <Run Text=" — " />
+                                                    <Run Text="{Binding Summary, Mode=OneWay}" />
+                                                    <Run Text=" (" />
+                                                    <Run Text="{Binding SectionCount, Mode=OneWay}" />
+                                                    <Run Text=" sections)" />
+                                                </TextBlock>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </StackPanel>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

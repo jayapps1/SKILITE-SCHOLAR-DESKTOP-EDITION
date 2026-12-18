@@ -1,0 +1,371 @@
+<Window x:Class="SkiliteScholar.Desktop.Views.AuthWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:controls="clr-namespace:SkiliteScholar.Desktop.Controls"
+        xmlns:auth="clr-namespace:SkiliteScholar.Desktop.ViewModels.Auth"
+        mc:Ignorable="d"
+        d:DataContext="{d:DesignInstance Type=auth:AuthWindowViewModel}"
+        Title="Skilite Scholar · Authentication"
+        Width="560" Height="700" MinWidth="460" MinHeight="560"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource Brush.Background}"
+        Foreground="{DynamicResource Brush.Text.Primary}"
+        FontFamily="{DynamicResource Font.Ui}"
+        FontSize="{DynamicResource FontSize.Body}"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="40" ResizeBorderThickness="6" GlassFrameThickness="0,0,0,1"
+                      CornerRadius="0" UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
+
+    <Border BorderBrush="{DynamicResource Brush.Chrome.Border}" BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="40" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Branded title bar -->
+            <Grid Background="{DynamicResource Brush.Chrome.Background}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Orientation="Horizontal" Margin="14,0,0,0" VerticalAlignment="Center">
+                    <Border Width="22" Height="22" CornerRadius="5" Background="{DynamicResource Brush.Accent}">
+                        <TextBlock Text="&#xE82D;" FontFamily="{StaticResource Font.Icons}" FontSize="12"
+                                   Foreground="{DynamicResource Brush.Text.OnAccent}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <TextBlock Text="Skilite Scholar" Margin="10,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold"
+                               FontSize="{DynamicResource FontSize.Body}" Foreground="{DynamicResource Brush.Chrome.Text}" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal">
+                    <Button Style="{StaticResource Button.Caption}" Content="{Binding ThemeToggleGlyph}"
+                            FontSize="14" Command="{Binding ToggleThemeCommand}"
+                            ToolTip="{Binding ThemeToggleToolTip}" AutomationProperties.Name="{Binding ThemeToggleToolTip}" />
+                    <Button Style="{StaticResource Button.Caption}" Content="&#xE921;"
+                            ToolTip="Minimise" AutomationProperties.Name="Minimise" Click="OnMinimizeClick" />
+                    <Button Style="{StaticResource Button.CaptionClose}" Content="&#xE8BB;"
+                            ToolTip="Close" AutomationProperties.Name="Close" Click="OnCloseClick" />
+                </StackPanel>
+            </Grid>
+
+            <!-- Scrollable authentication content -->
+            <ScrollViewer Grid.Row="1" Style="{StaticResource ScrollViewer.Page}">
+                <StackPanel Margin="32,24,32,24" MaxWidth="480">
+
+                    <!-- Header -->
+                    <StackPanel Margin="0,0,0,20">
+                        <TextBlock Style="{StaticResource Text.PageTitle}" Text="{Binding HeaderTitle}" />
+                        <TextBlock Style="{StaticResource Text.BodySecondary}" Margin="0,6,0,0" Text="{Binding HeaderSubtitle}" />
+                    </StackPanel>
+
+                    <!-- Error / status banners -->
+                    <controls:InfoBar Severity="Error" Margin="0,0,0,16" Title="Attention"
+                                      Message="{Binding ErrorMessage}"
+                                      Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}" />
+
+                    <controls:InfoBar Severity="Success" Margin="0,0,0,16" Title="Update"
+                                      Message="{Binding StatusMessage}"
+                                      Visibility="{Binding StatusMessage, Converter={StaticResource NullToVisibility}}" />
+
+                    <!-- ==================== LOGIN ==================== -->
+                    <Border Style="{StaticResource Card}" Visibility="{Binding IsLoginMode, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Country / dialling code" />
+                            <ComboBox ItemsSource="{Binding Countries}" SelectedItem="{Binding SelectedCountry}"
+                                      DisplayMemberPath="DisplayLabel" Margin="0,0,0,14"
+                                      AutomationProperties.Name="Country" />
+
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Phone number (local account identifier)" />
+                            <TextBox Text="{Binding PhoneNumberInput, UpdateSourceTrigger=PropertyChanged}"
+                                     Margin="0,0,0,14" AutomationProperties.Name="Phone number" />
+
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="6-digit authenticator code" />
+                            <TextBox Text="{Binding TotpCodeInput, UpdateSourceTrigger=PropertyChanged}"
+                                     MaxLength="8" Margin="0,0,0,14" AutomationProperties.Name="Authenticator code" />
+
+                            <CheckBox Content="Remember this device (up to 7 days)" IsChecked="{Binding RememberDevice}" Margin="0,0,0,18" />
+
+                            <Button Style="{StaticResource Button.Primary}" Command="{Binding SignInCommand}"
+                                    IsDefault="True" IsEnabled="{Binding IsNotBusy}" HorizontalAlignment="Stretch" Margin="0,0,0,14">
+                                <StackPanel Orientation="Horizontal">
+                                    <Control Style="{StaticResource LoadingSpinner}" Width="16" Height="16" Margin="0,0,8,0"
+                                             Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
+                                    <TextBlock Text="Sign In" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button Style="{StaticResource Button.Secondary}" Content="Continue as Guest"
+                                    Command="{Binding ContinueAsGuestCommand}"
+                                    IsEnabled="{Binding IsNotBusy}" HorizontalAlignment="Stretch" Margin="0,0,0,14" />
+
+                            <Border Style="{StaticResource Divider}" />
+
+                            <WrapPanel HorizontalAlignment="Center">
+                                <Button Style="{StaticResource Button.Ghost}" Content="Create Account" Command="{Binding GoToRegisterCommand}" />
+                                <Button Style="{StaticResource Button.Ghost}" Content="Lost Access to Authenticator" Command="{Binding GoToRecoveryCommand}" />
+                                <Button Style="{StaticResource Button.Ghost}" Content="Help &amp; Support" Command="{Binding OpenHelpCommand}" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- ==================== REGISTER STEP 1: PHONE ==================== -->
+                    <Border Style="{StaticResource Card}" Visibility="{Binding IsRegisterStep1, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Country / dialling code" />
+                            <ComboBox ItemsSource="{Binding Countries}" SelectedItem="{Binding SelectedCountry}"
+                                      DisplayMemberPath="DisplayLabel" Margin="0,0,0,14"
+                                      AutomationProperties.Name="Country" />
+
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Phone number (e.g. 0541234567)" />
+                            <TextBox Text="{Binding PhoneNumberInput, UpdateSourceTrigger=PropertyChanged}"
+                                     Margin="0,0,0,14" AutomationProperties.Name="Phone number" />
+
+                            <controls:InfoBar Severity="Info" Margin="0,0,0,16"
+                                              Title="Local offline account"
+                                              Message="Your phone number is used only as a local account identifier on this PC. No SMS is sent, no internet connection is required, and your research data stays stored locally." />
+
+                            <Button Style="{StaticResource Button.Primary}" Content="Continue"
+                                    Command="{Binding ContinueRegistrationStep1Command}" IsDefault="True"
+                                    IsEnabled="{Binding IsNotBusy}" HorizontalAlignment="Stretch" Margin="0,0,0,14" />
+
+                            <Border Style="{StaticResource Divider}" />
+                            <WrapPanel HorizontalAlignment="Center">
+                                <Button Style="{StaticResource Button.Ghost}" Content="Already have an account? Sign In" Command="{Binding GoToLoginCommand}" />
+                                <Button Style="{StaticResource Button.Ghost}" Content="Help &amp; Support" Command="{Binding OpenHelpCommand}" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- ==================== REGISTER STEP 2: AUTHENTICATOR QR ==================== -->
+                    <Border Style="{StaticResource Card}" Visibility="{Binding IsRegisterStep2, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.BodySecondary}" Margin="0,0,0,12"
+                                       Text="1. Open Google Authenticator, Microsoft Authenticator, or 2FAS on your phone and scan this QR code (generated locally on this computer)." />
+
+                            <Border Background="#FFFFFF" CornerRadius="8" Padding="12" HorizontalAlignment="Center" Margin="0,0,0,12"
+                                    BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
+                                <Image Source="{Binding QrCodeImage}" Width="196" Height="196" Stretch="Uniform"
+                                       AutomationProperties.Name="Authenticator setup QR code" />
+                            </Border>
+
+                            <WrapPanel HorizontalAlignment="Center" Margin="0,0,0,12">
+                                <Button Style="{StaticResource Button.Ghost}" Content="Show / Hide Manual Setup Key" Command="{Binding ToggleManualKeyCommand}" />
+                                <Button Style="{StaticResource Button.Ghost}" Content="Regenerate QR" Command="{Binding RegenerateEnrollmentCommand}" />
+                            </WrapPanel>
+
+                            <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,14"
+                                    Visibility="{Binding ShowManualKey, Converter={StaticResource BoolToVisibility}}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.Caption}" Text="Manual setup key (Base32 · SHA1 · 30s)" />
+                                        <TextBlock Style="{StaticResource Text.Mono}" Margin="0,4,0,0" Text="{Binding ManualSetupKey}" />
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Style="{StaticResource Button.Icon}" Content="&#xE8C8;"
+                                            Command="{Binding CopyManualKeyCommand}" ToolTip="Copy manual key" />
+                                </Grid>
+                            </Border>
+
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="2. Enter the 6-digit code shown in your authenticator app" />
+                            <TextBox Text="{Binding TotpCodeInput, UpdateSourceTrigger=PropertyChanged}" MaxLength="8" Margin="0,0,0,16" />
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Button Style="{StaticResource Button.Secondary}" Content="Back" Command="{Binding GoToRegisterCommand}" Margin="0,0,10,0" />
+                                <Button Grid.Column="1" Style="{StaticResource Button.Primary}" Content="Verify and Continue"
+                                        Command="{Binding VerifyRegistrationTotpCommand}" IsDefault="True" IsEnabled="{Binding IsNotBusy}" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- ==================== REGISTER STEP 3: RECOVERY CODES ==================== -->
+                    <Border Style="{StaticResource Card}" Visibility="{Binding IsRegisterStep3, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel>
+                            <controls:InfoBar Severity="Warning" Margin="0,0,0,14"
+                                              Title="Store these recovery codes safely"
+                                              Message="Each code can be used once if you lose access to your authenticator. They are shown only now — store them separately from your phone." />
+
+                            <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,14">
+                                <ItemsControl ItemsSource="{Binding RecoveryCodes}" Focusable="False">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <UniformGrid Columns="2" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Style="{StaticResource Text.Mono}" FontSize="13" Margin="6,4" Text="{Binding}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Border>
+
+                            <WrapPanel Margin="0,0,0,14">
+                                <Button Style="{StaticResource Button.Secondary}" Content="Copy Codes" Command="{Binding CopyRecoveryCodesCommand}" Margin="0,0,8,8" />
+                                <Button Style="{StaticResource Button.Secondary}" Content="Save to File..." Command="{Binding SaveRecoveryCodesToFileCommand}" Margin="0,0,8,8" />
+                                <Button Style="{StaticResource Button.Secondary}" Content="Print..." Command="{Binding PrintRecoveryCodesCommand}" Margin="0,0,0,8" />
+                            </WrapPanel>
+
+                            <CheckBox Content="I have saved my recovery codes in a secure place."
+                                      IsChecked="{Binding HasConfirmedRecoveryCodesSaved}" Margin="0,0,0,10" />
+
+                            <CheckBox IsChecked="{Binding TransferGuestWorkspacesOnComplete}"
+                                      Visibility="{Binding HasGuestWorkspacesToTransfer, Converter={StaticResource BoolToVisibility}}"
+                                      Margin="0,0,0,16">
+                                <TextBlock TextWrapping="Wrap">
+                                    <Run Text="Transfer my existing Guest Mode research workspaces (" />
+                                    <Run Text="{Binding GuestWorkspaceCount, Mode=OneWay}" FontWeight="SemiBold" />
+                                    <Run Text=") into my new Starter account." />
+                                </TextBlock>
+                            </CheckBox>
+
+                            <Button Style="{StaticResource Button.Primary}" Content="Complete Registration"
+                                    Command="{Binding FinishRegistrationCommand}" IsDefault="True" HorizontalAlignment="Stretch" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- ==================== RECOVERY STEP 1 ==================== -->
+                    <Border Style="{StaticResource Card}" Visibility="{Binding IsRecoveryStep1, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel>
+                            <controls:InfoBar Severity="Warning" Margin="0,0,0,14"
+                                              Title="Single-use recovery code required"
+                                              Message="If you have lost both your authenticator device and all recovery codes, this local account cannot be recovered." />
+
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Country / dialling code" />
+                            <ComboBox ItemsSource="{Binding Countries}" SelectedItem="{Binding SelectedCountry}"
+                                      DisplayMemberPath="DisplayLabel" Margin="0,0,0,14" />
+
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Registered phone number" />
+                            <TextBox Text="{Binding PhoneNumberInput, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,14" />
+
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Unused recovery code (e.g. ABCD-EFGH-JKLM)" />
+                            <TextBox Text="{Binding RecoveryCodeInput, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,16" />
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Button Style="{StaticResource Button.Secondary}" Content="Back to Sign In" Command="{Binding GoToLoginCommand}" Margin="0,0,10,0" />
+                                <Button Grid.Column="1" Style="{StaticResource Button.Primary}" Content="Verify Recovery Code"
+                                        Command="{Binding VerifyRecoveryStep1Command}" IsDefault="True" IsEnabled="{Binding IsNotBusy}" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- ==================== RECOVERY STEP 2 ==================== -->
+                    <Border Style="{StaticResource Card}" Visibility="{Binding IsRecoveryStep2, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.BodySecondary}" Margin="0,0,0,12"
+                                       Text="Scan this replacement QR code with your authenticator app and enter a fresh 6-digit code to complete recovery." />
+
+                            <Border Background="#FFFFFF" CornerRadius="8" Padding="12" HorizontalAlignment="Center" Margin="0,0,0,12"
+                                    BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1">
+                                <Image Source="{Binding QrCodeImage}" Width="196" Height="196" Stretch="Uniform" />
+                            </Border>
+
+                            <Button Style="{StaticResource Button.Ghost}" Content="Show / Hide Manual Setup Key"
+                                    Command="{Binding ToggleManualKeyCommand}" HorizontalAlignment="Center" Margin="0,0,0,10" />
+
+                            <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,14"
+                                    Visibility="{Binding ShowManualKey, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock Style="{StaticResource Text.Mono}" Text="{Binding ManualSetupKey}" />
+                            </Border>
+
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="6-digit code from replacement authenticator" />
+                            <TextBox Text="{Binding TotpCodeInput, UpdateSourceTrigger=PropertyChanged}" MaxLength="8" Margin="0,0,0,16" />
+
+                            <Button Style="{StaticResource Button.Primary}" Content="Replace Authenticator &amp; Generate New Recovery Codes"
+                                    Command="{Binding CompleteRecoveryStep2Command}" IsDefault="True" IsEnabled="{Binding IsNotBusy}" HorizontalAlignment="Stretch" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- ==================== RECOVERY STEP 3 ==================== -->
+                    <Border Style="{StaticResource Card}" Visibility="{Binding IsRecoveryStep3, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel>
+                            <controls:InfoBar Severity="Success" Margin="0,0,0,14"
+                                              Title="Authenticator replaced"
+                                              Message="Your previous authenticator, sessions and old recovery codes have been revoked. Save these 10 replacement codes now." />
+
+                            <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,14">
+                                <ItemsControl ItemsSource="{Binding RecoveryCodes}" Focusable="False">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <UniformGrid Columns="2" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Style="{StaticResource Text.Mono}" FontSize="13" Margin="6,4" Text="{Binding}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Border>
+
+                            <WrapPanel Margin="0,0,0,14">
+                                <Button Style="{StaticResource Button.Secondary}" Content="Copy Codes" Command="{Binding CopyRecoveryCodesCommand}" Margin="0,0,8,8" />
+                                <Button Style="{StaticResource Button.Secondary}" Content="Save to File..." Command="{Binding SaveRecoveryCodesToFileCommand}" Margin="0,0,8,8" />
+                                <Button Style="{StaticResource Button.Secondary}" Content="Print..." Command="{Binding PrintRecoveryCodesCommand}" Margin="0,0,0,8" />
+                            </WrapPanel>
+
+                            <CheckBox Content="I have saved my replacement recovery codes securely."
+                                      IsChecked="{Binding HasConfirmedRecoveryCodesSaved}" Margin="0,0,0,16" />
+
+                            <Button Style="{StaticResource Button.Primary}" Content="Continue to Dashboard"
+                                    Command="{Binding FinishRecoveryCommand}" IsDefault="True" HorizontalAlignment="Stretch" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- ==================== OFFLINE AUTH HELP ==================== -->
+                    <Border Style="{StaticResource Card}" Visibility="{Binding IsHelpMode, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.BodyStrong}" Text="Passwordless local authentication" />
+                            <TextBlock Style="{StaticResource Text.BodySecondary}" Margin="0,2,0,12"
+                                       Text="Skilite Scholar uses your phone number only as a local account identifier and verifies sign-in with 6-digit TOTP codes generated offline by Google Authenticator, Microsoft Authenticator, or 2FAS. No SMS or remote server is used." />
+
+                            <TextBlock Style="{StaticResource Text.BodyStrong}" Text="If codes are rejected (device clock)" />
+                            <TextBlock Style="{StaticResource Text.BodySecondary}" Margin="0,2,0,12"
+                                       Text="TOTP codes depend on accurate UTC time. Ensure both your Windows PC and your phone are set to 'Set time automatically'." />
+
+                            <TextBlock Style="{StaticResource Text.BodyStrong}" Text="Recovery codes &amp; lost authenticator" />
+                            <TextBlock Style="{StaticResource Text.BodySecondary}" Margin="0,2,0,12"
+                                       Text="Keep your 10 single-use recovery codes separate from your authenticator device. If you lose both your authenticator and all recovery codes, the local account cannot be recovered." />
+
+                            <TextBlock Style="{StaticResource Text.BodyStrong}" Text="Local privacy note" />
+                            <TextBlock Style="{StaticResource Text.BodySecondary}" Margin="0,2,0,16"
+                                       Text="Secrets are protected at rest using Windows DPAPI (CurrentUser). Multiple local researcher profiles sharing the same Windows login are separated by application ownership rules, not separate OS encryption keys." />
+
+                            <Button Style="{StaticResource Button.Secondary}" Content="Back" Command="{Binding CloseHelpCommand}" HorizontalAlignment="Left" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Footer -->
+            <Border Grid.Row="2" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
+                    BorderThickness="0,1,0,0" Padding="14,6">
+                <Grid TextElement.FontSize="{DynamicResource FontSize.Caption}" TextElement.Foreground="{DynamicResource Brush.Text.Secondary}">
+                    <TextBlock Text="Offline local authentication · Windows DPAPI protected" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding VersionText}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

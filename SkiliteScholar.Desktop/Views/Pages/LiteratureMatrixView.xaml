@@ -1,0 +1,33 @@
+﻿<UserControl x:Class="SkiliteScholar.Desktop.Views.Pages.LiteratureMatrixView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:controls="clr-namespace:SkiliteScholar.Desktop.Controls"
+             xmlns:pages="clr-namespace:SkiliteScholar.Desktop.ViewModels.Pages"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=pages:LiteratureMatrixViewModel}"
+             d:DesignWidth="1000" d:DesignHeight="700">
+    <controls:ModuleOverview>
+        <controls:ModuleOverview.Extra>
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Text.CardTitle}" Text="Matrix structure" />
+                    <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,12"
+                               Text="Planned columns. Rows will be created from studies in your source library." />
+                    <DataGrid Height="120" AutomationProperties.Name="Literature review matrix structure">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Study" Width="1.2*" />
+                            <DataGridTextColumn Header="Year" Width="70" />
+                            <DataGridTextColumn Header="Aim" Width="*" />
+                            <DataGridTextColumn Header="Methodology" Width="*" />
+                            <DataGridTextColumn Header="Key findings" Width="*" />
+                            <DataGridTextColumn Header="Limitations and gaps" Width="1.2*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <TextBlock Style="{StaticResource Text.Caption}" Margin="0,8,0,0" Text="No studies have been added." />
+                </StackPanel>
+            </Border>
+        </controls:ModuleOverview.Extra>
+    </controls:ModuleOverview>
+</UserControl>

@@ -1,0 +1,65 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Dark theme palette. Every key must also exist in Light.xaml. -->
+    <Color x:Key="Color.Accent">#3B82F6</Color>
+
+    <SolidColorBrush x:Key="Brush.Background" Color="#0F172A" />
+    <SolidColorBrush x:Key="Brush.Surface" Color="#1E293B" />
+    <SolidColorBrush x:Key="Brush.SurfaceAlt" Color="#172133" />
+    <SolidColorBrush x:Key="Brush.Hover" Color="#273449" />
+    <SolidColorBrush x:Key="Brush.Pressed" Color="#334155" />
+    <SolidColorBrush x:Key="Brush.Border" Color="#2C3A50" />
+    <SolidColorBrush x:Key="Brush.BorderStrong" Color="#475569" />
+
+    <SolidColorBrush x:Key="Brush.Text.Primary" Color="#F1F5F9" />
+    <SolidColorBrush x:Key="Brush.Text.Secondary" Color="#A3B1C6" />
+    <SolidColorBrush x:Key="Brush.Text.Disabled" Color="#64748B" />
+    <SolidColorBrush x:Key="Brush.Text.OnAccent" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="Brush.Text.Link" Color="#93C5FD" />
+
+    <SolidColorBrush x:Key="Brush.Accent" Color="#2563EB" />
+    <SolidColorBrush x:Key="Brush.AccentHover" Color="#3B82F6" />
+    <SolidColorBrush x:Key="Brush.AccentPressed" Color="#1D4ED8" />
+    <SolidColorBrush x:Key="Brush.AccentSubtle" Color="#172A4A" />
+    <SolidColorBrush x:Key="Brush.AccentSubtleBorder" Color="#1E3A8A" />
+    <SolidColorBrush x:Key="Brush.Focus" Color="#60A5FA" />
+    <SolidColorBrush x:Key="Brush.Selection" Color="#1E3A5F" />
+
+    <SolidColorBrush x:Key="Brush.Chrome.Background" Color="#0B1220" />
+    <SolidColorBrush x:Key="Brush.Chrome.Border" Color="#1A2436" />
+    <SolidColorBrush x:Key="Brush.Chrome.Text" Color="#E2E8F0" />
+    <SolidColorBrush x:Key="Brush.Chrome.TextMuted" Color="#8A9AB2" />
+    <SolidColorBrush x:Key="Brush.Chrome.Hover" Color="#162035" />
+    <SolidColorBrush x:Key="Brush.Chrome.Pressed" Color="#1C2942" />
+    <SolidColorBrush x:Key="Brush.Chrome.Active" Color="#1A3358" />
+    <SolidColorBrush x:Key="Brush.Chrome.Indicator" Color="#60A5FA" />
+    <SolidColorBrush x:Key="Brush.Chrome.CloseHover" Color="#C42B1C" />
+
+    <SolidColorBrush x:Key="Brush.Success" Color="#16A34A" />
+    <SolidColorBrush x:Key="Brush.SuccessText" Color="#4ADE80" />
+    <SolidColorBrush x:Key="Brush.SuccessSubtle" Color="#0F2A1C" />
+    <SolidColorBrush x:Key="Brush.SuccessBorder" Color="#166534" />
+    <SolidColorBrush x:Key="Brush.Warning" Color="#D97706" />
+    <SolidColorBrush x:Key="Brush.WarningText" Color="#FBBF24" />
+    <SolidColorBrush x:Key="Brush.WarningSubtle" Color="#2B2011" />
+    <SolidColorBrush x:Key="Brush.WarningBorder" Color="#92400E" />
+    <SolidColorBrush x:Key="Brush.Error" Color="#DC2626" />
+    <SolidColorBrush x:Key="Brush.ErrorText" Color="#F87171" />
+    <SolidColorBrush x:Key="Brush.ErrorSubtle" Color="#2D1518" />
+    <SolidColorBrush x:Key="Brush.ErrorBorder" Color="#991B1B" />
+    <SolidColorBrush x:Key="Brush.Info" Color="#3B82F6" />
+    <SolidColorBrush x:Key="Brush.InfoText" Color="#93C5FD" />
+    <SolidColorBrush x:Key="Brush.InfoSubtle" Color="#172A4A" />
+    <SolidColorBrush x:Key="Brush.InfoBorder" Color="#1E3A8A" />
+
+    <SolidColorBrush x:Key="Brush.Input.Background" Color="#0F172A" />
+    <SolidColorBrush x:Key="Brush.Input.Border" Color="#3A4A62" />
+    <SolidColorBrush x:Key="Brush.Input.BorderHover" Color="#64748B" />
+    <SolidColorBrush x:Key="Brush.Input.Disabled" Color="#1A2435" />
+
+    <SolidColorBrush x:Key="Brush.ScrollThumb" Color="#3A4A62" />
+    <SolidColorBrush x:Key="Brush.ScrollThumbHover" Color="#64748B" />
+    <SolidColorBrush x:Key="Brush.Overlay" Color="#99020617" />
+    <SolidColorBrush x:Key="Brush.IconTile" Color="#172A4A" />
+    <SolidColorBrush x:Key="Brush.IconTileForeground" Color="#93C5FD" />
+</ResourceDictionary>

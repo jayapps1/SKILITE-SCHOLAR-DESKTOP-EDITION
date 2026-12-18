@@ -1,0 +1,99 @@
+# ==============================================================================
+# Skilite Scholar Desktop Edition — .gitignore
+# Professional .NET 10 WPF + ASP.NET Core Cloud API + Keycloak SPI
+# ==============================================================================
+
+## .NET / Visual Studio / VS Code Build Artifacts
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+[Aa][Rr][Mm]/
+[Aa][Rr][Mm]64/
+bld/
+[Tt]est[Rr]esult*/
+[Bb]uild[Ll]og.*
+*.trx
+*.coverage
+*.coveragexml
+*.vsidx
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+.vs/
+project.lock.json
+project.fragment.lock.json
+artifacts/
+*.nupkg
+*.snupkg
+
+## Java / Maven Build Artifacts (Keycloak SPI Extension)
+dev-oidc/keycloak-phone-auth/target/
+*.jar
+*.war
+*.ear
+*.class
+
+## Local Databases, WAL/SHM Files, Caches, Backups & User Research Data
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.bak
+*.tmp
+*.temp
+Cache/
+Backups/
+Workspaces/
+UserData/
+cloud-storage-dev/
+skilite_cloud_*.db*
+
+## Logs & Diagnostic Dumps
+*.log
+*.log.*
+*.dmp
+*.mdmp
+
+## Secrets, Credentials, Keys, Certificates & Tokens (NEVER COMMIT)
+.env
+.env.*
+!.env.example
+secrets.json
+*.secrets.json
+appsettings.Local.json
+appsettings.Production.json
+appsettings.*.local.json
+*.pfx
+*.p12
+*.pem
+*.key
+*.crt
+*.cer
+*.jks
+*.keystore
+*.dpapi
+*.cred
+*.token
+*recovery-codes*.txt
+*totp-secret*
+*paystack-secret*
+*smtp-secret*
+
+## OS & Editor Noise
+.DS_Store
+Thumbs.db
+Desktop.ini
+~$*
+*.swp
+*.swo
+.idea/
+*.iml

@@ -1,0 +1,152 @@
+using Microsoft.EntityFrameworkCore;
+using SkiliteScholar.Domain.AI;
+using SkiliteScholar.Domain.Assistant;
+using SkiliteScholar.Domain.Auth;
+using SkiliteScholar.Domain.ResearchStarter;
+using SkiliteScholar.Domain.Retrieval;
+using SkiliteScholar.Domain.Settings;
+using SkiliteScholar.Domain.Sources;
+using SkiliteScholar.Domain.Sync;
+using SkiliteScholar.Domain.Templates;
+using SkiliteScholar.Domain.Workspaces;
+
+namespace SkiliteScholar.Infrastructure.Persistence;
+
+/// <summary>
+/// EF Core context for the local SQLite database. Create short-lived instances through
+/// <see cref="IDbContextFactory{TContext}"/>; never share one instance across view models.
+/// </summary>
+public sealed class ScholarDbContext(DbContextOptions<ScholarDbContext> options) : DbContext(options)
+{
+    public DbSet<ApplicationSettings> ApplicationSettings => Set<ApplicationSettings>();
+
+    public DbSet<ResearcherAccount> ResearcherAccounts => Set<ResearcherAccount>();
+
+    public DbSet<ResearcherProfile> ResearcherProfiles => Set<ResearcherProfile>();
+
+    public DbSet<TotpCredential> TotpCredentials => Set<TotpCredential>();
+
+    public DbSet<RecoveryCode> RecoveryCodes => Set<RecoveryCode>();
+
+    public DbSet<ResearcherSession> ResearcherSessions => Set<ResearcherSession>();
+
+    public DbSet<ResearcherPreferences> ResearcherPreferences => Set<ResearcherPreferences>();
+
+    public DbSet<AuthenticationEvent> AuthenticationEvents => Set<AuthenticationEvent>();
+
+    public DbSet<Workspace> Workspaces => Set<Workspace>();
+
+    public DbSet<Domain.ResearchStarter.ResearchStarter> ResearchStarters => Set<Domain.ResearchStarter.ResearchStarter>();
+
+    public DbSet<ResearchObjective> ResearchObjectives => Set<ResearchObjective>();
+
+    public DbSet<ResearchQuestion> ResearchQuestions => Set<ResearchQuestion>();
+
+    public DbSet<ResearchCustomField> ResearchCustomFields => Set<ResearchCustomField>();
+
+    public DbSet<ResearchCustomFieldOption> ResearchCustomFieldOptions => Set<ResearchCustomFieldOption>();
+
+    public DbSet<ResearchTemplate> ResearchTemplates => Set<ResearchTemplate>();
+
+    public DbSet<ResearchTemplateSection> ResearchTemplateSections => Set<ResearchTemplateSection>();
+
+    public DbSet<SectionCustomField> SectionCustomFields => Set<SectionCustomField>();
+
+    public DbSet<SectionCustomFieldOption> SectionCustomFieldOptions => Set<SectionCustomFieldOption>();
+
+    public DbSet<TemplateRevision> TemplateRevisions => Set<TemplateRevision>();
+
+    public DbSet<AcademicSource> AcademicSources => Set<AcademicSource>();
+
+    public DbSet<AcademicAuthor> AcademicAuthors => Set<AcademicAuthor>();
+
+    public DbSet<SourceTag> SourceTags => Set<SourceTag>();
+
+    public DbSet<SourceAttachment> SourceAttachments => Set<SourceAttachment>();
+
+    public DbSet<SourceRevision> SourceRevisions => Set<SourceRevision>();
+
+    public DbSet<ExtractedDocument> ExtractedDocuments => Set<ExtractedDocument>();
+
+    public DbSet<DocumentChunk> DocumentChunks => Set<DocumentChunk>();
+
+    public DbSet<ResearchNote> ResearchNotes => Set<ResearchNote>();
+
+    public DbSet<ProjectEvidence> ProjectEvidenceItems => Set<ProjectEvidence>();
+
+    public DbSet<AiProviderConfiguration> AiProviderConfigurations => Set<AiProviderConfiguration>();
+
+    public DbSet<AiUsageRecord> AiUsageRecords => Set<AiUsageRecord>();
+
+    public DbSet<DocumentEmbedding> DocumentEmbeddings => Set<DocumentEmbedding>();
+
+    public DbSet<EmbeddingIndexJob> EmbeddingIndexJobs => Set<EmbeddingIndexJob>();
+
+    public DbSet<ResearchConversation> ResearchConversations => Set<ResearchConversation>();
+
+    public DbSet<ResearchMessage> ResearchMessages => Set<ResearchMessage>();
+
+    public DbSet<CitationAnchor> CitationAnchors => Set<CitationAnchor>();
+
+    public DbSet<ResearchMessageEvidence> ResearchMessageEvidence => Set<ResearchMessageEvidence>();
+
+    public DbSet<SavedResearchDraft> SavedResearchDrafts => Set<SavedResearchDraft>();
+
+    // Phase 6F: Local workspace synchronization state & offline change queue
+    public DbSet<WorkspaceSyncMapping> WorkspaceSyncMappings => Set<WorkspaceSyncMapping>();
+    public DbSet<LocalSyncedItemState> LocalSyncedItemStates => Set<LocalSyncedItemState>();
+
+    // Phase 6F-A: Dynamic Multi-Provider AI Registry & Routing
+    public DbSet<AiProviderProfile> AiProviderProfiles => Set<AiProviderProfile>();
+    public DbSet<AiModelDefinition> AiModelDefinitions => Set<AiModelDefinition>();
+    public DbSet<AiModelAssignment> AiModelAssignments => Set<AiModelAssignment>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(ScholarDbContext).Assembly);
+
+        modelBuilder.Entity<WorkspaceSyncMapping>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.HasIndex(x => x.WorkspaceId).IsUnique();
+            b.Property(x => x.LastSyncedMetadataHash).HasMaxLength(128);
+            b.Property(x => x.LastErrorMessage).HasMaxLength(600);
+        });
+
+        modelBuilder.Entity<LocalSyncedItemState>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.HasIndex(x => new { x.WorkspaceId, x.StableItemId }).IsUnique();
+            b.Property(x => x.RelativeLogicalName).HasMaxLength(400);
+            b.Property(x => x.LastSyncedHash).HasMaxLength(128);
+        });
+
+        modelBuilder.Entity<AiProviderProfile>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.Property(x => x.ConnectionName).IsRequired().HasMaxLength(160);
+            b.Property(x => x.ProviderPresetId).IsRequired().HasMaxLength(64);
+            b.Property(x => x.BaseUrl).IsRequired().HasMaxLength(500);
+            b.Property(x => x.LastConnectionMessage).HasMaxLength(500);
+            b.Property(x => x.MonthlyEstimatedSpendLimitUsd).HasPrecision(18, 4);
+            b.HasIndex(x => new { x.ResearcherId, x.ConnectionName });
+        });
+
+        modelBuilder.Entity<AiModelDefinition>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.Property(x => x.ModelId).IsRequired().HasMaxLength(200);
+            b.Property(x => x.DisplayName).IsRequired().HasMaxLength(200);
+            b.HasIndex(x => new { x.ProviderProfileId, x.ModelId }).IsUnique();
+            b.HasOne(x => x.ProviderProfile).WithMany(p => p.Models).HasForeignKey(x => x.ProviderProfileId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<AiModelAssignment>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.Property(x => x.ModelId).IsRequired().HasMaxLength(200);
+            b.HasIndex(x => new { x.ResearcherId, x.WorkspaceId, x.TaskRole }).IsUnique();
+            b.HasOne(x => x.ProviderProfile).WithMany().HasForeignKey(x => x.ProviderProfileId).OnDelete(DeleteBehavior.Cascade);
+        });
+    }
+}

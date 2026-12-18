@@ -1,0 +1,23 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>aa8202ab-d0ca-4d25-9251-7810d779f6b4</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Asp.Versioning.Http" Version="8.1.0" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.5" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
+    <PackageReference Include="Serilog.AspNetCore" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SkiliteScholar.Cloud.Application\SkiliteScholar.Cloud.Application.csproj" />
+    <ProjectReference Include="..\SkiliteScholar.Cloud.Infrastructure\SkiliteScholar.Cloud.Infrastructure.csproj" />
+    <ProjectReference Include="..\SkiliteScholar.Cloud.Domain\SkiliteScholar.Cloud.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

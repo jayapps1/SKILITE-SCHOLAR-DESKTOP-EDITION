@@ -1,0 +1,518 @@
+﻿<UserControl x:Class="SkiliteScholar.Desktop.Views.Pages.ResearchStarterView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:controls="clr-namespace:SkiliteScholar.Desktop.Controls"
+             xmlns:pages="clr-namespace:SkiliteScholar.Desktop.ViewModels.Pages"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=pages:ResearchStarterViewModel}"
+             d:DesignWidth="1080" d:DesignHeight="920">
+
+    <ScrollViewer Style="{StaticResource ScrollViewer.Page}">
+        <StackPanel Margin="32,28,32,32" MaxWidth="1140">
+
+            <controls:PageHeader Glyph="{Binding Glyph}" Title="{Binding Title}" Subtitle="{Binding Summary}"
+                                 Badge="{Binding StatusBadgeText}">
+                <StackPanel Orientation="Horizontal" Visibility="{Binding HasActiveWorkspace, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding SaveStatusText}"
+                               VerticalAlignment="Center" Margin="0,0,14,0" />
+                    <Button Style="{StaticResource Button.Primary}" Content="Save Draft"
+                            Command="{Binding SaveDraftCommand}" IsEnabled="{Binding IsEditable}" />
+                </StackPanel>
+            </controls:PageHeader>
+
+            <!-- No workspace selected -->
+            <Border Style="{StaticResource Card}" Padding="32"
+                    Visibility="{Binding IsWorkspaceMissing, Converter={StaticResource BoolToVisibility}}">
+                <controls:EmptyState Glyph="&#xE8B7;" Title="No workspace selected"
+                                     Description="Select or create a Software Development research workspace before configuring its Research Starter.">
+                    <Button Style="{StaticResource Button.Primary}" Content="Go to Workspaces"
+                            Command="{Binding OpenWorkspacesCommand}" />
+                </controls:EmptyState>
+            </Border>
+
+            <StackPanel Visibility="{Binding HasActiveWorkspace, Converter={StaticResource BoolToVisibility}}">
+
+                <!-- Archived workspace read-only banner -->
+                <controls:InfoBar Severity="Warning" Margin="0,0,0,16" Title="Archived workspace (read-only)"
+                                  Message="Restore this workspace from the Workspaces page before editing its Research Starter."
+                                  Visibility="{Binding IsWorkspaceArchived, Converter={StaticResource BoolToVisibility}}" />
+
+                <!-- Error banner -->
+                <controls:InfoBar Severity="Error" Margin="0,0,0,16" Title="Validation or save error"
+                                  Message="{Binding ErrorMessage}"
+                                  Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}">
+                    <Button Style="{StaticResource Button.Secondary}" Content="Dismiss" Command="{Binding ClearErrorCommand}" />
+                </controls:InfoBar>
+
+                <!-- 6-Step navigation strip -->
+                <Border Style="{StaticResource Card.Compact}" Margin="0,0,0,20">
+                    <WrapPanel>
+                        <Button Style="{StaticResource Button.Secondary}" Content="1. Project Info" Command="{Binding GoToStepCommand}" CommandParameter="1" Margin="0,0,8,4" />
+                        <Button Style="{StaticResource Button.Secondary}" Content="2. Problem" Command="{Binding GoToStepCommand}" CommandParameter="2" Margin="0,0,8,4" />
+                        <Button Style="{StaticResource Button.Secondary}" Content="3. Aim &amp; Objectives" Command="{Binding GoToStepCommand}" CommandParameter="3" Margin="0,0,8,4" />
+                        <Button Style="{StaticResource Button.Secondary}" Content="4. Scope &amp; Style" Command="{Binding GoToStepCommand}" CommandParameter="4" Margin="0,0,8,4" />
+                        <Button Style="{StaticResource Button.Secondary}" Content="5. Custom Fields" Command="{Binding GoToStepCommand}" CommandParameter="5" Margin="0,0,8,4" />
+                        <Button Style="{StaticResource Button.Secondary}" Content="6. Review &amp; Context" Command="{Binding GoToStepCommand}" CommandParameter="6" Margin="0,0,0,4" />
+                    </WrapPanel>
+                </Border>
+
+                <!-- ==================== STEP 1: PROJECT INFORMATION ==================== -->
+                <StackPanel Visibility="{Binding IsStep1, Converter={StaticResource BoolToVisibility}}">
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,20">
+                        <StackPanel IsEnabled="{Binding IsEditable}">
+                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Step 1 · Project Information" />
+                            <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,16"
+                                       Text="Discipline is fixed to Software Development. Updating the topic automatically keeps your workspace title synchronized." />
+
+                            <controls:ResponsiveUniformGrid MinItemWidth="260" MaxColumns="2" Spacing="16" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Research topic / project title *" />
+                                    <TextBox Text="{Binding ProjectTitle, UpdateSourceTrigger=PropertyChanged}" MaxLength="120" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Project type (e.g. Desktop App, Web System, API)" />
+                                    <TextBox Text="{Binding ProjectType, UpdateSourceTrigger=PropertyChanged}" MaxLength="120" />
+                                </StackPanel>
+                            </controls:ResponsiveUniformGrid>
+
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Detailed project description *" />
+                            <TextBox Text="{Binding ProjectDescription, UpdateSourceTrigger=PropertyChanged}"
+                                     AcceptsReturn="True" TextWrapping="Wrap" MinHeight="88" VerticalContentAlignment="Top" Margin="0,0,0,12" />
+
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Target users and stakeholders" />
+                            <TextBox Text="{Binding TargetUsers, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,12" />
+
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Proposed software solution" />
+                            <TextBox Text="{Binding ProposedSolution, UpdateSourceTrigger=PropertyChanged}"
+                                     AcceptsReturn="True" TextWrapping="Wrap" MinHeight="80" VerticalContentAlignment="Top" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Academic context from My Profile -->
+                    <Border Style="{StaticResource Card}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.CardTitle}" Text="Academic Profile Context (Optional)" />
+                                <TextBlock Style="{StaticResource Text.BodySecondary}" Margin="0,2,0,0" Text="{Binding AcademicContextSummary}" />
+                                <TextBlock Style="{StaticResource Text.Caption}" Margin="0,4,0,0"
+                                           Text="Only non-sensitive academic fields are reused in future AI context. Phone numbers, email addresses, index numbers and credentials are always excluded." />
+                            </StackPanel>
+                            <Button Grid.Column="1" Style="{StaticResource Button.Secondary}" Content="Update in My Profile"
+                                    Command="{Binding OpenMyProfileCommand}" VerticalAlignment="Center" Margin="16,0,0,0" />
+                        </Grid>
+                    </Border>
+                </StackPanel>
+
+                <!-- ==================== STEP 2: RESEARCH PROBLEM ==================== -->
+                <Border Style="{StaticResource Card}" Visibility="{Binding IsStep2, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel IsEnabled="{Binding IsEditable}">
+                        <TextBlock Style="{StaticResource Text.CardTitle}" Text="Step 2 · Research Problem" />
+                        <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,16"
+                                   Text="Capture rough, honest notes about the real-world problem. Polished academic problem statements will be drafted later in the Research Writer." />
+
+                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Initial problem description *" />
+                        <TextBox Text="{Binding ProblemDescription, UpdateSourceTrigger=PropertyChanged}"
+                                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="96" VerticalContentAlignment="Top" Margin="0,0,0,12" />
+
+                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Existing situation" />
+                        <TextBox Text="{Binding ExistingSituation, UpdateSourceTrigger=PropertyChanged}"
+                                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72" VerticalContentAlignment="Top" Margin="0,0,0,12" />
+
+                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Challenges and limitations of current approaches" />
+                        <TextBox Text="{Binding CurrentChallenges, UpdateSourceTrigger=PropertyChanged}"
+                                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72" VerticalContentAlignment="Top" Margin="0,0,0,12" />
+
+                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Affected stakeholders" />
+                        <TextBox Text="{Binding AffectedStakeholders, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,12" />
+
+                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Proposed improvement" />
+                        <TextBox Text="{Binding ProposedImprovement, UpdateSourceTrigger=PropertyChanged}"
+                                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72" VerticalContentAlignment="Top" Margin="0,0,0,12" />
+
+                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Significance of the project" />
+                        <TextBox Text="{Binding Significance, UpdateSourceTrigger=PropertyChanged}"
+                                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72" VerticalContentAlignment="Top" />
+                    </StackPanel>
+                </Border>
+
+                <!-- ==================== STEP 3: AIM, OBJECTIVES & QUESTIONS ==================== -->
+                <StackPanel Visibility="{Binding IsStep3, Converter={StaticResource BoolToVisibility}}" IsEnabled="{Binding IsEditable}">
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,20">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Step 3 · Main Research Aim" />
+                            <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,10"
+                                       Text="State the single overarching goal of your software development project." />
+                            <TextBox Text="{Binding ResearchAim, UpdateSourceTrigger=PropertyChanged}"
+                                     AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72" VerticalContentAlignment="Top" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,20">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Specific Research Objectives *" />
+                            <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,12"
+                                       Text="Write specific, measurable and achievable objectives (e.g. 'To design...', 'To implement...', 'To evaluate...'). Each objective keeps a stable ID for downstream mapping." />
+
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="2*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox Text="{Binding NewObjectiveStatement, UpdateSourceTrigger=PropertyChanged}"
+                                         ToolTip="Objective statement" Margin="0,0,8,0" />
+                                <TextBox Grid.Column="1" Text="{Binding NewObjectiveCategory, UpdateSourceTrigger=PropertyChanged}"
+                                         ToolTip="Optional category (e.g. Design, Implementation, Evaluation)" Margin="0,0,8,0" />
+                                <Button Grid.Column="2" Style="{StaticResource Button.Primary}" Content="Add Objective"
+                                        Command="{Binding AddObjectiveCommand}" />
+                            </Grid>
+
+                            <ItemsControl ItemsSource="{Binding Objectives}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type pages:EditableObjectiveItem}">
+                                        <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,8">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="150" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBox Text="{Binding Statement, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0" />
+                                                <TextBox Grid.Column="1" Text="{Binding Category, UpdateSourceTrigger=PropertyChanged}"
+                                                         ToolTip="Optional category" Margin="0,0,8,0" />
+                                                <StackPanel Grid.Column="2" Orientation="Horizontal">
+                                                    <Button Style="{StaticResource Button.Icon}" Content="&#xE70E;" ToolTip="Move up"
+                                                            Command="{Binding DataContext.MoveObjectiveUpCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                                    <Button Style="{StaticResource Button.Icon}" Content="&#xE70D;" ToolTip="Move down"
+                                                            Command="{Binding DataContext.MoveObjectiveDownCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                                    <Button Style="{StaticResource Button.Icon}" Content="&#xE74D;" ToolTip="Remove"
+                                                            Command="{Binding DataContext.RemoveObjectiveCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Research Questions (Optional)" />
+                            <Grid Margin="0,8,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox Text="{Binding NewQuestionText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0" />
+                                <Button Grid.Column="1" Style="{StaticResource Button.Secondary}" Content="Add Question"
+                                        Command="{Binding AddQuestionCommand}" />
+                            </Grid>
+
+                            <ItemsControl ItemsSource="{Binding Questions}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type pages:EditableQuestionItem}">
+                                        <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,8">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBox Text="{Binding QuestionText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0" />
+                                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                                    <Button Style="{StaticResource Button.Icon}" Content="&#xE70E;" ToolTip="Move up"
+                                                            Command="{Binding DataContext.MoveQuestionUpCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                                    <Button Style="{StaticResource Button.Icon}" Content="&#xE70D;" ToolTip="Move down"
+                                                            Command="{Binding DataContext.MoveQuestionDownCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                                    <Button Style="{StaticResource Button.Icon}" Content="&#xE74D;" ToolTip="Remove"
+                                                            Command="{Binding DataContext.RemoveQuestionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- ==================== STEP 4: SCOPE, TECHNICAL SUGGESTIONS & WRITING PREFERENCES ==================== -->
+                <StackPanel Visibility="{Binding IsStep4, Converter={StaticResource BoolToVisibility}}" IsEnabled="{Binding IsEditable}">
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,20">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Step 4 · Project Scope and Expected Outcomes" />
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Margin="0,10,0,4" Text="Project scope" />
+                            <TextBox Text="{Binding Scope, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="68" VerticalContentAlignment="Top" Margin="0,0,0,12" />
+
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Limitations" />
+                            <TextBox Text="{Binding Limitations, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" VerticalContentAlignment="Top" Margin="0,0,0,12" />
+
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Assumptions" />
+                            <TextBox Text="{Binding Assumptions, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" VerticalContentAlignment="Top" Margin="0,0,0,12" />
+
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Expected outcomes" />
+                            <TextBox Text="{Binding ExpectedOutcomes, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="68" VerticalContentAlignment="Top" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,20">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Suggested Software Development Technical Fields" />
+                            <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,12"
+                                       Text="Click any relevant suggestion to add it as an editable field in Step 5. No technology choices are preselected for you." />
+                            <ItemsControl ItemsSource="{Binding SuggestedFields}" Focusable="False">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" Padding="10,5" MinHeight="30"
+                                                ToolTip="{Binding Description}"
+                                                Command="{Binding DataContext.AddSuggestedFieldCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="+ " FontWeight="Bold" />
+                                                <TextBlock Text="{Binding Name}" />
+                                            </StackPanel>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Workspace Writing Preferences" />
+                            <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,14"
+                                       Text="Saved for template section overrides and AI writing assistance. Natural Academic Writing is selected by default." />
+
+                            <controls:ResponsiveUniformGrid MinItemWidth="200" MaxColumns="4" Spacing="12" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Language" />
+                                    <TextBox Text="{Binding PreferredLanguage, UpdateSourceTrigger=PropertyChanged}" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Writing style" />
+                                    <ComboBox ItemsSource="{Binding WritingStyles}" SelectedItem="{Binding WritingStyle}" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="English spelling" />
+                                    <ComboBox ItemsSource="{Binding SpellingConventions}" SelectedItem="{Binding SpellingConvention}" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Explanation depth" />
+                                    <ComboBox ItemsSource="{Binding ExplanationDepths}" SelectedItem="{Binding ExplanationDepth}" />
+                                </StackPanel>
+                            </controls:ResponsiveUniformGrid>
+
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Additional research writing instructions (optional)" />
+                            <TextBox Text="{Binding AdditionalInstructions, UpdateSourceTrigger=PropertyChanged}"
+                                     AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" VerticalContentAlignment="Top" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- ==================== STEP 5: DYNAMIC CUSTOM FIELDS ==================== -->
+                <StackPanel Visibility="{Binding IsStep5, Converter={StaticResource BoolToVisibility}}" IsEnabled="{Binding IsEditable}">
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,20">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Step 5 · Add Custom Project Field" />
+                            <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,12"
+                                       Text="Create project-specific fields with typed validation. Field names must be unique within this workspace." />
+
+                            <controls:ResponsiveUniformGrid MinItemWidth="200" MaxColumns="3" Spacing="12" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Field name *" />
+                                    <TextBox Text="{Binding NewFieldName, UpdateSourceTrigger=PropertyChanged}" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Field type" />
+                                    <ComboBox ItemsSource="{Binding CustomFieldTypes}" SelectedItem="{Binding NewFieldType}" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Choice options (comma-separated)" />
+                                    <TextBox Text="{Binding NewFieldOptionsCsv, UpdateSourceTrigger=PropertyChanged}" />
+                                </StackPanel>
+                            </controls:ResponsiveUniformGrid>
+
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Optional description" />
+                            <TextBox Text="{Binding NewFieldDescription, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,10" />
+
+                            <WrapPanel Margin="0,0,0,12">
+                                <CheckBox Content="Required for Ready status" IsChecked="{Binding NewFieldIsRequired}" Margin="0,0,20,6" />
+                                <CheckBox Content="Include in future AI context" IsChecked="{Binding NewFieldIncludeInAi}" Margin="0,0,0,6" />
+                            </WrapPanel>
+
+                            <Button Style="{StaticResource Button.Primary}" Content="Add Custom Field"
+                                    Command="{Binding AddCustomFieldCommand}" HorizontalAlignment="Left" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Configured Custom Fields" Margin="0,0,0,12" />
+                            <ItemsControl ItemsSource="{Binding CustomFields}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type pages:EditableCustomFieldItem}">
+                                        <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,10">
+                                            <StackPanel>
+                                                <Grid Margin="0,0,0,8">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding Name}" Margin="0,0,8,0" />
+                                                        <Border Style="{StaticResource Badge.Info}" Margin="0,0,6,0">
+                                                            <TextBlock Text="{Binding TypeLabel}" />
+                                                        </Border>
+                                                        <Border Style="{StaticResource Badge.Warning}" Visibility="{Binding IsRequired, Converter={StaticResource BoolToVisibility}}">
+                                                            <TextBlock Text="Required" />
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                                        <CheckBox Content="AI Context" IsChecked="{Binding IncludeInAiContext}" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                                        <Button Style="{StaticResource Button.Icon}" Content="&#xE70E;" ToolTip="Move up"
+                                                                Command="{Binding DataContext.MoveCustomFieldUpCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                                        <Button Style="{StaticResource Button.Icon}" Content="&#xE70D;" ToolTip="Move down"
+                                                                Command="{Binding DataContext.MoveCustomFieldDownCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                                        <Button Style="{StaticResource Button.Icon}" Content="&#xE8C8;" ToolTip="Duplicate"
+                                                                Command="{Binding DataContext.DuplicateCustomFieldCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                                        <Button Style="{StaticResource Button.Icon}" Content="&#xE711;" ToolTip="Clear value"
+                                                                Command="{Binding DataContext.ClearCustomFieldValueCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                                        <Button Style="{StaticResource Button.Icon}" Content="&#xE74D;" ToolTip="Remove field"
+                                                                Command="{Binding DataContext.RemoveCustomFieldCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                                    </StackPanel>
+                                                </Grid>
+
+                                                <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,6" Text="{Binding ValueHint}"
+                                                           Visibility="{Binding ValueHint, Converter={StaticResource NullToVisibility}}" />
+
+                                                <!-- Dynamic input control per field type -->
+                                                <CheckBox Content="Yes / Enabled" IsChecked="{Binding BoolValue}"
+                                                          Visibility="{Binding IsBooleanType, Converter={StaticResource BoolToVisibility}}" />
+
+                                                <ComboBox ItemsSource="{Binding Options}" SelectedItem="{Binding Value}"
+                                                          Visibility="{Binding IsSingleChoiceType, Converter={StaticResource BoolToVisibility}}" />
+
+                                                <TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}"
+                                                         AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" VerticalContentAlignment="Top"
+                                                         Visibility="{Binding IsMultilineType, Converter={StaticResource BoolToVisibility}}" />
+
+                                                <TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}"
+                                                         Visibility="{Binding IsStandardTextInput, Converter={StaticResource BoolToVisibility}}" />
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- ==================== STEP 6: REVIEW, READINESS & CONTEXT PREVIEW ==================== -->
+                <StackPanel Visibility="{Binding IsStep6, Converter={StaticResource BoolToVisibility}}">
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,20">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.CardTitle}" Text="Step 6 · Readiness &amp; Completion" />
+                                    <TextBlock Style="{StaticResource Text.Caption}"
+                                               Text="Ready status confirms core project brief fields are supplied for later phases; optional details may remain incomplete." />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Style="{StaticResource Button.Primary}" Content="Mark as Ready"
+                                            Command="{Binding MarkReadyCommand}" IsEnabled="{Binding IsEditable}"
+                                            Visibility="{Binding IsReadyStatus, Converter={StaticResource InverseBoolToVisibility}}" />
+                                    <Button Style="{StaticResource Button.Secondary}" Content="Reopen as Draft"
+                                            Command="{Binding ReopenAsDraftCommand}" IsEnabled="{Binding IsEditable}"
+                                            Visibility="{Binding IsReadyStatus, Converter={StaticResource BoolToVisibility}}" />
+                                </StackPanel>
+                            </Grid>
+
+                            <controls:InfoBar Severity="Success" Title="Core project brief is complete"
+                                              Message="All required Research Starter information has been provided."
+                                              Visibility="{Binding IsReadinessMet, Converter={StaticResource BoolToVisibility}}" />
+
+                            <controls:InfoBar Severity="Warning" Title="Missing required items for Ready status"
+                                              Message="Complete the items listed below before marking this Research Starter as Ready."
+                                              Visibility="{Binding IsReadinessMet, Converter={StaticResource InverseBoolToVisibility}}" />
+
+                            <ItemsControl ItemsSource="{Binding MissingRequirements}" Margin="0,10,0,0" Focusable="False"
+                                          Visibility="{Binding IsReadinessMet, Converter={StaticResource InverseBoolToVisibility}}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Style="{StaticResource Text.BodySecondary}" Margin="4,2" Text="{Binding StringFormat='• {0}'}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,20">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.CardTitle}" Text="Next Step · Configure Research Template" />
+                                <TextBlock Style="{StaticResource Text.Caption}"
+                                           Text="Choose the editable built-in software development template, upload your institutional Word (.docx) template, or create a manual structure. Research Starter readiness and Template activation remain independent." />
+                            </StackPanel>
+                            <Button Grid.Column="1" Style="{StaticResource Button.Primary}" Content="Open Research Templates"
+                                    Command="{Binding OpenResearchTemplatesCommand}" VerticalAlignment="Center" Margin="12,0,0,0" />
+                        </Grid>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.CardTitle}" Text="Local Research Context Preview" />
+                                    <TextBlock Style="{StaticResource Text.Caption}"
+                                               Text="Generated locally on this PC. No data is transmitted externally without your explicit authorization, and personal identifiers/credentials are excluded." />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Style="{StaticResource Button.Secondary}" Content="Refresh" Command="{Binding RefreshContextPreviewCommand}" Margin="0,0,8,0" />
+                                    <Button Style="{StaticResource Button.Secondary}" Content="Copy Text" Command="{Binding CopyContextAsTextCommand}" Margin="0,0,8,0" />
+                                    <Button Style="{StaticResource Button.Secondary}" Content="Export JSON..." Command="{Binding ExportContextAsJsonCommand}" />
+                                </StackPanel>
+                            </Grid>
+
+                            <TextBox Text="{Binding ContextPreviewText, Mode=OneWay}" IsReadOnly="True"
+                                     FontFamily="{StaticResource Font.Mono}" FontSize="{DynamicResource FontSize.Caption}"
+                                     TextWrapping="Wrap" MinHeight="280" MaxHeight="440"
+                                     VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- Step footer navigation -->
+                <Grid Margin="0,20,0,0">
+                    <Button Style="{StaticResource Button.Secondary}" Content="Previous Step"
+                            Command="{Binding PreviousStepCommand}" HorizontalAlignment="Left"
+                            IsEnabled="{Binding CanGoPrevious}" />
+                    <Button Style="{StaticResource Button.Primary}" Content="Save and Continue"
+                            Command="{Binding NextStepCommand}" HorizontalAlignment="Right"
+                            IsEnabled="{Binding CanGoNext}" />
+                </Grid>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

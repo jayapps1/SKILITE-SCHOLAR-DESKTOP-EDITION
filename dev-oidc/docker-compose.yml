@@ -1,0 +1,23 @@
+services:
+  keycloak-dev:
+    image: quay.io/keycloak/keycloak:26.1.0
+    container_name: skilite-keycloak-dev
+    command:
+      - start-dev
+      - --import-realm
+      - --http-port=8085
+    environment:
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: admin
+      KC_HEALTH_ENABLED: "true"
+      SKILITE_CLOUD_API_INTERNAL_URL: "http://host.docker.internal:5280"
+      SKILITE_INTERNAL_AUTH_SECRET: "skilite-dev-internal-phone-auth-secret"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8085:8085"
+    volumes:
+      - ./realm-skilite-dev.json:/opt/keycloak/data/import/realm-skilite-dev.json:ro
+      - ./themes/skilite-scholar:/opt/keycloak/themes/skilite-scholar:ro
+      - ./keycloak-phone-auth/target/skilite-keycloak-phone-auth-1.0.0.jar:/opt/keycloak/providers/skilite-keycloak-phone-auth-1.0.0.jar:ro
+    restart: unless-stopped

@@ -1,0 +1,361 @@
+<Window x:Class="SkiliteScholar.Desktop.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:controls="clr-namespace:SkiliteScholar.Desktop.Controls"
+        xmlns:shell="clr-namespace:SkiliteScholar.Desktop.ViewModels.Shell"
+        mc:Ignorable="d"
+        d:DataContext="{d:DesignInstance Type=shell:ShellViewModel}"
+        Title="{Binding WindowTitle}"
+        Width="1360" Height="860" MinWidth="900" MinHeight="600"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource Brush.Background}"
+        Foreground="{DynamicResource Brush.Text.Primary}"
+        FontFamily="{DynamicResource Font.Ui}"
+        FontSize="{DynamicResource FontSize.Body}"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="40" ResizeBorderThickness="6" GlassFrameThickness="0,0,0,1"
+                      CornerRadius="0" UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
+
+    <Window.InputBindings>
+        <KeyBinding Key="B" Modifiers="Control" Command="{Binding ToggleSidebarCommand}" />
+        <KeyBinding Key="Left" Modifiers="Alt" Command="{Binding GoBackCommand}" />
+        <KeyBinding Key="D1" Modifiers="Control" Command="{Binding NavigateCommand}" CommandParameter="dashboard" />
+        <KeyBinding Key="OemComma" Modifiers="Control" Command="{Binding NavigateCommand}" CommandParameter="settings" />
+        <KeyBinding Key="F1" Command="{Binding NavigateCommand}" CommandParameter="help-about" />
+    </Window.InputBindings>
+
+    <Border x:Name="RootBorder" BorderBrush="{DynamicResource Brush.Chrome.Border}" BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="40" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- ======================= Branded title bar ======================= -->
+            <Grid Background="{DynamicResource Brush.Chrome.Background}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Orientation="Horizontal" Margin="14,0,0,0" VerticalAlignment="Center">
+                    <Border Width="24" Height="24" CornerRadius="6" Background="{DynamicResource Brush.Accent}">
+                        <TextBlock Text="&#xE82D;" FontFamily="{StaticResource Font.Icons}" FontSize="13" Foreground="{DynamicResource Brush.Text.OnAccent}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <TextBlock Text="Skilite Scholar" Margin="10,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold"
+                               FontSize="{DynamicResource FontSize.Body}" Foreground="{DynamicResource Brush.Chrome.Text}" />
+                    <Border Width="1" Height="14" Margin="10,0" Background="{DynamicResource Brush.Chrome.Border}" />
+                    <TextBlock Text="Desktop Edition" VerticalAlignment="Center"
+                               FontSize="{DynamicResource FontSize.Caption}" Foreground="{DynamicResource Brush.Chrome.TextMuted}" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal">
+                    <Button x:Name="MinimizeButton" Style="{StaticResource Button.Caption}" Content="&#xE921;"
+                            ToolTip="Minimise" AutomationProperties.Name="Minimise" Click="OnMinimizeClick" />
+                    <Button x:Name="MaximizeButton" Style="{StaticResource Button.Caption}" Content="&#xE922;"
+                            ToolTip="Maximise" AutomationProperties.Name="Maximise" Click="OnMaximizeClick" />
+                    <Button x:Name="CloseButton" Style="{StaticResource Button.CaptionClose}" Content="&#xE8BB;"
+                            ToolTip="Close" AutomationProperties.Name="Close" Click="OnCloseClick" />
+                </StackPanel>
+            </Grid>
+
+            <!-- ======================= Body ======================= -->
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Sidebar -->
+                <Border Width="{Binding SidebarWidth}" Background="{DynamicResource Brush.Chrome.Background}"
+                        AutomationProperties.Name="Main navigation">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <Button Style="{StaticResource Button.ChromeIcon}" Content="&#xE700;" Margin="13,6,0,4"
+                                HorizontalAlignment="Left" Command="{Binding ToggleSidebarCommand}"
+                                ToolTip="{Binding SidebarToggleToolTip}" AutomationProperties.Name="Toggle navigation" />
+
+                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                      Focusable="False">
+                            <ItemsControl ItemsSource="{Binding NavigationGroups}" Focusable="False" Margin="0,0,0,12">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type shell:NavigationGroupViewModel}">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Title}" Margin="22,14,12,6"
+                                                       FontSize="11" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource Brush.Chrome.TextMuted}"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Visibility="{Binding DataContext.IsSidebarExpanded, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVisibility}}" />
+                                            <Border Height="1" Margin="14,12,14,8" Background="{DynamicResource Brush.Chrome.Border}"
+                                                    Visibility="{Binding DataContext.IsSidebarCollapsed, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVisibility}}" />
+                                            <ItemsControl ItemsSource="{Binding Items}" Focusable="False">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate DataType="{x:Type shell:NavigationItemViewModel}">
+                                                        <controls:NavigationButton
+                                                            Content="{Binding Title}"
+                                                            Glyph="{Binding Glyph}"
+                                                            IsActive="{Binding IsActive}"
+                                                            IsCompact="{Binding DataContext.IsSidebarCollapsed, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            CommandParameter="{Binding RouteKey}"
+                                                            ToolTip="{Binding ToolTipText}"
+                                                            ToolTipService.IsEnabled="{Binding DataContext.IsSidebarCollapsed, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            AutomationProperties.Name="{Binding Title}"
+                                                            AutomationProperties.HelpText="{Binding Summary}" />
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Grid>
+                </Border>
+
+                <!-- Main column -->
+                <Grid Grid.Column="1">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Top toolbar -->
+                    <Border Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
+                            BorderThickness="0,0,0,1" Padding="12,0,16,0" MinHeight="56">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" MinWidth="80" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <Button Style="{StaticResource Button.Icon}" Content="&#xE72B;" Command="{Binding GoBackCommand}"
+                                    ToolTip="Back (Alt+Left)" AutomationProperties.Name="Back" VerticalAlignment="Center" />
+
+                            <controls:BreadcrumbBar Grid.Column="1" Margin="8,0,16,0"
+                                                    ItemsSource="{Binding Breadcrumbs}"
+                                                    NavigateCommand="{Binding NavigateCommand}"
+                                                    FontSize="{DynamicResource FontSize.Body}" />
+
+                            <!-- Contextual workspace selector -->
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Style="{StaticResource Icon.Standalone}" Text="&#xE8B7;" Margin="0,0,8,0" />
+                                <Grid Width="200">
+                                    <ComboBox ItemsSource="{Binding AvailableWorkspaces}"
+                                              SelectedItem="{Binding SelectedWorkspace}"
+                                              DisplayMemberPath="Name"
+                                              IsEnabled="{Binding HasWorkspaces}"
+                                              AutomationProperties.Name="Active workspace"
+                                              ToolTip="{Binding ActiveWorkspaceText}" />
+                                    <TextBlock Text="{Binding WorkspacePlaceholder}" IsHitTestVisible="False"
+                                               Margin="12,0,34,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                               Foreground="{DynamicResource Brush.Text.Secondary}"
+                                               Visibility="{Binding SelectedWorkspace, Converter={StaticResource InverseNullToVisibility}}" />
+                                </Grid>
+                                <Button Style="{StaticResource Button.Icon}" Content="&#xE713;" Margin="4,0,0,0"
+                                        Command="{Binding ManageWorkspacesCommand}"
+                                        ToolTip="Manage workspaces" AutomationProperties.Name="Manage workspaces" />
+                            </StackPanel>
+
+                            <!-- Upgrade shortcut button (Plans & Billing) -->
+                            <Button Grid.Column="3" Style="{StaticResource Button.Primary}" Content="Upgrade"
+                                    Padding="12,5" MinHeight="32" VerticalAlignment="Center" Margin="0,0,10,0"
+                                    Command="{Binding NavigateCommand}" CommandParameter="plans-billing"
+                                    ToolTip="Compare plans, manage subscriptions and AI credits"
+                                    AutomationProperties.Name="Upgrade plan" />
+
+                            <!-- Single-click Sun/Moon theme toggle -->
+                            <Button Grid.Column="4" Style="{StaticResource Button.Icon}"
+                                    Content="{Binding ThemeToggleGlyph}"
+                                    Command="{Binding ToggleThemeCommand}"
+                                    ToolTip="{Binding ThemeToggleToolTip}"
+                                    AutomationProperties.Name="{Binding ThemeToggleToolTip}"
+                                    VerticalAlignment="Center" Margin="0,0,10,0" />
+
+                            <!-- Profile dropdown button -->
+                            <Button x:Name="ProfileMenuButton" Grid.Column="5" Style="{StaticResource Button.Secondary}"
+                                    Padding="8,4" MinHeight="36" VerticalAlignment="Center"
+                                    Click="OnProfileMenuClick" AutomationProperties.Name="Researcher profile menu">
+                                <Button.ContextMenu>
+                                    <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                        <MenuItem Header="My Profile" Command="{Binding NavigateCommand}" CommandParameter="my-profile" />
+                                        <MenuItem Header="Account and Security" Command="{Binding NavigateCommand}" CommandParameter="account-security" />
+                                        <MenuItem Header="Plans &amp; Billing (Upgrade)" Command="{Binding NavigateCommand}" CommandParameter="plans-billing" />
+                                        <MenuItem Header="AI Providers" Command="{Binding NavigateCommand}" CommandParameter="ai-providers" />
+                                        <MenuItem Header="Settings" Command="{Binding NavigateCommand}" CommandParameter="settings" />
+                                        <MenuItem Header="Help and Support" Command="{Binding NavigateCommand}" CommandParameter="help-about" />
+                                        <Separator />
+                                        <MenuItem Header="Lock Application" Command="{Binding LockApplicationCommand}" />
+                                        <MenuItem Header="Switch Account" Command="{Binding SwitchAccountCommand}" />
+                                        <MenuItem Header="Logout" Command="{Binding LogoutCommand}" />
+                                    </ContextMenu>
+                                </Button.ContextMenu>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Border Width="26" Height="26" CornerRadius="13" Background="{DynamicResource Brush.IconTile}"
+                                            Margin="0,0,8,0" ClipToBounds="True">
+                                        <Grid>
+                                            <TextBlock Text="{Binding ResearcherInitials}" FontSize="11" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource Brush.IconTileForeground}"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                       Visibility="{Binding HasResearcherAvatar, Converter={StaticResource InverseBoolToVisibility}}" />
+                                            <Image Source="{Binding ResearcherAvatar}" Stretch="UniformToFill"
+                                                   Visibility="{Binding HasResearcherAvatar, Converter={StaticResource BoolToVisibility}}" />
+                                        </Grid>
+                                    </Border>
+                                    <StackPanel VerticalAlignment="Center" MaxWidth="140">
+                                        <TextBlock Text="{Binding ResearcherDisplayName}" FontWeight="SemiBold"
+                                                   FontSize="{DynamicResource FontSize.Caption}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding ResearcherPhone}" FontSize="11"
+                                                   Foreground="{DynamicResource Brush.Text.Secondary}" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                    <TextBlock Text="&#xE70D;" FontFamily="{StaticResource Font.Icons}" FontSize="10"
+                                               Foreground="{DynamicResource Brush.Text.Secondary}" Margin="8,0,2,0" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                    </Border>
+
+                    <!-- Central content region (hidden when application is locked) -->
+                    <Grid Grid.Row="1">
+                        <ContentControl Content="{Binding CurrentView}" Focusable="False" IsTabStop="False"
+                                        Visibility="{Binding IsApplicationLocked, Converter={StaticResource InverseBoolToVisibility}}" />
+
+                        <!-- Notifications -->
+                        <ItemsControl ItemsSource="{Binding Notifications}" Focusable="False"
+                                      HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,16,24,0"
+                                      AutomationProperties.LiveSetting="Polite">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource Card.Toast}">
+                                        <controls:InfoBar Severity="{Binding Severity}" Title="{Binding Title}" Message="{Binding Message}">
+                                            <Button Style="{StaticResource Button.Icon}" Content="&#xE711;" Width="28" Height="28" FontSize="11"
+                                                    VerticalAlignment="Top" Command="{Binding DismissCommand}"
+                                                    ToolTip="Dismiss" AutomationProperties.Name="Dismiss notification" />
+                                        </controls:InfoBar>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </Grid>
+                </Grid>
+            </Grid>
+
+            <!-- ======================= Status bar ======================= -->
+            <Border Grid.Row="2" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
+                    BorderThickness="0,1,0,0" Padding="14,0" Height="28">
+                <Grid TextElement.FontSize="{DynamicResource FontSize.Caption}"
+                      TextElement.Foreground="{DynamicResource Brush.Text.Secondary}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse Width="8" Height="8" Margin="0,0,6,0">
+                            <Ellipse.Style>
+                                <Style TargetType="Ellipse">
+                                    <Setter Property="Fill" Value="{DynamicResource Brush.Error}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding StartupState.IsDatabaseReady}" Value="True">
+                                            <Setter Property="Fill" Value="{DynamicResource Brush.Success}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Ellipse.Style>
+                        </Ellipse>
+                        <TextBlock Text="{Binding DatabaseStatusText}" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                        <TextBlock Text="Offline ready · Local storage" />
+                        <TextBlock Text="·" Margin="8,0" />
+                        <TextBlock Text="{Binding ActiveWorkspaceText}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                        <Control Style="{StaticResource LoadingSpinner}" Width="12" Height="12" Margin="0,0,6,0"
+                                 Visibility="{Binding CurrentPage.IsBusy, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
+                        <TextBlock Text="{Binding CurrentPage.BusyMessage, TargetNullValue=Ready, FallbackValue=Ready}" />
+                    </StackPanel>
+
+                    <TextBlock Grid.Column="4" Text="{Binding VersionText}" Margin="16,0,0,0" VerticalAlignment="Center" />
+                </Grid>
+            </Border>
+
+            <!-- ======================= Application Lock Overlay ======================= -->
+            <Grid Grid.Row="1" Grid.RowSpan="2" Background="{DynamicResource Brush.Background}"
+                  Visibility="{Binding IsApplicationLocked, Converter={StaticResource BoolToVisibility}}">
+                <Border Style="{StaticResource Card.Dialog}" MaxWidth="420">
+                    <StackPanel>
+                        <Border Style="{StaticResource IconTile}" Width="48" Height="48" CornerRadius="10" HorizontalAlignment="Center" Margin="0,0,0,12">
+                            <TextBlock Style="{StaticResource Icon}" FontSize="22" Text="&#xE72E;" />
+                        </Border>
+                        <TextBlock Style="{StaticResource Text.Title}" Text="Application Locked" TextAlignment="Center" />
+                        <TextBlock Style="{StaticResource Text.BodySecondary}" Margin="0,6,0,16" TextAlignment="Center"
+                                   Text="{Binding ResearcherDisplayName, StringFormat='Signed in as {0}. Enter a fresh 6-digit code from your authenticator app to unlock.'}" />
+
+                        <controls:InfoBar Severity="Error" Margin="0,0,0,12" Title="Unlock failed"
+                                          Message="{Binding UnlockErrorMessage}"
+                                          Visibility="{Binding HasUnlockError, Converter={StaticResource BoolToVisibility}}" />
+
+                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="6-digit authenticator code" />
+                        <TextBox Text="{Binding UnlockTotpInput, UpdateSourceTrigger=PropertyChanged}" MaxLength="8" Margin="0,0,0,16"
+                                 AutomationProperties.Name="Unlock authenticator code" />
+
+                        <Button Style="{StaticResource Button.Primary}" Content="Unlock Application"
+                                Command="{Binding UnlockApplicationCommand}" IsDefault="True" HorizontalAlignment="Stretch" Margin="0,0,0,10" />
+                        <Button Style="{StaticResource Button.Ghost}" Content="Switch Account / Logout"
+                                Command="{Binding LogoutCommand}" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- ======================= Modal dialog overlay ======================= -->
+            <Grid Grid.Row="1" Grid.RowSpan="2" Background="{DynamicResource Brush.Overlay}"
+                  Visibility="{Binding ActiveDialog, Converter={StaticResource NullToVisibility}}">
+                <Border Style="{StaticResource Card.Dialog}" DataContext="{Binding ActiveDialog}"
+                        AutomationProperties.Name="{Binding Title}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Text.Title}" Text="{Binding Title}" />
+                        <TextBlock Style="{StaticResource Text.BodySecondary}" Margin="0,8,0,24" Text="{Binding Message}" />
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button Content="{Binding CancelText}" Command="{Binding CancelCommand}" IsCancel="True" MinWidth="96" />
+                            <Button Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" IsDefault="True" MinWidth="96" Margin="8,0,0,0">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource Button.Primary}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsDestructive}" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource Brush.Error}" />
+                                                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Error}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

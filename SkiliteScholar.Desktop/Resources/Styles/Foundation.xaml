@@ -1,0 +1,43 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+    <!--
+        Design tokens shared by every style dictionary. Dictionaries that reference these keys with
+        StaticResource merge this file explicitly so lookups always resolve, independent of the
+        order in which App.xaml merges dictionaries.
+
+        Font.Ui and FontSize.* are overridden at runtime (Application.Resources) by ThemeService
+        according to the researcher's interface font preferences, so they must be referenced with
+        DynamicResource.
+    -->
+    <FontFamily x:Key="Font.Ui">Segoe UI</FontFamily>
+    <FontFamily x:Key="Font.Icons">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+    <FontFamily x:Key="Font.Mono">Cascadia Mono, Consolas</FontFamily>
+
+    <sys:Double x:Key="FontSize.Caption">12</sys:Double>
+    <sys:Double x:Key="FontSize.Body">14</sys:Double>
+    <sys:Double x:Key="FontSize.BodyLarge">15</sys:Double>
+    <sys:Double x:Key="FontSize.Subtitle">16</sys:Double>
+    <sys:Double x:Key="FontSize.Title">20</sys:Double>
+    <sys:Double x:Key="FontSize.PageTitle">24</sys:Double>
+    <sys:Double x:Key="FontSize.Display">30</sys:Double>
+
+    <sys:Double x:Key="IconSize.Small">12</sys:Double>
+    <sys:Double x:Key="IconSize.Medium">16</sys:Double>
+    <sys:Double x:Key="IconSize.Large">20</sys:Double>
+
+    <CornerRadius x:Key="Radius.Control">6</CornerRadius>
+    <CornerRadius x:Key="Radius.Card">8</CornerRadius>
+
+    <!-- Keyboard focus visual shared by all controls. -->
+    <Style x:Key="FocusVisual.Default">
+        <Setter Property="Control.Template">
+            <Setter.Value>
+                <ControlTemplate>
+                    <Rectangle Margin="-2" RadiusX="7" RadiusY="7" StrokeThickness="2"
+                               Stroke="{DynamicResource Brush.Focus}" SnapsToDevicePixels="True" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+</ResourceDictionary>

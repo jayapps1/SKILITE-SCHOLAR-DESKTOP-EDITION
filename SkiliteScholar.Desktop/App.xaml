@@ -1,0 +1,29 @@
+﻿<Application x:Class="SkiliteScholar.Desktop.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:converters="clr-namespace:SkiliteScholar.Desktop.Converters"
+             ShutdownMode="OnExplicitShutdown">
+    <!-- No StartupUri: the main window is created through dependency injection in App.xaml.cs. -->
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <!-- Theme palette must stay first; ThemeService swaps it at runtime. -->
+                <ResourceDictionary Source="Resources/Themes/Light.xaml" />
+                <ResourceDictionary Source="Resources/Styles/Foundation.xaml" />
+                <ResourceDictionary Source="Resources/Styles/Typography.xaml" />
+                <ResourceDictionary Source="Resources/Styles/Buttons.xaml" />
+                <ResourceDictionary Source="Resources/Styles/Inputs.xaml" />
+                <ResourceDictionary Source="Resources/Styles/ScrollBars.xaml" />
+                <ResourceDictionary Source="Resources/Styles/DataGrid.xaml" />
+                <ResourceDictionary Source="Resources/Styles/Cards.xaml" />
+                <ResourceDictionary Source="Resources/Styles/Controls.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <converters:BoolToVisibilityConverter x:Key="BoolToVisibility" />
+            <converters:BoolToVisibilityConverter x:Key="InverseBoolToVisibility" Invert="True" />
+            <converters:NullToVisibilityConverter x:Key="NullToVisibility" />
+            <converters:NullToVisibilityConverter x:Key="InverseNullToVisibility" Invert="True" />
+            <converters:EnumEqualsConverter x:Key="EnumEquals" />
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>
