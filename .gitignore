@@ -50,11 +50,11 @@ dev-oidc/keycloak-phone-auth/target/
 *.bak
 *.tmp
 *.temp
-Cache/
-Backups/
-Workspaces/
-UserData/
-cloud-storage-dev/
+/Cache/
+/Backups/
+/Workspaces/
+/UserData/
+/cloud-storage-dev/
 skilite_cloud_*.db*
 
 ## Logs & Diagnostic Dumps
