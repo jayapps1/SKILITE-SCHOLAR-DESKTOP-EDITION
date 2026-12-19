@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 using SkiliteScholar.Application.Diagrams;
+using SkiliteScholar.Application.Literature;
 using SkiliteScholar.Application.Navigation;
 
 namespace SkiliteScholar.Desktop.ViewModels.Pages;
@@ -15,9 +16,11 @@ public sealed partial class ResearchWriterViewModel
 {
     public ObservableCollection<DiagramArtifactDto> WorkspaceDiagrams { get; } = [];
     public ObservableCollection<DocumentFigureAnchorDto> SectionFigures { get; } = [];
+    public ObservableCollection<DocumentTableAnchorDto> DocumentTables { get; } = [];
 
     [ObservableProperty] public partial DiagramArtifactDto? SelectedDiagramToInsert { get; set; }
     [ObservableProperty] public partial string ListOfFiguresPreviewText { get; set; } = "No figures inserted yet.";
+    [ObservableProperty] public partial string ListOfTablesPreviewText { get; set; } = "No academic tables inserted yet.";
 
     [RelayCommand]
     private void OpenFiguresTab()
@@ -48,6 +51,16 @@ public sealed partial class ResearchWriterViewModel
                 {
                     SectionFigures.Add(f);
                 }
+            }
+
+            if (_activeDocumentId.HasValue)
+            {
+                var tables = await _documentTableService.GetDocumentTablesAsync(workspaceId, _activeDocumentId.Value);
+                DocumentTables.Clear();
+                foreach (var t in tables) DocumentTables.Add(t);
+                ListOfTablesPreviewText = tables.Count == 0
+                    ? "No academic tables inserted yet."
+                    : string.Join("\n", tables.Select(t => $"{t.FormattedLabel}: {t.Caption} ({t.SectionTitle}){(t.IsOutdated ? " [Update Available]" : string.Empty)}"));
             }
         }
         catch (Exception ex)
@@ -110,5 +123,29 @@ public sealed partial class ResearchWriterViewModel
         if (IsReadOnly || string.IsNullOrWhiteSpace(ListOfFiguresPreviewText)) return;
         InsertFormattedTextRequested?.Invoke(this, $"\n\n{ListOfFiguresPreviewText}\n");
         _notifications.ShowSuccess("List of Figures inserted", "Inserted dynamic List of Figures into the active section.");
+    }
+
+    [RelayCommand]
+    private void OpenLiteratureMatrix() => _navigationService.NavigateTo(AppRoutes.LiteratureMatrix);
+
+    [RelayCommand]
+    private async Task SyncTableToLatestAsync(DocumentTableAnchorDto? tbl)
+    {
+        if (IsReadOnly || tbl is null || _workspaceContext.Current is null) return;
+        await _documentTableService.SyncLinkedTableAsync(_workspaceContext.Current.Id, tbl.Id);
+        if (SelectedSectionId.HasValue)
+        {
+            await LoadSectionInternalAsync(_workspaceContext.Current.Id, SelectedSectionId.Value);
+        }
+        await LoadFiguresAndDiagramsAsync(_workspaceContext.Current.Id);
+        _notifications.ShowSuccess("Table updated", $"Synchronized {tbl.FormattedLabel} to the latest Literature Matrix revision.");
+    }
+
+    [RelayCommand]
+    private void InsertListOfTablesIntoSection()
+    {
+        if (IsReadOnly || string.IsNullOrWhiteSpace(ListOfTablesPreviewText)) return;
+        InsertFormattedTextRequested?.Invoke(this, $"\n\nLIST OF TABLES\n{ListOfTablesPreviewText}\n");
+        _notifications.ShowSuccess("List of Tables inserted", "Inserted dynamic List of Tables into the active section.");
     }
 }

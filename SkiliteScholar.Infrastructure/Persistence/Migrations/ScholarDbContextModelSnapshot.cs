@@ -1192,6 +1192,242 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                     b.ToTable("DocumentFigureAnchors");
                 });
 
+            modelBuilder.Entity("SkiliteScholar.Domain.Literature.DocumentTableAnchor", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Caption")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CrossReferenceKey")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("HeadersJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("LiteratureMatrixId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("PositionOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("ResearchDocumentId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ResearchDocumentSectionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RowsJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceAttribution")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("SupportingReferenceId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("SyncedMatrixRevision")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset>("UpdatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ResearchDocumentSectionId");
+
+                    b.HasIndex("WorkspaceId", "LiteratureMatrixId");
+
+                    b.HasIndex("ResearchDocumentId", "ResearchDocumentSectionId", "PositionOrder");
+
+                    b.ToTable("DocumentTableAnchors");
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Literature.LiteratureMatrix", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ColumnsJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ConcurrencyVersion")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("CurrentRevisionNumber")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("UpdatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "Kind", "UpdatedUtc");
+
+                    b.ToTable("LiteratureMatrices");
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Literature.LiteratureMatrixRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AuthorAndYear")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CellsJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("HasVerifiedSourceContent")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsAiExtracted")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("LinkedObjectiveIdsJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("LiteratureMatrixId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ReferenceId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ResearcherNotes")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ReviewStatus")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("RowOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SupportingEvidenceSummary")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TitleOrSystemName")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("UpdatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LiteratureMatrixId", "RowOrder");
+
+                    b.HasIndex("WorkspaceId", "ReferenceId");
+
+                    b.ToTable("LiteratureMatrixRows");
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Literature.ResearchGapRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Category")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EvidenceNotes")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsAiSuggested")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("LinkedObjectiveIdsJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SupportingReferenceIdsJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("UpdatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "Category", "Status");
+
+                    b.ToTable("ResearchGapRecords");
+                });
+
             modelBuilder.Entity("SkiliteScholar.Domain.ResearchStarter.ResearchCustomField", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3302,6 +3538,48 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("SkiliteScholar.Domain.Literature.DocumentTableAnchor", b =>
+                {
+                    b.HasOne("SkiliteScholar.Domain.Writer.ResearchDocument", null)
+                        .WithMany()
+                        .HasForeignKey("ResearchDocumentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("SkiliteScholar.Domain.Writer.ResearchDocumentSection", null)
+                        .WithMany()
+                        .HasForeignKey("ResearchDocumentSectionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Literature.LiteratureMatrix", b =>
+                {
+                    b.HasOne("SkiliteScholar.Domain.Workspaces.Workspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Literature.LiteratureMatrixRow", b =>
+                {
+                    b.HasOne("SkiliteScholar.Domain.Literature.LiteratureMatrix", null)
+                        .WithMany("Rows")
+                        .HasForeignKey("LiteratureMatrixId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Literature.ResearchGapRecord", b =>
+                {
+                    b.HasOne("SkiliteScholar.Domain.Workspaces.Workspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("SkiliteScholar.Domain.ResearchStarter.ResearchCustomField", b =>
                 {
                     b.HasOne("SkiliteScholar.Domain.ResearchStarter.ResearchStarter", "ResearchStarter")
@@ -3903,6 +4181,11 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("SkiliteScholar.Domain.Diagrams.DiagramArtifact", b =>
                 {
                     b.Navigation("Revisions");
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Literature.LiteratureMatrix", b =>
+                {
+                    b.Navigation("Rows");
                 });
 
             modelBuilder.Entity("SkiliteScholar.Domain.ResearchStarter.ResearchCustomField", b =>

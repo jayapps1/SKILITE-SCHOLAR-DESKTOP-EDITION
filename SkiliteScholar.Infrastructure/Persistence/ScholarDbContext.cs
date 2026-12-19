@@ -3,6 +3,7 @@ using SkiliteScholar.Domain.AI;
 using SkiliteScholar.Domain.Assistant;
 using SkiliteScholar.Domain.Auth;
 using SkiliteScholar.Domain.Diagrams;
+using SkiliteScholar.Domain.Literature;
 using SkiliteScholar.Domain.ResearchStarter;
 using SkiliteScholar.Domain.Retrieval;
 using SkiliteScholar.Domain.Settings;
@@ -116,6 +117,12 @@ public sealed class ScholarDbContext(DbContextOptions<ScholarDbContext> options)
     public DbSet<DiagramArtifact> DiagramArtifacts => Set<DiagramArtifact>();
     public DbSet<DiagramRevision> DiagramRevisions => Set<DiagramRevision>();
     public DbSet<DocumentFigureAnchor> DocumentFigureAnchors => Set<DocumentFigureAnchor>();
+
+    // Phase 8A: Literature Review Matrix, Comparative Analysis, Research Gaps & Dynamic Academic Tables
+    public DbSet<LiteratureMatrix> LiteratureMatrices => Set<LiteratureMatrix>();
+    public DbSet<LiteratureMatrixRow> LiteratureMatrixRows => Set<LiteratureMatrixRow>();
+    public DbSet<ResearchGapRecord> ResearchGapRecords => Set<ResearchGapRecord>();
+    public DbSet<DocumentTableAnchor> DocumentTableAnchors => Set<DocumentTableAnchor>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -279,6 +286,56 @@ public sealed class ScholarDbContext(DbContextOptions<ScholarDbContext> options)
             b.Property(x => x.SourceAttribution).HasMaxLength(500);
             b.HasIndex(x => new { x.ResearchDocumentId, x.ResearchDocumentSectionId, x.PositionOrder });
             b.HasIndex(x => new { x.WorkspaceId, x.DiagramArtifactId });
+            b.HasOne<ResearchDocument>().WithMany().HasForeignKey(x => x.ResearchDocumentId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<ResearchDocumentSection>().WithMany().HasForeignKey(x => x.ResearchDocumentSectionId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<LiteratureMatrix>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Title).IsRequired().HasMaxLength(300);
+            b.Property(x => x.Description).HasMaxLength(2000);
+            b.Property(x => x.ColumnsJson).IsRequired();
+            b.HasIndex(x => new { x.WorkspaceId, x.Kind, x.UpdatedUtc });
+            b.HasOne<Workspace>().WithMany().HasForeignKey(x => x.WorkspaceId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<LiteratureMatrixRow>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.Property(x => x.TitleOrSystemName).IsRequired().HasMaxLength(500);
+            b.Property(x => x.AuthorAndYear).HasMaxLength(300);
+            b.Property(x => x.CellsJson).IsRequired();
+            b.Property(x => x.LinkedObjectiveIdsJson).IsRequired();
+            b.Property(x => x.SupportingEvidenceSummary).HasMaxLength(4000);
+            b.Property(x => x.ResearcherNotes).HasMaxLength(4000);
+            b.HasIndex(x => new { x.LiteratureMatrixId, x.RowOrder });
+            b.HasIndex(x => new { x.WorkspaceId, x.ReferenceId });
+            b.HasOne<LiteratureMatrix>().WithMany(m => m.Rows).HasForeignKey(x => x.LiteratureMatrixId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ResearchGapRecord>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Title).IsRequired().HasMaxLength(300);
+            b.Property(x => x.Description).HasMaxLength(4000);
+            b.Property(x => x.SupportingReferenceIdsJson).IsRequired();
+            b.Property(x => x.LinkedObjectiveIdsJson).IsRequired();
+            b.Property(x => x.EvidenceNotes).HasMaxLength(4000);
+            b.HasIndex(x => new { x.WorkspaceId, x.Category, x.Status });
+            b.HasOne<Workspace>().WithMany().HasForeignKey(x => x.WorkspaceId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<DocumentTableAnchor>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.Property(x => x.CrossReferenceKey).IsRequired().HasMaxLength(100);
+            b.Property(x => x.Caption).IsRequired().HasMaxLength(500);
+            b.Property(x => x.SourceAttribution).HasMaxLength(500);
+            b.Property(x => x.HeadersJson).IsRequired();
+            b.Property(x => x.RowsJson).IsRequired();
+            b.HasIndex(x => new { x.ResearchDocumentId, x.ResearchDocumentSectionId, x.PositionOrder });
+            b.HasIndex(x => new { x.WorkspaceId, x.LiteratureMatrixId });
             b.HasOne<ResearchDocument>().WithMany().HasForeignKey(x => x.ResearchDocumentId).OnDelete(DeleteBehavior.Cascade);
             b.HasOne<ResearchDocumentSection>().WithMany().HasForeignKey(x => x.ResearchDocumentSectionId).OnDelete(DeleteBehavior.Cascade);
         });

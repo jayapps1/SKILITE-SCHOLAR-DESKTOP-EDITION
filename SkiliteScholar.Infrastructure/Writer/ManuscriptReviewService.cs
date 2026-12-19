@@ -9,6 +9,7 @@ using SkiliteScholar.Application.Citations;
 using SkiliteScholar.Application.Writer;
 using SkiliteScholar.Domain.AI;
 using SkiliteScholar.Domain.Assistant;
+using SkiliteScholar.Domain.Literature;
 using SkiliteScholar.Domain.Templates;
 using SkiliteScholar.Domain.Workspaces;
 using SkiliteScholar.Domain.Writer;
@@ -239,6 +240,92 @@ public sealed partial class ManuscriptReviewService(
                         null, "Link this objective to the section(s) that address it in the Traceability Matrix.", null, utcNow));
                 }
             }
+        }
+
+        // Phase 8A: Dynamic Academic Table, Literature Review Matrix & Research Gap deterministic checks
+        var tableAnchors = await db.DocumentTableAnchors.AsNoTracking()
+            .Where(t => t.WorkspaceId == workspaceId && t.ResearchDocumentId == doc.Id)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var matrices = await db.LiteratureMatrices.AsNoTracking()
+            .Include(m => m.Rows)
+            .Where(m => m.WorkspaceId == workspaceId)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var matrixById = matrices.ToDictionary(m => m.Id);
+
+        foreach (var tbl in tableAnchors)
+        {
+            var sec = activeSections.FirstOrDefault(s => s.Id == tbl.ResearchDocumentSectionId);
+            if (sec is null)
+            {
+                detected.Add(NewFinding(workspaceId, doc.Id, null, "Tables & Matrices", "Broken Table Reference",
+                    ReviewSeverity.Error, ReviewDetectionMethod.DeterministicOffline,
+                    $"Table anchor \"{tbl.Caption}\" ({tbl.CrossReferenceKey}) references a missing or archived manuscript section.",
+                    null, "Re-insert or remove this orphaned table anchor.", null, utcNow));
+                continue;
+            }
+
+            var secHeading = FormatHeading(sec);
+            if (string.IsNullOrWhiteSpace(tbl.Caption))
+            {
+                detected.Add(NewFinding(workspaceId, doc.Id, sec.Id, secHeading, "Missing Table Caption",
+                    ReviewSeverity.Warning, ReviewDetectionMethod.DeterministicOffline,
+                    $"An inserted table ({tbl.CrossReferenceKey}) in \"{secHeading}\" is missing an academic caption.",
+                    null, "Add a descriptive caption in the Research Writer Tables panel.", sec.ConcurrencyVersion, utcNow));
+            }
+
+            if (tbl.LiteratureMatrixId.HasValue)
+            {
+                if (!matrixById.TryGetValue(tbl.LiteratureMatrixId.Value, out var srcMatrix))
+                {
+                    detected.Add(NewFinding(workspaceId, doc.Id, sec.Id, secHeading, "Broken Table Reference",
+                        ReviewSeverity.Warning, ReviewDetectionMethod.DeterministicOffline,
+                        $"Table \"{tbl.Caption}\" is linked to a literature matrix that no longer exists.",
+                        null, "Unlink or replace this table from the Literature Review Matrix.", sec.ConcurrencyVersion, utcNow));
+                }
+                else if (srcMatrix.CurrentRevisionNumber > tbl.SyncedMatrixRevision)
+                {
+                    detected.Add(NewFinding(workspaceId, doc.Id, sec.Id, secHeading, "Outdated Linked Table",
+                        ReviewSeverity.Warning, ReviewDetectionMethod.DeterministicOffline,
+                        $"Table \"{tbl.Caption}\" in \"{secHeading}\" is at revision {tbl.SyncedMatrixRevision}, while \"{srcMatrix.Title}\" is at revision {srcMatrix.CurrentRevisionNumber}.",
+                        null, "Click 'Sync Linked Table' in Research Writer or Literature Review Matrix to refresh the report table.", sec.ConcurrencyVersion, utcNow));
+                }
+            }
+        }
+
+        foreach (var matrix in matrices)
+        {
+            var unreviewedCount = matrix.Rows.Count(r => r.ReviewStatus is MatrixEntryReviewStatus.PendingReview or MatrixEntryReviewStatus.RequiresReview);
+            if (unreviewedCount > 0)
+            {
+                detected.Add(NewFinding(workspaceId, doc.Id, null, "Literature Review Matrix", "Unreviewed Literature Findings",
+                    ReviewSeverity.Info, ReviewDetectionMethod.DeterministicOffline,
+                    $"\"{matrix.Title}\" has {unreviewedCount} matrix entry(ies) still marked Pending Review or Requires Review.",
+                    null, "Inspect extracted cells and mark verified entries as Reviewed in Literature Review Matrix.", null, utcNow));
+            }
+
+            var incompleteRows = matrix.Rows.Count(r => string.IsNullOrWhiteSpace(r.CellsJson) || r.CellsJson == "{}");
+            if (incompleteRows > 0)
+            {
+                detected.Add(NewFinding(workspaceId, doc.Id, null, "Literature Review Matrix", "Incomplete Matrix Entries",
+                    ReviewSeverity.Warning, ReviewDetectionMethod.DeterministicOffline,
+                    $"\"{matrix.Title}\" contains {incompleteRows} entry(ies) with no recorded analysis cells.",
+                    null, "Complete manual fields or run evidence-grounded extraction on those entries.", null, utcNow));
+            }
+        }
+
+        var unresolvedGaps = await db.ResearchGapRecords.AsNoTracking()
+            .Where(g => g.WorkspaceId == workspaceId && g.Status == ResearchGapStatus.AiRecommended)
+            .CountAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (unresolvedGaps > 0)
+        {
+            detected.Add(NewFinding(workspaceId, doc.Id, null, "Literature Review Matrix", "Unresolved Research Gaps",
+                ReviewSeverity.Info, ReviewDetectionMethod.DeterministicOffline,
+                $"{unresolvedGaps} AI-recommended research gap(s) have not yet been confirmed or dismissed by the researcher.",
+                null, "Review recommended gaps in the Research Gaps tab and confirm or dismiss them.", null, utcNow));
         }
 
         // Persist fresh offline findings (replacing previous open offline findings for the same scope while preserving resolved/dismissed history)

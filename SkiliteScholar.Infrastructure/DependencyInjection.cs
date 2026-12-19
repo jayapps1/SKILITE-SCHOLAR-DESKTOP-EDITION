@@ -18,9 +18,11 @@ using SkiliteScholar.Application.Templates;
 using SkiliteScholar.Application.Workspaces;
 using SkiliteScholar.Application.Citations;
 using SkiliteScholar.Application.Diagrams;
+using SkiliteScholar.Application.Literature;
 using SkiliteScholar.Application.Writer;
 using SkiliteScholar.Infrastructure.Citations;
 using SkiliteScholar.Infrastructure.Diagrams;
+using SkiliteScholar.Infrastructure.Literature;
 using SkiliteScholar.Domain.AI;
 using SkiliteScholar.Infrastructure.AI;
 using SkiliteScholar.Infrastructure.AI.Adapters;
@@ -205,6 +207,10 @@ public static class DependencyInjection
         services.AddSingleton<IDiagramRenderingEngine, NativeDiagramRenderingEngine>();
         services.AddSingleton<IDiagramStudioService, DiagramStudioService>();
         services.AddSingleton<IDocumentFigureService, DocumentFigureService>();
+
+        // Phase 8A: Literature Review Matrix, Comparative Analysis, Research Gaps & Dynamic Academic Tables
+        services.AddSingleton<ILiteratureMatrixService, LiteratureMatrixService>();
+        services.AddSingleton<IDocumentTableService, DocumentTableService>();
 
         return services;
     }

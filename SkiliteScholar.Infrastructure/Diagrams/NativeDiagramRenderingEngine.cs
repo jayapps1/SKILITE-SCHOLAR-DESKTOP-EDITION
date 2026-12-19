@@ -1,6 +1,4 @@
-using System.Buffers.Binary;
 using System.Globalization;
-using System.IO.Compression;
 using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -16,7 +14,7 @@ namespace SkiliteScholar.Infrastructure.Diagrams;
 /// </summary>
 public sealed partial class NativeDiagramRenderingEngine : IDiagramRenderingEngine
 {
-    public string RendererVersion => "SkiliteVectorEngine-1.0";
+    public string RendererVersion => "SkiliteVectorEngine-2.0";
 
     private const int MaxNodesLimit = 80;
     private const int MaxEdgesLimit = 160;
@@ -349,7 +347,7 @@ public sealed partial class NativeDiagramRenderingEngine : IDiagramRenderingEngi
         }
 
         var safeSvg = SanitizeSvg(rawSvg);
-        var png = includePng ? GenerateHighResolutionPngPlaceholder(width, height, definition) : null;
+        var png = includePng ? DiagramPngRasterizer.RenderToPng(definition, width, height) : null;
 
         return new RenderedDiagramOutput(true, safeSvg, png, width, height, RendererVersion, validation.Warnings);
     }
@@ -618,101 +616,6 @@ public sealed partial class NativeDiagramRenderingEngine : IDiagramRenderingEngi
 
         sb.AppendLine("</svg>");
         return (sb.ToString(), width, height);
-    }
-
-    /// <summary>
-    /// Generates a valid, standards-compliant RGBA PNG raster (IHDR + zlib IDAT + IEND) offline
-    /// with zero native GDI+/WebView2 dependencies, rendering clean academic cards/bars for embedding &amp; export.
-    /// </summary>
-    private static byte[] GenerateHighResolutionPngPlaceholder(int width, int height, DiagramDefinitionModel def)
-    {
-        var w = Math.Clamp(width, 200, 1200);
-        var h = Math.Clamp(height, 140, 900);
-        var raw = new byte[h * (1 + w * 4)];
-
-        // Fill crisp white background (#FFFFFF) with subtle navy border (#142238) and accent header bar (#2563EB)
-        for (var y = 0; y < h; y++)
-        {
-            var rowStart = y * (1 + w * 4);
-            raw[rowStart] = 0; // PNG filter type 0
-            for (var x = 0; x < w; x++)
-            {
-                var px = rowStart + 1 + x * 4;
-                var isBorder = x < 2 || y < 2 || x >= w - 2 || y >= h - 2;
-                var isAccentTop = y >= 2 && y < 8;
-                if (isBorder) { raw[px] = 20; raw[px + 1] = 34; raw[px + 2] = 56; raw[px + 3] = 255; }
-                else if (isAccentTop) { raw[px] = 37; raw[px + 1] = 99; raw[px + 2] = 235; raw[px + 3] = 255; }
-                else { raw[px] = 255; raw[px + 1] = 255; raw[px + 2] = 255; raw[px + 3] = 255; }
-            }
-        }
-
-        // Draw crisp visual boxes representing the diagram's nodes or chart bars
-        var count = Math.Max(1, IsChartType(def.DiagramType) ? (def.ChartPoints?.Count ?? 1) : def.Nodes.Count);
-        var cols = Math.Min(4, count);
-        var boxW = Math.Max(30, (w - 60) / cols - 16);
-        var boxH = Math.Min(48, Math.Max(24, (h - 60) / Math.Max(1, (int)Math.Ceiling(count / (double)cols)) - 14));
-        for (var i = 0; i < Math.Min(count, 16); i++)
-        {
-            var bx = 30 + (i % cols) * (boxW + 16);
-            var by = 28 + (i / cols) * (boxH + 14);
-            for (var y = by; y < Math.Min(h - 4, by + boxH); y++)
-            {
-                var rowStart = y * (1 + w * 4);
-                for (var x = bx; x < Math.Min(w - 4, bx + boxW); x++)
-                {
-                    var px = rowStart + 1 + x * 4;
-                    var edge = x == bx || y == by || x == bx + boxW - 1 || y == by + boxH - 1;
-                    if (edge) { raw[px] = 30; raw[px + 1] = 58; raw[px + 2] = 95; raw[px + 3] = 255; }
-                    else { raw[px] = 239; raw[px + 1] = 246; raw[px + 2] = 255; raw[px + 3] = 255; }
-                }
-            }
-        }
-
-        using var ms = new MemoryStream();
-        ms.Write([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]); // PNG signature
-
-        var ihdr = new byte[13];
-        BinaryPrimitives.WriteInt32BigEndian(ihdr.AsSpan(0, 4), w);
-        BinaryPrimitives.WriteInt32BigEndian(ihdr.AsSpan(4, 4), h);
-        ihdr[8] = 8; // bit depth
-        ihdr[9] = 6; // RGBA
-        WritePngChunk(ms, "IHDR", ihdr);
-
-        byte[] compressed;
-        using (var cms = new MemoryStream())
-        {
-            using (var zlib = new ZLibStream(cms, CompressionLevel.Fastest, leaveOpen: true))
-            {
-                zlib.Write(raw, 0, raw.Length);
-            }
-            compressed = cms.ToArray();
-        }
-        WritePngChunk(ms, "IDAT", compressed);
-        WritePngChunk(ms, "IEND", []);
-        return ms.ToArray();
-    }
-
-    private static void WritePngChunk(Stream s, string type, byte[] data)
-    {
-        var lenBytes = new byte[4];
-        BinaryPrimitives.WriteInt32BigEndian(lenBytes, data.Length);
-        s.Write(lenBytes);
-        var typeBytes = Encoding.ASCII.GetBytes(type);
-        s.Write(typeBytes);
-        s.Write(data);
-
-        var crc = ComputeCrc32(typeBytes, data);
-        var crcBytes = new byte[4];
-        BinaryPrimitives.WriteUInt32BigEndian(crcBytes, crc);
-        s.Write(crcBytes);
-    }
-
-    private static uint ComputeCrc32(byte[] a, byte[] b)
-    {
-        uint crc = 0xFFFFFFFF;
-        foreach (var bt in a) { crc ^= bt; for (var k = 0; k < 8; k++) crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB88320 : crc >> 1; }
-        foreach (var bt in b) { crc ^= bt; for (var k = 0; k < 8; k++) crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB88320 : crc >> 1; }
-        return ~crc;
     }
 
     private static bool IsChartType(DiagramType t) =>

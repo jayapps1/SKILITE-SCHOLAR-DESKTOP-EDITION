@@ -62,7 +62,7 @@ public sealed partial class WorkspaceOverviewViewModel : PageViewModel
             new("AI Research Assistant", "Grounded Q&A using local embeddings and context.", Glyphs.AiAssistant, AppRoutes.AiAssistant, "Available"),
             new("Research Writer", "Manual, AI-assisted and hybrid section drafting.", Glyphs.Writer, AppRoutes.ResearchWriter, "Available"),
             new("Diagram Studio", "UML, ERD, architecture, methodology & data diagrams with direct report insertion.", Glyphs.Diagram, AppRoutes.DiagramStudio, "Available"),
-            new("Literature Review Matrix", "Compare studies, methods and research gaps.", Glyphs.Matrix, AppRoutes.LiteratureMatrix, "Planned"),
+            new("Literature Review Matrix", "Compare studies, existing systems, research gaps & synthesis.", Glyphs.Matrix, AppRoutes.LiteratureMatrix, "Available"),
             new("References and Citations", "Numbered citations and bibliography.", Glyphs.References, AppRoutes.ReferencesCitations, "Available"),
             new("Export Documents", "Formatted academic DOCX document export.", Glyphs.Export, AppRoutes.ExportDocuments, "Planned")
         ];

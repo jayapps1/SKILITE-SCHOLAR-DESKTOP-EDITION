@@ -8,6 +8,7 @@ using SkiliteScholar.Application.Assistant;
 using SkiliteScholar.Application.Auth;
 using SkiliteScholar.Application.Citations;
 using SkiliteScholar.Application.Diagrams;
+using SkiliteScholar.Application.Literature;
 using SkiliteScholar.Application.Navigation;
 using SkiliteScholar.Application.ResearchStarter;
 using SkiliteScholar.Application.Templates;
@@ -89,6 +90,7 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
     private readonly IResearchTraceabilityService _traceabilityService;
     private readonly IDiagramStudioService _diagramStudioService;
     private readonly IDocumentFigureService _documentFigureService;
+    private readonly IDocumentTableService _documentTableService;
     private readonly ICurrentUserContext _currentUser;
     private readonly IFeatureAccessPolicy _featureAccess;
     private readonly INavigationService _navigationService;
@@ -99,6 +101,7 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
     private readonly DispatcherTimer _autosaveTimer;
     private ResearchTemplateDto? _activeTemplate;
     private ResearchDocumentSectionDetailDto? _loadedSection;
+    private Guid? _activeDocumentId;
     private Func<(StructuredSectionContent Content, string PlainText)>? _editorContentProvider;
     private bool _disposed;
 
@@ -119,6 +122,7 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         IResearchTraceabilityService traceabilityService,
         IDiagramStudioService diagramStudioService,
         IDocumentFigureService documentFigureService,
+        IDocumentTableService documentTableService,
         ICurrentUserContext currentUser,
         IFeatureAccessPolicy featureAccess,
         INavigationService navigationService,
@@ -143,6 +147,7 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         _traceabilityService = traceabilityService;
         _diagramStudioService = diagramStudioService;
         _documentFigureService = documentFigureService;
+        _documentTableService = documentTableService;
         _currentUser = currentUser;
         _featureAccess = featureAccess;
         _navigationService = navigationService;
@@ -272,6 +277,7 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         await RunBusyAsync(async () =>
         {
             var doc = await _documentService.GetOrInitializeForWorkspaceAsync(active.Id);
+            _activeDocumentId = doc.Id;
             _activeTemplate = await _templateService.GetActiveForWorkspaceAsync(active.Id);
 
             DocumentTitle = doc.Title;

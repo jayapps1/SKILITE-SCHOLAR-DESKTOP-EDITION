@@ -126,21 +126,25 @@ docker compose -f dev-oidc/docker-compose.yml up -d
 dotnet test SkiliteScholar.sln --verbosity minimal
 ```
 
-All 209 automated tests (`178` Desktop + `31` Cloud) run offline using in-memory/isolated SQLite databases, fake AI providers, and mock Paystack gateways.
+All 215 automated tests (`184` Desktop + `31` Cloud) run offline using in-memory/isolated SQLite databases, fake AI providers, and mock Paystack gateways.
 
 ---
 
 ## Current Implementation Status
 
-- **Completed:** Phases 1 through 8 Final:
+- **Completed:** Phases 1 through 8A:
   - Passwordless TOTP authentication, Guest Mode, Starter Default, Centralized Feature Authorization, and ECDSA P-256 Device Proof-of-Possession.
   - Researcher-owned workspaces, Research Starter, Dynamic PDF/DOCX Template Engine, Academic Source & Project Evidence Libraries, Local SQLite RAG, Research Context Engine, Multi-Provider AI Registry, Monthly/Annual Subscriptions & 12-Month Credit Scheduling, Cloud Workspace Sync & Backups.
   - **Phase 7A–7C — Native WPF Research Writer, Unified Reference Library, Citation Engine, Version History & Manuscript Review:**
     - Template-driven manuscript outline, Word-like `FlowDocument` editor with XAML-free JSON v1 persistence, live inline citation re-rendering (IEEE, APA 7th, Harvard UK, Vancouver), Add Reference multi-flow (PDF/DOCX/TXT paper upload synced directly with Sources & Evidence, BibTeX/RIS/EndNote/JSON import, Crossref/OpenAlex lookup, manual entry), Section/Document Version History & diff restore, deterministic offline + optional AI Manuscript Review, Research Traceability Matrix, and real persisted Workspace Overview progress metrics.
   - **Phase 8 Final — Intelligent Diagram Studio & Automatic Report Integration:**
-    - Offline deterministic native vector rendering engine (`NativeDiagramRenderingEngine`) producing sanitized SVG and valid PNG rasters across 23 UML, Software Engineering, Academic Research, and Data Chart types with zero CDN dependencies.
+    - Offline deterministic native vector rendering engine (`NativeDiagramRenderingEngine` + `DiagramPngRasterizer`, `SkiliteVectorEngine-2.0`) producing sanitized SVG and full text-bearing PNG rasters (node labels, UML attributes/methods, sequence lifelines/messages, chart axes/values/legends) across 23 UML, Software Engineering, Academic Research, and Data Chart types with zero CDN dependencies.
     - Three-panel collapsible Diagram Studio with starter templates, Mermaid-compatible DSL editing, revision history & restore, AI diagram generation & refinement, SVG/PNG/JSON export, and 10 functioning diagram quick commands (`/diagram`, `/flowchart`, `/architecture`, `/uml`, `/erd`, `/chart`, `/usecase`, `/sequence`, `/activity`, `/dfd`).
     - Mandatory direct report insertion (`DocumentFigureAnchor`), dynamic Continuous & Chapter-Based Figure numbering (`Figure 1` / `Figure 3.1`), automatic List of Figures, live linked figure synchronization when source diagrams change, and Manuscript Review integrity checks for missing captions, broken artifacts, and outdated diagram revisions.
+  - **Phase 8A — Literature Review Matrix, Comparative Analysis, Evidence-Grounded Synthesis & Dynamic Academic Tables:**
+    - Workspace-scoped `LiteratureMatrix` & `LiteratureMatrixRow` persistence (`ILiteratureMatrixService`, EF Core migration #18) supporting both **Literature Review Matrix** (15 standard columns) and **Comparative Analysis of Existing Systems** (14 technical criteria) plus dynamic user-defined columns (add, rename, reorder, remove).
+    - Canonical `AcademicSource` population distinguishing full-text extracted papers from metadata-only entries, offline manual editing for Guest & Registered users, evidence-grounded AI extraction with `"Not Found"` honesty and passage/page provenance, categorized Research Gaps (`ResearchGapRecord`), objective-based literature coverage, 10-mode AI literature synthesis, and CSV / OpenXML `.xlsx` / JSON export.
+    - Dynamic academic table management (`IDocumentTableService`, `DocumentTableAnchor`) with Continuous (`Table 1`) & Chapter-Based (`Table 2.1`) numbering, dynamic **List of Tables**, linked-matrix update synchronization, 5 literature quick commands (`/literature`, `/compare`, `/relatedworks`, `/researchgap`, `/synthesis`), and Manuscript Review integrity checks for missing table captions, broken/outdated linked tables, unreviewed matrix findings, and unresolved research gaps.
 - **Next Planned Milestones:**
-  - **Phase 8A+:** Literature Review Matrix and DOCX/PDF Complete Manuscript Export (Phase 9).
+  - **Phase 9:** Complete Academic Manuscript Export (formatted DOCX / PDF with Table of Contents, List of Figures, List of Tables, citations, and bibliography).
   - **Deferred Until After Examinations:** Server-side Administration & Commercial Policy Management Portal (Phase 6G) and full commercialization migration to the shared Java backend (see [docs/FUTURE_JAVA_INTEGRATION.md](docs/FUTURE_JAVA_INTEGRATION.md)).

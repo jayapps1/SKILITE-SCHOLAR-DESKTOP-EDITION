@@ -91,7 +91,24 @@ public sealed class AcademicQuickCommandRegistry : IAcademicQuickCommandRegistry
                 (_, _) => "QUICK COMMAND /activity: Generate a UML Activity diagram with clear activity states, decision nodes, and directional flows."),
             new SimpleQuickCommandExecutor(
                 "/dfd", "Data Flow Diagram (DFD)", "Generate a Context or Level-1 Data Flow Diagram with external entities, processes, and data stores.", "Diagrams",
-                (_, _) => "QUICK COMMAND /dfd: Generate a Data Flow Diagram distinguishing external entities, numbered processes, open data stores, and labelled data flows.")
+                (_, _) => "QUICK COMMAND /dfd: Generate a Data Flow Diagram distinguishing external entities, numbered processes, open data stores, and labelled data flows."),
+
+            // Phase 8A: Literature Review Matrix, Comparative Analysis & Evidence-Grounded Synthesis Quick Commands
+            new SimpleQuickCommandExecutor(
+                "/literature", "Literature Synthesis", "Synthesize selected studies from the workspace Literature Review Matrix with verified citations.", "Literature",
+                (_, _) => "QUICK COMMAND /literature: Synthesize the workspace's reviewed academic literature thematically across aims, methodologies, findings, and limitations. Cite ONLY authorized [E#] evidence identifiers and never fabricate findings or metrics."),
+            new SimpleQuickCommandExecutor(
+                "/compare", "Comparative System Analysis", "Compare existing software systems across technical criteria, strengths, and limitations.", "Literature",
+                (_, _) => "QUICK COMMAND /compare: Produce a structured comparative analysis of existing software systems from the workspace matrix across architecture, technologies, authentication, security, usability, and limitations. Clearly distinguish verified system features from researcher observations."),
+            new SimpleQuickCommandExecutor(
+                "/relatedworks", "Related Works Overview", "Draft an evidence-grounded Related Works narrative connecting prior studies to the project.", "Literature",
+                (_, _) => "QUICK COMMAND /relatedworks: Draft a cohesive Related Works section organizing prior academic works by theme/approach rather than isolated paper summaries, highlighting how each informs the current software development project."),
+            new SimpleQuickCommandExecutor(
+                "/researchgap", "Research Gap Discussion", "Articulate evidence-backed research gaps and align them with the project's objectives.", "Literature",
+                (_, _) => "QUICK COMMAND /researchgap: Discuss the concrete technological, methodological, functional, or security research gaps evidenced by the reviewed literature and explain how the proposed software system addresses them."),
+            new SimpleQuickCommandExecutor(
+                "/synthesis", "Thematic Synthesis", "Synthesize agreements, conflicts, and common limitations across multiple academic sources.", "Literature",
+                (_, _) => "QUICK COMMAND /synthesis: Critically synthesize findings across the retrieved studies, identifying consensus, conflicting evidence, and recurring limitations using natural academic prose and verified [E#] citations.")
         };
 
         _executors = new Dictionary<string, IAcademicQuickCommandExecutor>(StringComparer.OrdinalIgnoreCase);

@@ -1338,6 +1338,29 @@
                                             <Button Content="Insert List of Figures" Style="{StaticResource Button.Secondary}" MinHeight="28" Padding="9,3" IsEnabled="{Binding CanEdit}" Command="{Binding InsertListOfFiguresIntoSectionCommand}" />
                                         </StackPanel>
                                     </Border>
+                                    <Border Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,10,0,0">
+                                        <StackPanel>
+                                            <DockPanel Margin="0,0,0,6">
+                                                <TextBlock Text="Linked Tables &amp; List of Tables" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource Brush.Text.Primary}" VerticalAlignment="Center" />
+                                                <Button DockPanel.Dock="Right" Content="Literature Matrix" Style="{StaticResource Button.Secondary}" MinHeight="24" Padding="8,2" Command="{Binding OpenLiteratureMatrixCommand}" />
+                                            </DockPanel>
+                                            <TextBlock Text="{Binding ListOfTablesPreviewText}" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,8" />
+                                            <ItemsControl ItemsSource="{Binding DocumentTables}" Margin="0,0,0,6">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <DockPanel Margin="0,2">
+                                                            <TextBlock Text="{Binding FormattedLabel}" FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource Brush.Text.Primary}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                            <Button DockPanel.Dock="Right" Content="Sync" Style="{StaticResource Button.Secondary}" MinHeight="22" Padding="7,1"
+                                                                    Command="{Binding DataContext.SyncTableToLatestCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                    CommandParameter="{Binding}" />
+                                                            <TextBlock Text="{Binding Caption}" TextTrimming="CharacterEllipsis" FontSize="11" Foreground="{DynamicResource Brush.Text.Secondary}" VerticalAlignment="Center" />
+                                                        </DockPanel>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <Button Content="Insert List of Tables" Style="{StaticResource Button.Secondary}" MinHeight="28" Padding="9,3" IsEnabled="{Binding CanEdit}" Command="{Binding InsertListOfTablesIntoSectionCommand}" />
+                                        </StackPanel>
+                                    </Border>
                                 </StackPanel>
                             </ScrollViewer>
                         </TabItem>
