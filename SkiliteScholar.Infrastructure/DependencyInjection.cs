@@ -186,6 +186,10 @@ public static class DependencyInjection
         services.AddSingleton<IResearchConversationService>(sp => sp.GetRequiredService<ResearchConversationAndGenerationService>());
         services.AddSingleton<IResearchGenerationService>(sp => sp.GetRequiredService<ResearchConversationAndGenerationService>());
 
+        // Phase 7B: Section-Specific AI Draft Assistant & Academic Quick Commands
+        services.AddSingleton<IAcademicQuickCommandRegistry, AcademicQuickCommandRegistry>();
+        services.AddSingleton<ISectionAiDraftService, SectionAiDraftService>();
+
         return services;
     }
 }

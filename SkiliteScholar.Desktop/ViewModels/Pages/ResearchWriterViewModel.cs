@@ -3,6 +3,7 @@ using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
+using SkiliteScholar.Application.AI;
 using SkiliteScholar.Application.Assistant;
 using SkiliteScholar.Application.Auth;
 using SkiliteScholar.Application.Navigation;
@@ -76,6 +77,9 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
     private readonly IResearchTemplateService _templateService;
     private readonly IResearchStarterContextService _starterContextService;
     private readonly ISavedResearchDraftService _savedDraftService;
+    private readonly ISectionAiDraftService _sectionAiDraftService;
+    private readonly IAcademicQuickCommandRegistry _quickCommandRegistry;
+    private readonly IAiProviderProfileService _providerProfileService;
     private readonly ICurrentUserContext _currentUser;
     private readonly IFeatureAccessPolicy _featureAccess;
     private readonly INavigationService _navigationService;
@@ -96,6 +100,9 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         IResearchTemplateService templateService,
         IResearchStarterContextService starterContextService,
         ISavedResearchDraftService savedDraftService,
+        ISectionAiDraftService sectionAiDraftService,
+        IAcademicQuickCommandRegistry quickCommandRegistry,
+        IAiProviderProfileService providerProfileService,
         ICurrentUserContext currentUser,
         IFeatureAccessPolicy featureAccess,
         INavigationService navigationService,
@@ -110,6 +117,9 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         _templateService = templateService;
         _starterContextService = starterContextService;
         _savedDraftService = savedDraftService;
+        _sectionAiDraftService = sectionAiDraftService;
+        _quickCommandRegistry = quickCommandRegistry;
+        _providerProfileService = providerProfileService;
         _currentUser = currentUser;
         _featureAccess = featureAccess;
         _navigationService = navigationService;
@@ -122,6 +132,7 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
 
         _workspaceContext.Changed += OnWorkspaceChanged;
         _currentUser.Changed += OnCurrentUserChanged;
+        InitializeAiDraftCommands();
     }
 
     public event EventHandler<ResearchDocumentSectionDetailDto>? SectionContentLoaded;
@@ -213,6 +224,7 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
 
     public override void OnNavigatedFrom()
     {
+        CancelPendingAiDraft();
         _ = FlushPendingSaveAsync();
     }
 
@@ -546,6 +558,7 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         MarkSelectedNode(OutlineRoots, detail.Id);
         UpdateTemplateGuidance(detail.TemplateSectionId);
         SectionContentLoaded?.Invoke(this, detail);
+        await LoadAiDraftContextForSectionAsync(workspaceId, sectionId);
     }
 
     private void BuildOutlineTree(IReadOnlyList<ResearchDocumentSectionSummaryDto> sections)
@@ -657,6 +670,9 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
 
     private async void OnWorkspaceChanged(object? sender, EventArgs e)
     {
+        CancelPendingAiDraft();
+        DiscardCurrentPreview();
+        SubsectionResults.Clear();
         await FlushPendingSaveAsync();
         await LoadWorkspaceDocumentAsync();
     }
@@ -671,6 +687,7 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        CancelPendingAiDraft();
         _autosaveTimer.Stop();
         _autosaveTimer.Tick -= OnAutosaveTimerTick;
         _workspaceContext.Changed -= OnWorkspaceChanged;

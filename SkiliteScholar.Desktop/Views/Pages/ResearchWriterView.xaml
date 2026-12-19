@@ -174,11 +174,16 @@
                                 MinHeight="30" Padding="10,4" Margin="0,0,6,0"
                                 Command="{Binding ToggleLeftPanelCommand}"
                                 ToolTip="Toggle document outline panel" />
+                        <Button Content="AI Draft"
+                                Style="{StaticResource Button.Primary}"
+                                MinHeight="30" Padding="11,4" Margin="0,0,6,0"
+                                Command="{Binding OpenAiDraftPanelCommand}"
+                                ToolTip="Open the section-specific AI Draft Assistant" />
                         <Button Content="Context &amp; Drafts"
                                 Style="{StaticResource Button.Secondary}"
                                 MinHeight="30" Padding="10,4" Margin="0,0,6,0"
                                 Command="{Binding ToggleRightPanelCommand}"
-                                ToolTip="Toggle template guidance and saved AI drafts panel" />
+                                ToolTip="Toggle AI Draft, template guidance, and saved drafts panel" />
                         <Button Content="Paper Mode"
                                 Style="{StaticResource Button.Secondary}"
                                 MinHeight="30" Padding="10,4" Margin="0,0,6,0"
@@ -564,15 +569,310 @@
                               Background="Transparent"
                               Visibility="{Binding IsRightPanelExpanded, Converter={StaticResource BoolToVisibility}}" />
 
-                <!-- RIGHT PANEL: Section Status, Template Guidance, Project Context & Saved AI Drafts -->
+                <!-- RIGHT PANEL: Tabbed AI Draft Assistant + Guidance & Saved Drafts -->
                 <Border Grid.Column="4"
-                        Width="310"
+                        Width="360"
                         Visibility="{Binding IsRightPanelExpanded, Converter={StaticResource BoolToVisibility}}"
                         Background="{DynamicResource Brush.Surface}"
                         BorderBrush="{DynamicResource Brush.Border}"
                         BorderThickness="1,0,0,0">
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="14">
-                        <StackPanel>
+                    <TabControl SelectedIndex="{Binding RightPanelSelectedTabIndex, Mode=TwoWay}"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Padding="0">
+                        <!-- TAB 0: Section-Specific AI Draft Assistant -->
+                        <TabItem Header="AI Draft">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12">
+                                <StackPanel>
+                                    <!-- Guest Restriction Banner with Direct Register / Sign In Actions -->
+                                    <Border Visibility="{Binding CanUseSavedAiDrafts, Converter={StaticResource InverseBoolToVisibility}}"
+                                            Background="{DynamicResource Brush.WarningSubtle}"
+                                            BorderBrush="{DynamicResource Brush.WarningBorder}"
+                                            BorderThickness="1"
+                                            CornerRadius="8"
+                                            Padding="12">
+                                        <StackPanel>
+                                            <TextBlock Text="AI Draft Assistant"
+                                                       FontWeight="SemiBold"
+                                                       FontSize="13.5"
+                                                       Foreground="{DynamicResource Brush.WarningText}" />
+                                            <TextBlock Text="{Binding GuestDraftRestrictionMessage}"
+                                                       Margin="0,6,0,10"
+                                                       TextWrapping="Wrap"
+                                                       FontSize="12"
+                                                       Foreground="{DynamicResource Brush.WarningText}" />
+                                            <WrapPanel Orientation="Horizontal">
+                                                <Button Content="Register / Sign In"
+                                                        Style="{StaticResource Button.Primary}"
+                                                        MinHeight="30" Padding="12,4"
+                                                        Command="{Binding OpenAccountAuthCommand}" />
+                                            </WrapPanel>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Authenticated Starter / Companion / Platinum AI Draft Workspace -->
+                                    <StackPanel Visibility="{Binding CanUseSavedAiDrafts, Converter={StaticResource BoolToVisibility}}">
+                                        <!-- Selected Section & Readiness -->
+                                        <Border Background="{DynamicResource Brush.SurfaceAlt}"
+                                                BorderBrush="{DynamicResource Brush.Border}"
+                                                BorderThickness="1"
+                                                CornerRadius="8"
+                                                Padding="10"
+                                                Margin="0,0,0,10">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding SelectedSectionHeading}"
+                                                           FontWeight="SemiBold"
+                                                           FontSize="13"
+                                                           Foreground="{DynamicResource Brush.Text.Primary}"
+                                                           TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding ReadinessSummaryText}"
+                                                           FontSize="11.5"
+                                                           Margin="0,3,0,0"
+                                                           TextWrapping="Wrap"
+                                                           Foreground="{DynamicResource Brush.Text.Secondary}" />
+                                            </StackPanel>
+                                        </Border>
+
+                                        <!-- Action, Style & Depth Configuration -->
+                                        <TextBlock Text="Generation Action" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,4" />
+                                        <ComboBox ItemsSource="{Binding AvailableDraftActions}"
+                                                  SelectedItem="{Binding SelectedDraftAction, Mode=TwoWay}"
+                                                  IsEnabled="{Binding CanEdit}"
+                                                  Margin="0,0,0,8" />
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="8" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="Writing Style" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,3" />
+                                                <ComboBox ItemsSource="{Binding WritingStyles}" SelectedItem="{Binding SelectedWritingStyle, Mode=TwoWay}" IsEnabled="{Binding CanEdit}" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="Depth" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,3" />
+                                                <ComboBox ItemsSource="{Binding WritingDepths}" SelectedItem="{Binding SelectedWritingDepth, Mode=TwoWay}" IsEnabled="{Binding CanEdit}" />
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="8" />
+                                                <ColumnDefinition Width="90" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="Source Scope" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,3" />
+                                                <ComboBox ItemsSource="{Binding SourceScopes}" SelectedItem="{Binding SelectedSourceScope, Mode=TwoWay}" IsEnabled="{Binding CanEdit}" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="Target Words" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,3" />
+                                                <TextBox Text="{Binding TargetWordCountInput, UpdateSourceTrigger=PropertyChanged}" Height="28" IsEnabled="{Binding CanEdit}" ToolTip="Optional target word count" />
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="8" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="Retrieval Mode" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,3" />
+                                                <ComboBox ItemsSource="{Binding RetrievalModes}" SelectedItem="{Binding SelectedRetrievalMode, Mode=TwoWay}" IsEnabled="{Binding CanEdit}" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="AI Provider" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,3" />
+                                                <ComboBox ItemsSource="{Binding ConfiguredProviders}" SelectedItem="{Binding SelectedProviderProfile, Mode=TwoWay}" DisplayMemberPath="ConnectionName" IsEnabled="{Binding CanEdit}" />
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <WrapPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                            <CheckBox Content="Project Evidence" IsChecked="{Binding IncludeProjectEvidenceInDraft}" Margin="0,0,10,4" FontSize="11.5" />
+                                            <CheckBox Content="Related Sections" IsChecked="{Binding IncludeRelatedSectionsInDraft}" Margin="0,0,10,4" FontSize="11.5" />
+                                            <CheckBox Content="Require Citations" IsChecked="{Binding RequireCitationsInDraft}" Margin="0,0,10,4" FontSize="11.5" />
+                                            <CheckBox Content="Authorize External AI Send" IsChecked="{Binding AuthorizeExternalTransmission}" Margin="0,0,0,4" FontSize="11.5" />
+                                        </WrapPanel>
+
+                                        <!-- Academic Quick Commands Menu -->
+                                        <TextBlock Text="Academic Quick Commands" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,2,0,4" />
+                                        <ItemsControl ItemsSource="{Binding AvailableQuickCommands}" Margin="0,0,0,8">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <WrapPanel Orientation="Horizontal" />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Button Content="{Binding Command}"
+                                                            ToolTip="{Binding Description}"
+                                                            Style="{StaticResource Button.Secondary}"
+                                                            MinHeight="26" Padding="8,2" Margin="0,0,5,5" FontSize="11.5"
+                                                            Command="{Binding DataContext.SelectQuickCommandCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CommandParameter="{Binding Command}" />
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+
+                                        <!-- Temporary Instructions & Section Suggestions -->
+                                        <TextBlock Text="Temporary Instructions (does not alter Starter/Template)" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,3" />
+                                        <TextBox Text="{Binding TemporaryDraftInstructions, UpdateSourceTrigger=PropertyChanged}"
+                                                 AcceptsReturn="True"
+                                                 TextWrapping="Wrap"
+                                                 MinHeight="56"
+                                                 MaxHeight="100"
+                                                 VerticalScrollBarVisibility="Auto"
+                                                 IsEnabled="{Binding CanEdit}"
+                                                 Margin="0,0,0,6" />
+
+                                        <ItemsControl ItemsSource="{Binding SuggestedSectionInstructions}" Margin="0,0,0,8">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Button Style="{StaticResource WriterToolbarButton}"
+                                                            HorizontalContentAlignment="Left"
+                                                            Margin="0,0,0,3"
+                                                            Command="{Binding DataContext.UseSuggestedInstructionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CommandParameter="{Binding}">
+                                                        <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource Brush.Accent}" />
+                                                    </Button>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+
+                                        <!-- Execution & Cancellation Controls -->
+                                        <WrapPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                            <Button Content="Preview Evidence"
+                                                    Style="{StaticResource Button.Secondary}"
+                                                    MinHeight="30" Padding="9,4" Margin="0,0,6,6"
+                                                    Command="{Binding PreviewEvidenceBeforeSendCommand}" />
+                                            <Button Content="Generate"
+                                                    Style="{StaticResource Button.Primary}"
+                                                    MinHeight="30" Padding="12,4" Margin="0,0,6,6"
+                                                    IsEnabled="{Binding CanEdit}"
+                                                    Command="{Binding RunAiDraftActionCommand}" />
+                                            <Button Content="Cancel"
+                                                    Style="{StaticResource Button.Secondary}"
+                                                    MinHeight="30" Padding="9,4" Margin="0,0,0,6"
+                                                    Visibility="{Binding IsGeneratingAiDraft, Converter={StaticResource BoolToVisibility}}"
+                                                    Command="{Binding CancelAiDraftGenerationCommand}" />
+                                        </WrapPanel>
+
+                                        <TextBlock Text="{Binding AiDraftStatusMessage}"
+                                                   FontSize="11.5"
+                                                   TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource Brush.Text.Secondary}"
+                                                   Margin="0,0,0,8" />
+
+                                        <!-- Managed Credits Exhausted CTA -->
+                                        <Border Visibility="{Binding ShowCreditTopUpCta, Converter={StaticResource BoolToVisibility}}"
+                                                Background="{DynamicResource Brush.WarningSubtle}"
+                                                BorderBrush="{DynamicResource Brush.WarningBorder}"
+                                                BorderThickness="1"
+                                                CornerRadius="6"
+                                                Padding="10"
+                                                Margin="0,0,0,8">
+                                            <StackPanel>
+                                                <TextBlock Text="Managed AI credits are exhausted for this billing period."
+                                                           FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Brush.WarningText}" />
+                                                <Button Content="Buy More Credits"
+                                                        Style="{StaticResource Button.Primary}"
+                                                        MinHeight="28" Padding="10,3" Margin="0,6,0,0" HorizontalAlignment="Left"
+                                                        Command="{Binding OpenPlansBillingCommand}" />
+                                            </StackPanel>
+                                        </Border>
+
+                                        <!-- Draft Preview & Review Card -->
+                                        <Border Visibility="{Binding HasCurrentAiPreview, Converter={StaticResource BoolToVisibility}}"
+                                                Background="{DynamicResource Brush.SurfaceAlt}"
+                                                BorderBrush="{DynamicResource Brush.AccentSubtleBorder}"
+                                                BorderThickness="1"
+                                                CornerRadius="8"
+                                                Padding="10"
+                                                Margin="0,0,0,10">
+                                            <StackPanel>
+                                                <TextBlock Text="Draft Preview" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource Brush.Text.Primary}" />
+                                                <TextBlock Text="{Binding AiPreviewMetadataSummary}" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Accent}" Margin="0,2,0,6" />
+
+                                                <Border Visibility="{Binding HasAiPreviewWarnings, Converter={StaticResource BoolToVisibility}}"
+                                                        Background="{DynamicResource Brush.WarningSubtle}"
+                                                        BorderBrush="{DynamicResource Brush.WarningBorder}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="5"
+                                                        Padding="8"
+                                                        Margin="0,0,0,6">
+                                                    <TextBlock Text="{Binding AiPreviewWarningsSummary}" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Brush.WarningText}" />
+                                                </Border>
+
+                                                <Border Background="{DynamicResource Brush.Surface}"
+                                                        BorderBrush="{DynamicResource Brush.Border}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="6"
+                                                        Padding="8"
+                                                        MaxHeight="220"
+                                                        Margin="0,0,0,8">
+                                                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                                        <TextBlock Text="{Binding CurrentAiPreview.GeneratedContent}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource Brush.Text.Primary}" />
+                                                    </ScrollViewer>
+                                                </Border>
+
+                                                <WrapPanel Orientation="Horizontal">
+                                                    <Button Content="Save to Section" Style="{StaticResource Button.Primary}" MinHeight="28" Padding="9,3" Margin="0,0,5,5" Command="{Binding SavePreviewToSectionCommand}" />
+                                                    <Button Content="Append" Style="{StaticResource Button.Secondary}" MinHeight="28" Padding="9,3" Margin="0,0,5,5" Command="{Binding AppendPreviewToSectionCommand}" />
+                                                    <Button Content="Copy" Style="{StaticResource Button.Secondary}" MinHeight="28" Padding="9,3" Margin="0,0,5,5" Command="{Binding CopyPreviewToClipboardCommand}" />
+                                                    <Button Content="Regenerate" Style="{StaticResource Button.Secondary}" MinHeight="28" Padding="9,3" Margin="0,0,5,5" Command="{Binding RegenerateCurrentPreviewCommand}" />
+                                                    <Button Content="Discard" Style="{StaticResource WriterToolbarButton}" MinHeight="28" Padding="8,3" Margin="0,0,0,5" Command="{Binding DiscardCurrentPreviewCommand}" />
+                                                </WrapPanel>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <!-- Evidence Inspector -->
+                                        <Expander Header="Supporting Evidence Inspector" IsExpanded="False" Margin="0,0,0,8">
+                                            <ItemsControl ItemsSource="{Binding PreviewedEvidence}" Margin="0,6,0,0">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,6">
+                                                            <StackPanel>
+                                                                <TextBlock Text="{Binding SourceTitle}" FontWeight="SemiBold" FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text.Primary}" />
+                                                                <TextBlock Text="{Binding LocationLabel}" FontSize="10.5" Foreground="{DynamicResource Brush.Accent}" />
+                                                                <TextBlock Text="{Binding PassageText}" FontSize="11" TextWrapping="Wrap" MaxHeight="70" TextTrimming="CharacterEllipsis" Margin="0,3,0,0" Foreground="{DynamicResource Brush.Text.Secondary}" />
+                                                            </StackPanel>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </Expander>
+
+                                        <!-- Nested Subsection Generation Results -->
+                                        <ItemsControl ItemsSource="{Binding SubsectionResults}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,6">
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding SectionHeading}" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource Brush.Text.Primary}" />
+                                                            <TextBlock Text="{Binding ErrorMessage}" Visibility="{Binding ErrorMessage, Converter={StaticResource NullToVisibility}}" FontSize="11" Foreground="{DynamicResource Brush.ErrorText}" TextWrapping="Wrap" />
+                                                            <WrapPanel Orientation="Horizontal" Margin="0,5,0,0" Visibility="{Binding Succeeded, Converter={StaticResource BoolToVisibility}}">
+                                                                <Button Content="Append Draft" Style="{StaticResource Button.Primary}" MinHeight="26" Padding="8,2" Margin="0,0,5,0" FontSize="11"
+                                                                        Command="{Binding DataContext.AcceptSubsectionAppendCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                        CommandParameter="{Binding}" />
+                                                                <Button Content="Replace…" Style="{StaticResource Button.Secondary}" MinHeight="26" Padding="8,2" FontSize="11"
+                                                                        Command="{Binding DataContext.AcceptSubsectionReplaceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                        CommandParameter="{Binding}" />
+                                                            </WrapPanel>
+                                                        </StackPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </TabItem>
+
+                        <!-- TAB 1: Section Status, Template Guidance, Project Context & Saved Drafts -->
+                        <TabItem Header="Guidance &amp; Saved">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="14">
+                                <StackPanel>
                             <!-- Section Completion Status -->
                             <TextBlock Text="Section Status"
                                        FontSize="12"
@@ -701,6 +1001,8 @@
                             </Border>
                         </StackPanel>
                     </ScrollViewer>
+                        </TabItem>
+                    </TabControl>
                 </Border>
             </Grid>
         </Grid>
