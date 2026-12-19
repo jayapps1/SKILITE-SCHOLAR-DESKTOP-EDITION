@@ -39,6 +39,8 @@ public partial class ResearchWriterView : UserControl
             _vm.FormattingChanged -= OnFormattingChanged;
             _vm.PropertyChanged -= OnViewModelPropertyChanged;
             _vm.InsertFormattedTextRequested -= OnInsertFormattedTextRequested;
+            _vm.InsertLiveCitationRunRequested -= OnInsertLiveCitationRunRequested;
+            _vm.RefreshLiveCitationRunsRequested -= OnRefreshLiveCitationRunsRequested;
         }
 
         _vm = e.NewValue as ResearchWriterViewModel;
@@ -50,6 +52,8 @@ public partial class ResearchWriterView : UserControl
             _vm.FormattingChanged += OnFormattingChanged;
             _vm.PropertyChanged += OnViewModelPropertyChanged;
             _vm.InsertFormattedTextRequested += OnInsertFormattedTextRequested;
+            _vm.InsertLiveCitationRunRequested += OnInsertLiveCitationRunRequested;
+            _vm.RefreshLiveCitationRunsRequested += OnRefreshLiveCitationRunsRequested;
             ApplyPaperAppearance();
             ApplyZoom();
         }
@@ -63,6 +67,43 @@ public partial class ResearchWriterView : UserControl
             _vm.FormattingChanged -= OnFormattingChanged;
             _vm.PropertyChanged -= OnViewModelPropertyChanged;
             _vm.InsertFormattedTextRequested -= OnInsertFormattedTextRequested;
+            _vm.InsertLiveCitationRunRequested -= OnInsertLiveCitationRunRequested;
+            _vm.RefreshLiveCitationRunsRequested -= OnRefreshLiveCitationRunsRequested;
+        }
+    }
+
+    private void OnInsertLiveCitationRunRequested(object? sender, (Guid AnchorId, string FormattedLabel) item)
+    {
+        if (EditorRichTextBox?.Document is null) return;
+        var paragraph = EditorRichTextBox.CaretPosition?.Paragraph ?? EditorRichTextBox.Document.Blocks.OfType<Paragraph>().LastOrDefault();
+        if (paragraph is null)
+        {
+            paragraph = new Paragraph();
+            EditorRichTextBox.Document.Blocks.Add(paragraph);
+        }
+
+        var citeRun = new Run(item.FormattedLabel)
+        {
+            Tag = item.AnchorId,
+            Foreground = new SolidColorBrush(Color.FromRgb(29, 78, 216)),
+            Background = new SolidColorBrush(Color.FromArgb(40, 37, 99, 235))
+        };
+        paragraph.Inlines.Add(new Run(" "));
+        paragraph.Inlines.Add(citeRun);
+        EditorRichTextBox.Focus();
+    }
+
+    private void OnRefreshLiveCitationRunsRequested(object? sender, IReadOnlyDictionary<Guid, string> labelMap)
+    {
+        if (EditorRichTextBox?.Document is null) return;
+        _suppressEditorTextChanged = true;
+        try
+        {
+            FlowDocumentStructuredSerializer.RefreshCitationRunLabels(EditorRichTextBox.Document, labelMap);
+        }
+        finally
+        {
+            _suppressEditorTextChanged = false;
         }
     }
 

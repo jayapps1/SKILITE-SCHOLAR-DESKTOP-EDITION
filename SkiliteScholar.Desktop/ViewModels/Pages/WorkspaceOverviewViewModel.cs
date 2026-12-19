@@ -7,6 +7,7 @@ using SkiliteScholar.Application.ResearchStarter;
 using SkiliteScholar.Application.Sources;
 using SkiliteScholar.Application.Templates;
 using SkiliteScholar.Application.Workspaces;
+using SkiliteScholar.Application.Writer;
 using SkiliteScholar.Desktop.Services;
 using SkiliteScholar.Domain.ResearchStarter;
 using SkiliteScholar.Domain.Templates;
@@ -22,6 +23,7 @@ public sealed partial class WorkspaceOverviewViewModel : PageViewModel
     private readonly IResearchStarterService _starterService;
     private readonly IResearchTemplateService _templateService;
     private readonly IAcademicSourceService _sourceService;
+    private readonly IResearchTraceabilityService _traceabilityService;
     private readonly IWorkspaceContext _workspaceContext;
     private readonly INavigationService _navigationService;
     private readonly IFolderLauncher _folderLauncher;
@@ -33,6 +35,7 @@ public sealed partial class WorkspaceOverviewViewModel : PageViewModel
         IResearchStarterService starterService,
         IResearchTemplateService templateService,
         IAcademicSourceService sourceService,
+        IResearchTraceabilityService traceabilityService,
         IWorkspaceContext workspaceContext,
         INavigationService navigationService,
         IFolderLauncher folderLauncher,
@@ -44,6 +47,7 @@ public sealed partial class WorkspaceOverviewViewModel : PageViewModel
         _starterService = starterService;
         _templateService = templateService;
         _sourceService = sourceService;
+        _traceabilityService = traceabilityService;
         _workspaceContext = workspaceContext;
         _navigationService = navigationService;
         _folderLauncher = folderLauncher;
@@ -56,10 +60,10 @@ public sealed partial class WorkspaceOverviewViewModel : PageViewModel
             new("Research Templates", "Default, institutional DOCX and custom structures.", Glyphs.Templates, AppRoutes.ResearchTemplates, "Available"),
             new("Sources and Evidence", "Academic literature library, notes, and project evidence.", Glyphs.Sources, AppRoutes.SourcesEvidence, "Available"),
             new("AI Research Assistant", "Grounded Q&A using local embeddings and context.", Glyphs.AiAssistant, AppRoutes.AiAssistant, "Available"),
-            new("Research Writer", "Manual, AI-assisted and hybrid section drafting.", Glyphs.Writer, AppRoutes.ResearchWriter, "Planned"),
+            new("Research Writer", "Manual, AI-assisted and hybrid section drafting.", Glyphs.Writer, AppRoutes.ResearchWriter, "Available"),
             new("Diagram Studio", "Mermaid.js architecture and software diagrams.", Glyphs.Diagram, AppRoutes.DiagramStudio, "Planned"),
             new("Literature Review Matrix", "Compare studies, methods and research gaps.", Glyphs.Matrix, AppRoutes.LiteratureMatrix, "Planned"),
-            new("References and Citations", "Numbered citations and bibliography.", Glyphs.References, AppRoutes.ReferencesCitations, "Planned"),
+            new("References and Citations", "Numbered citations and bibliography.", Glyphs.References, AppRoutes.ReferencesCitations, "Available"),
             new("Export Documents", "Formatted academic DOCX document export.", Glyphs.Export, AppRoutes.ExportDocuments, "Planned")
         ];
     }
@@ -74,6 +78,14 @@ public sealed partial class WorkspaceOverviewViewModel : PageViewModel
     public partial WorkspaceDto? Workspace { get; set; }
 
     public bool HasWorkspace => Workspace is not null;
+
+    [ObservableProperty] public partial string ProgressSectionsCompletedText { get; set; } = "0 / 0 required";
+    [ObservableProperty] public partial string ProgressEmptyRequiredText { get; set; } = "0 empty";
+    [ObservableProperty] public partial string ProgressWordCountText { get; set; } = "0 words";
+    [ObservableProperty] public partial string ProgressCitationsText { get; set; } = "0 cited · 0 unresolved";
+    [ObservableProperty] public partial string ProgressReviewIssuesText { get; set; } = "0 open";
+    [ObservableProperty] public partial string ProgressObjectivesText { get; set; } = "0 / 0 covered";
+    [ObservableProperty] public partial string ProgressLastModifiedText { get; set; } = "Not yet modified";
 
     public string WorkspaceTitle => Workspace?.Title ?? "No workspace selected";
 
@@ -192,6 +204,20 @@ public sealed partial class WorkspaceOverviewViewModel : PageViewModel
             if (Workspace is not null)
             {
                 StarterStatus = await _starterService.GetStatusAsync(active.Id);
+                try
+                {
+                    var prog = await _traceabilityService.GetDocumentProgressAsync(active.Id);
+                    ProgressSectionsCompletedText = $"{prog.CompletedRequiredSectionsCount} / {prog.RequiredSectionsCount} required ({prog.OptionalSectionsCount} optional)";
+                    ProgressEmptyRequiredText = $"{prog.EmptyRequiredSectionsCount} empty · {prog.SectionsRequiringReviewCount} in progress";
+                    ProgressWordCountText = $"{prog.TotalWordCount:N0} words";
+                    ProgressCitationsText = $"{prog.CitedReferencesCount} cited · {prog.UnresolvedCitationsCount} unresolved";
+                    ProgressReviewIssuesText = $"{prog.OpenReviewIssuesCount} open issue(s)";
+                    ProgressObjectivesText = $"{prog.CoveredObjectivesCount} / {prog.TotalObjectivesCount} traced";
+                    ProgressLastModifiedText = prog.LastDocumentModifiedUtc.HasValue
+                        ? prog.LastDocumentModifiedUtc.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm")
+                        : "Not yet modified";
+                }
+                catch { }
                 var templates = await _templateService.ListForWorkspaceAsync(active.Id);
                 var activeTemplate = templates.FirstOrDefault(t => t.Status == TemplateStatus.Active);
                 var draftTemplate = templates.FirstOrDefault(t => t.Status == TemplateStatus.Draft);

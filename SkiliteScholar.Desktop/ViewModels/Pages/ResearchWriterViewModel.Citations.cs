@@ -51,6 +51,8 @@ public sealed partial class ResearchWriterViewModel
     [ObservableProperty] public partial bool HasCapturedSelectedText { get; set; }
 
     public event EventHandler<string>? InsertFormattedTextRequested;
+    public event EventHandler<(Guid AnchorId, string FormattedLabel)>? InsertLiveCitationRunRequested;
+    public event EventHandler<IReadOnlyDictionary<Guid, string>>? RefreshLiveCitationRunsRequested;
 
     public void RegisterSelectedTextProvider(Func<string> provider) => _selectedTextProvider = provider;
 
@@ -163,7 +165,12 @@ public sealed partial class ResearchWriterViewModel
                 ? "No references cited in this manuscript yet."
                 : report.FormattedBibliographyText;
             await RefreshSectionCitationsAndBibliographyAsync(_workspaceContext.Current.Id);
-            _notifications.ShowSuccess("Citation style updated", $"Switched manuscript citations and bibliography to {style}.");
+            if (SelectedSectionId.HasValue)
+            {
+                var updatedAnchors = await _documentCitationService.ListSectionCitationsAsync(_workspaceContext.Current.Id, SelectedSectionId.Value);
+                RefreshLiveCitationRunsRequested?.Invoke(this, updatedAnchors.ToDictionary(a => a.Id, a => a.FormattedInTextLabel));
+            }
+            _notifications.ShowSuccess("Citation style updated", $"Live inline citations and bibliography switched to {style}.");
         }
         catch (Exception ex)
         {
@@ -191,10 +198,11 @@ public sealed partial class ResearchWriterViewModel
                 Locator: InsertCitationLocator,
                 IsNarrative: InsertCitationIsNarrative));
 
-            var label = inserted.FirstOrDefault()?.FormattedInTextLabel;
-            if (!string.IsNullOrWhiteSpace(label))
+            var firstAnchor = inserted.FirstOrDefault();
+            var label = firstAnchor?.FormattedInTextLabel;
+            if (firstAnchor is not null && !string.IsNullOrWhiteSpace(label))
             {
-                InsertFormattedTextRequested?.Invoke(this, $" {label}");
+                InsertLiveCitationRunRequested?.Invoke(this, (firstAnchor.Id, label));
             }
 
             foreach (var r in CitationPickerReferences) r.IsSelected = false;

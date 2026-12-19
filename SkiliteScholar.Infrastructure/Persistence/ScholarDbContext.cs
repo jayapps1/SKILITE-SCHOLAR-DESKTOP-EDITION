@@ -102,11 +102,14 @@ public sealed class ScholarDbContext(DbContextOptions<ScholarDbContext> options)
     public DbSet<AiModelDefinition> AiModelDefinitions => Set<AiModelDefinition>();
     public DbSet<AiModelAssignment> AiModelAssignments => Set<AiModelAssignment>();
 
-    // Phase 7A & 7B: Native WPF Research Writer persistent documents, sections, crash-recovery snapshots & structured citations
+    // Phase 7A, 7B & 7C: Native WPF Research Writer documents, sections, recovery snapshots, citations, versions, review & traceability
     public DbSet<ResearchDocument> ResearchDocuments => Set<ResearchDocument>();
     public DbSet<ResearchDocumentSection> ResearchDocumentSections => Set<ResearchDocumentSection>();
     public DbSet<ResearchDocumentRecoverySnapshot> ResearchDocumentRecoverySnapshots => Set<ResearchDocumentRecoverySnapshot>();
     public DbSet<DocumentCitationAnchor> DocumentCitationAnchors => Set<DocumentCitationAnchor>();
+    public DbSet<ResearchDocumentVersion> ResearchDocumentVersions => Set<ResearchDocumentVersion>();
+    public DbSet<ManuscriptReviewFinding> ManuscriptReviewFindings => Set<ManuscriptReviewFinding>();
+    public DbSet<ResearchTraceabilityLink> ResearchTraceabilityLinks => Set<ResearchTraceabilityLink>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -198,6 +201,42 @@ public sealed class ScholarDbContext(DbContextOptions<ScholarDbContext> options)
             b.HasIndex(x => new { x.WorkspaceId, x.ReferenceId });
             b.HasOne<ResearchDocument>().WithMany(d => d.CitationAnchors).HasForeignKey(x => x.ResearchDocumentId).OnDelete(DeleteBehavior.Cascade);
             b.HasOne<ResearchDocumentSection>().WithMany().HasForeignKey(x => x.ResearchDocumentSectionId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ResearchDocumentVersion>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Label).IsRequired().HasMaxLength(200);
+            b.Property(x => x.SectionHeading).HasMaxLength(300);
+            b.Property(x => x.ChangeDescription).HasMaxLength(500);
+            b.Property(x => x.ContentSnapshotJson).IsRequired();
+            b.Property(x => x.PlainTextSnapshot).IsRequired();
+            b.Property(x => x.CitationAnchorsSnapshotJson).IsRequired();
+            b.HasIndex(x => new { x.WorkspaceId, x.CreatedUtc });
+            b.HasIndex(x => new { x.ResearchDocumentId, x.SectionId });
+            b.HasOne<ResearchDocument>().WithMany().HasForeignKey(x => x.ResearchDocumentId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ManuscriptReviewFinding>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.Property(x => x.SectionHeading).IsRequired().HasMaxLength(300);
+            b.Property(x => x.Category).IsRequired().HasMaxLength(120);
+            b.Property(x => x.Explanation).IsRequired().HasMaxLength(2000);
+            b.Property(x => x.RecommendedCorrection).IsRequired().HasMaxLength(2000);
+            b.Property(x => x.DismissalReason).HasMaxLength(500);
+            b.HasIndex(x => new { x.WorkspaceId, x.Status });
+            b.HasOne<ResearchDocument>().WithMany().HasForeignKey(x => x.ResearchDocumentId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ResearchTraceabilityLink>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.Property(x => x.RequirementLabel).HasMaxLength(250);
+            b.Property(x => x.FindingOrConclusionSummary).HasMaxLength(1000);
+            b.Property(x => x.Notes).HasMaxLength(1000);
+            b.HasIndex(x => new { x.WorkspaceId, x.ObjectiveId });
+            b.HasOne<Workspace>().WithMany().HasForeignKey(x => x.WorkspaceId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

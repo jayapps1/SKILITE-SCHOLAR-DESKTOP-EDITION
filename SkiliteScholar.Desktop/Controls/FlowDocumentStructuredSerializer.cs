@@ -312,7 +312,56 @@ public static class FlowDocumentStructuredSerializer
         if (r.FontSizePt is > 6 and <= 72) run.FontSize = PtToDip(r.FontSizePt.Value);
         if (TryParseBrush(r.ForegroundHex) is { } fg) run.Foreground = fg;
         if (TryParseBrush(r.HighlightHex) is { } bg) run.Background = bg;
+
+        if (r.CitationAnchorId.HasValue)
+        {
+            run.Tag = r.CitationAnchorId.Value;
+            run.Foreground ??= new SolidColorBrush(Color.FromRgb(29, 78, 216));
+            run.Background ??= new SolidColorBrush(Color.FromArgb(40, 37, 99, 235));
+        }
+
         return run;
+    }
+
+    /// <summary>
+    /// Updates live inline citation labels in-place inside a WPF FlowDocument when citation style,
+    /// numbering, section order, or reference metadata changes, without touching unrelated prose.
+    /// </summary>
+    public static int RefreshCitationRunLabels(FlowDocument doc, IReadOnlyDictionary<Guid, string> labelByAnchorId)
+    {
+        var updated = 0;
+        void WalkInlines(InlineCollection inlines)
+        {
+            foreach (var inline in inlines)
+            {
+                if (inline is Run run && run.Tag is Guid anchorId && labelByAnchorId.TryGetValue(anchorId, out var newLabel))
+                {
+                    if (!string.Equals(run.Text, newLabel, StringComparison.Ordinal))
+                    {
+                        run.Text = newLabel;
+                        updated++;
+                    }
+                }
+                else if (inline is Span span)
+                {
+                    WalkInlines(span.Inlines);
+                }
+            }
+        }
+
+        foreach (var block in doc.Blocks)
+        {
+            if (block is Paragraph p) WalkInlines(p.Inlines);
+            else if (block is List list)
+            {
+                foreach (var li in list.ListItems)
+                {
+                    foreach (var pChild in li.Blocks.OfType<Paragraph>()) WalkInlines(pChild.Inlines);
+                }
+            }
+        }
+
+        return updated;
     }
 
     private static List<StructuredInlineRun> ExtractRuns(InlineCollection inlines)
@@ -349,7 +398,8 @@ public static class FlowDocumentStructuredSerializer
         switch (inline)
         {
             case Run run when !string.IsNullOrEmpty(run.Text):
-                target.Add(new StructuredInlineRun(run.Text, isBold, isItalic, isUnder, ff, fs, fg, bg));
+                Guid? anchorId = run.Tag is Guid g ? g : null;
+                target.Add(new StructuredInlineRun(run.Text, isBold, isItalic, isUnder, ff, fs, fg, bg, anchorId));
                 break;
             case LineBreak:
                 target.Add(new StructuredInlineRun("\n", isBold, isItalic, isUnder, ff, fs, fg, bg));

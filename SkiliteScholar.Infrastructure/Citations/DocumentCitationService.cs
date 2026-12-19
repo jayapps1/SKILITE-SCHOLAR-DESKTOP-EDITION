@@ -1,7 +1,9 @@
 using System.Text;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using SkiliteScholar.Application.Auth;
 using SkiliteScholar.Application.Citations;
+using SkiliteScholar.Application.Writer;
 using SkiliteScholar.Domain.Sources;
 using SkiliteScholar.Domain.Templates;
 using SkiliteScholar.Domain.Workspaces;
@@ -46,6 +48,7 @@ public sealed class DocumentCitationService(
         doc.ConcurrencyVersion++;
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
+        await RefreshInlineCitationsAsync(workspaceId, cancellationToken).ConfigureAwait(false);
         return await BuildBibliographyReportAsync(workspaceId, cancellationToken).ConfigureAwait(false);
     }
 
@@ -195,6 +198,152 @@ public sealed class DocumentCitationService(
     {
         var state = await BuildFullCitationStateAsync(workspaceId, cancellationToken).ConfigureAwait(false);
         return state.Report;
+    }
+
+    private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
+
+    public async Task<int> RefreshInlineCitationsAsync(Guid workspaceId, CancellationToken cancellationToken = default)
+    {
+        await AuthorizeWorkspaceAsync(workspaceId, requireWritable: true, cancellationToken).ConfigureAwait(false);
+        var state = await BuildFullCitationStateAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+        var labelByAnchorId = state.ResolvedAnchors.ToDictionary(a => a.Id, a => a.FormattedInTextLabel);
+
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var doc = await db.ResearchDocuments
+            .Include(d => d.Sections)
+            .FirstOrDefaultAsync(d => d.WorkspaceId == workspaceId, cancellationToken)
+            .ConfigureAwait(false);
+        if (doc is null) return 0;
+
+        var totalUpdatedRuns = 0;
+        var utcNow = timeProvider.GetUtcNow().UtcDateTime;
+
+        foreach (var sec in doc.Sections)
+        {
+            StructuredSectionContent? parsed;
+            try
+            {
+                parsed = JsonSerializer.Deserialize<StructuredSectionContent>(sec.StructuredContentJson, JsonOpts);
+            }
+            catch
+            {
+                continue;
+            }
+            if (parsed is null || parsed.Blocks.Count == 0) continue;
+
+            var sectionChanged = false;
+            var newBlocks = new List<StructuredBlock>(parsed.Blocks.Count);
+
+            foreach (var block in parsed.Blocks)
+            {
+                var updatedBlock = block;
+                if (block.Runs is { Count: > 0 })
+                {
+                    var newRuns = new List<StructuredInlineRun>(block.Runs.Count);
+                    foreach (var run in block.Runs)
+                    {
+                        if (run.CitationAnchorId.HasValue)
+                        {
+                            var newLabel = labelByAnchorId.TryGetValue(run.CitationAnchorId.Value, out var resolved)
+                                ? resolved
+                                : "[Broken Citation]";
+                            if (!string.Equals(run.Text, newLabel, StringComparison.Ordinal))
+                            {
+                                newRuns.Add(run with { Text = newLabel });
+                                sectionChanged = true;
+                                totalUpdatedRuns++;
+                                continue;
+                            }
+                        }
+                        newRuns.Add(run);
+                    }
+                    updatedBlock = updatedBlock with { Runs = newRuns };
+                }
+
+                if (block.ListItems is { Count: > 0 })
+                {
+                    var newItems = new List<IReadOnlyList<StructuredInlineRun>>(block.ListItems.Count);
+                    foreach (var item in block.ListItems)
+                    {
+                        var newRuns = new List<StructuredInlineRun>(item.Count);
+                        foreach (var run in item)
+                        {
+                            if (run.CitationAnchorId.HasValue)
+                            {
+                                var newLabel = labelByAnchorId.TryGetValue(run.CitationAnchorId.Value, out var resolved)
+                                    ? resolved
+                                    : "[Broken Citation]";
+                                if (!string.Equals(run.Text, newLabel, StringComparison.Ordinal))
+                                {
+                                    newRuns.Add(run with { Text = newLabel });
+                                    sectionChanged = true;
+                                    totalUpdatedRuns++;
+                                    continue;
+                                }
+                            }
+                            newRuns.Add(run);
+                        }
+                        newItems.Add(newRuns);
+                    }
+                    updatedBlock = updatedBlock with { ListItems = newItems };
+                }
+
+                newBlocks.Add(updatedBlock);
+            }
+
+            if (sectionChanged)
+            {
+                var updatedContent = new StructuredSectionContent(parsed.Version, newBlocks);
+                sec.StructuredContentJson = JsonSerializer.Serialize(updatedContent, JsonOpts);
+                var plain = ExtractPlainTextFromStructured(updatedContent);
+                sec.PlainTextSnapshot = plain;
+                sec.WordCount = plain.Split([' ', '\r', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries).Length;
+                sec.CharacterCount = plain.Length;
+                sec.UpdatedUtc = utcNow;
+                sec.ConcurrencyVersion++;
+            }
+        }
+
+        if (totalUpdatedRuns > 0)
+        {
+            doc.TotalWordCount = doc.Sections.Where(s => !s.IsArchivedByTemplateSync).Sum(s => s.WordCount);
+            doc.TotalCharacterCount = doc.Sections.Where(s => !s.IsArchivedByTemplateSync).Sum(s => s.CharacterCount);
+            doc.UpdatedUtc = utcNow;
+            doc.ConcurrencyVersion++;
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return totalUpdatedRuns;
+    }
+
+    private static string ExtractPlainTextFromStructured(StructuredSectionContent content)
+    {
+        var sb = new StringBuilder();
+        foreach (var b in content.Blocks)
+        {
+            if (b.Runs is { Count: > 0 })
+            {
+                var line = string.Concat(b.Runs.Select(r => r.Text));
+                if (!string.IsNullOrWhiteSpace(line))
+                {
+                    if (sb.Length > 0) sb.AppendLine().AppendLine();
+                    sb.Append(line);
+                }
+            }
+            else if (b.ListItems is { Count: > 0 })
+            {
+                foreach (var item in b.ListItems)
+                {
+                    var line = string.Concat(item.Select(r => r.Text));
+                    if (!string.IsNullOrWhiteSpace(line))
+                    {
+                        if (sb.Length > 0) sb.AppendLine();
+                        sb.Append(line);
+                    }
+                }
+            }
+        }
+        return sb.ToString();
     }
 
     private sealed record FullCitationState(

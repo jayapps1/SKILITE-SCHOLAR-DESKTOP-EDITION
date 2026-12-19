@@ -188,11 +188,14 @@ public static class DependencyInjection
         services.AddSingleton<IResearchConversationService>(sp => sp.GetRequiredService<ResearchConversationAndGenerationService>());
         services.AddSingleton<IResearchGenerationService>(sp => sp.GetRequiredService<ResearchConversationAndGenerationService>());
 
-        // Phase 7B: Section-Specific AI Draft Assistant, Academic Quick Commands & Unified Citation Engine
+        // Phase 7B & 7C: Section-Specific AI Draft Assistant, Unified Citations, Version History, Review & Traceability
         services.AddSingleton<ICitationFormattingEngine, CitationFormattingEngine>();
         services.AddSingleton<IScholarlyMetadataEnrichmentService, ScholarlyMetadataEnrichmentService>();
         services.AddSingleton<IUnifiedReferenceLibraryService, UnifiedReferenceLibraryService>();
         services.AddSingleton<IDocumentCitationService, DocumentCitationService>();
+        services.AddSingleton<IDocumentVersionService, DocumentVersionService>();
+        services.AddSingleton<IManuscriptReviewService, ManuscriptReviewService>();
+        services.AddSingleton<IResearchTraceabilityService, ResearchTraceabilityService>();
         services.AddSingleton<IAcademicQuickCommandRegistry, AcademicQuickCommandRegistry>();
         services.AddSingleton<ISectionAiDraftService, SectionAiDraftService>();
 

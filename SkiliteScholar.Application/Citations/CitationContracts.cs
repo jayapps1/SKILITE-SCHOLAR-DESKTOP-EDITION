@@ -334,4 +334,10 @@ public interface IDocumentCitationService
     /// and generates the complete bibliography &amp; diagnostic report.
     /// </summary>
     Task<DocumentBibliographyReportDto> BuildBibliographyReportAsync(Guid workspaceId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Synchronizes all inline structured citation runs (StructuredInlineRun.CitationAnchorId) across every
+    /// document section with their latest dynamically formatted labels without rewriting unrelated prose.
+    /// </summary>
+    Task<int> RefreshInlineCitationsAsync(Guid workspaceId, CancellationToken cancellationToken = default);
 }

@@ -184,6 +184,16 @@
                                 MinHeight="30" Padding="10,4" Margin="0,0,6,0"
                                 Command="{Binding OpenCitationsTabCommand}"
                                 ToolTip="Insert citations, switch citation style, and manage bibliography" />
+                        <Button Content="Review"
+                                Style="{StaticResource Button.Secondary}"
+                                MinHeight="30" Padding="10,4" Margin="0,0,6,0"
+                                Command="{Binding OpenReviewTabCommand}"
+                                ToolTip="Open Manuscript Review &amp; Research Traceability" />
+                        <Button Content="Versions"
+                                Style="{StaticResource Button.Secondary}"
+                                MinHeight="30" Padding="10,4" Margin="0,0,6,0"
+                                Command="{Binding OpenVersionHistoryTabCommand}"
+                                ToolTip="Open Document Version History, Diff &amp; Restore" />
                         <Button Content="Context &amp; Drafts"
                                 Style="{StaticResource Button.Secondary}"
                                 MinHeight="30" Padding="10,4" Margin="0,0,6,0"
@@ -1150,6 +1160,128 @@
                                             </WrapPanel>
                                         </StackPanel>
                                     </Border>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </TabItem>
+
+                        <!-- TAB 3: Manuscript Review & Research Traceability -->
+                        <TabItem Header="Review">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12">
+                                <StackPanel>
+                                    <TextBlock Text="Manuscript Review &amp; Consistency" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource Brush.Text.Primary}" />
+                                    <TextBlock Text="{Binding ReviewSummaryText}" FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,3,0,8" />
+                                    <WrapPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                        <Button Content="Offline Review (0 Credits)" Style="{StaticResource Button.Primary}" MinHeight="28" Padding="9,3" Margin="0,0,6,6"
+                                                Command="{Binding RunOfflineManuscriptReviewCommand}" />
+                                        <Button Content="AI Review" Style="{StaticResource Button.Secondary}" MinHeight="28" Padding="9,3" Margin="0,0,0,6"
+                                                Visibility="{Binding CanUseSavedAiDrafts, Converter={StaticResource BoolToVisibility}}"
+                                                IsEnabled="{Binding CanEdit}"
+                                                Command="{Binding RunAiManuscriptReviewCommand}" />
+                                    </WrapPanel>
+
+                                    <ItemsControl ItemsSource="{Binding ReviewFindings}" Margin="0,0,0,12">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,6">
+                                                    <StackPanel>
+                                                        <TextBlock FontWeight="SemiBold" FontSize="11.5" Foreground="{DynamicResource Brush.Accent}">
+                                                            <Run Text="{Binding Severity, Mode=OneWay}" />
+                                                            <Run Text=" · " />
+                                                            <Run Text="{Binding Category, Mode=OneWay}" />
+                                                            <Run Text=" (" />
+                                                            <Run Text="{Binding DetectionMethod, Mode=OneWay}" />
+                                                            <Run Text=")" />
+                                                        </TextBlock>
+                                                        <TextBlock Text="{Binding SectionHeading}" FontSize="11" FontWeight="Medium" Foreground="{DynamicResource Brush.Text.Primary}" />
+                                                        <TextBlock Text="{Binding Explanation}" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,3" Foreground="{DynamicResource Brush.Text.Primary}" />
+                                                        <TextBlock Text="{Binding RecommendedCorrection}" FontSize="10.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,5" />
+                                                        <WrapPanel Orientation="Horizontal">
+                                                            <Button Content="Go to Section" Style="{StaticResource WriterToolbarButton}" FontSize="10.5" MinHeight="24" Padding="6,1" Margin="0,0,4,0"
+                                                                    Command="{Binding DataContext.NavigateToFindingSectionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                                            <Button Content="Resolve" Style="{StaticResource WriterToolbarButton}" FontSize="10.5" MinHeight="24" Padding="6,1" Margin="0,0,4,0"
+                                                                    Command="{Binding DataContext.ResolveReviewFindingCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                                            <Button Content="Dismiss" Style="{StaticResource WriterToolbarButton}" FontSize="10.5" MinHeight="24" Padding="6,1"
+                                                                    Command="{Binding DataContext.DismissReviewFindingCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                                        </WrapPanel>
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <TextBlock Text="Research Objective Traceability" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource Brush.Text.Primary}" Margin="0,0,0,6" />
+                                    <ItemsControl ItemsSource="{Binding TraceabilityLinks}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,5">
+                                                    <StackPanel>
+                                                        <TextBlock Text="{Binding ObjectiveStatement}" FontWeight="SemiBold" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text.Primary}" />
+                                                        <TextBlock FontSize="10.5" Foreground="{DynamicResource Brush.Text.Secondary}" TextWrapping="Wrap">
+                                                            <Run Text="Section: " />
+                                                            <Run Text="{Binding SectionHeading, Mode=OneWay}" />
+                                                            <Run Text=" · Ref: " />
+                                                            <Run Text="{Binding ReferenceTitle, Mode=OneWay}" />
+                                                        </TextBlock>
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </TabItem>
+
+                        <!-- TAB 4: Document & Section Version History -->
+                        <TabItem Header="Versions">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12">
+                                <StackPanel>
+                                    <TextBlock Text="Create Named Checkpoint" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource Brush.Text.Primary}" Margin="0,0,0,4" />
+                                    <TextBox Text="{Binding NewCheckpointLabel, UpdateSourceTrigger=PropertyChanged}" Height="28" Margin="0,0,0,6" ToolTip="Checkpoint name (e.g., Pre-Supervisor Review)" />
+                                    <WrapPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                        <Button Content="Save Section Checkpoint" Style="{StaticResource Button.Primary}" MinHeight="28" Padding="9,3" Margin="0,0,6,6" IsEnabled="{Binding CanEdit}" Command="{Binding CreateManualSectionCheckpointCommand}" />
+                                        <Button Content="Save Full Manuscript" Style="{StaticResource Button.Secondary}" MinHeight="28" Padding="9,3" Margin="0,0,0,6" IsEnabled="{Binding CanEdit}" Command="{Binding CreateFullDocumentCheckpointCommand}" />
+                                    </WrapPanel>
+
+                                    <TextBlock Text="Saved Versions" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,6" />
+                                    <ItemsControl ItemsSource="{Binding DocumentVersions}" Margin="0,0,0,10">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,6">
+                                                    <StackPanel>
+                                                        <TextBlock Text="{Binding Label}" FontWeight="SemiBold" FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text.Primary}" />
+                                                        <TextBlock FontSize="10.5" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,1,0,5">
+                                                            <Run Text="{Binding Scope, Mode=OneWay}" />
+                                                            <Run Text=" · " />
+                                                            <Run Text="{Binding Reason, Mode=OneWay}" />
+                                                            <Run Text=" · " />
+                                                            <Run Text="{Binding WordCount, StringFormat={}{0:N0}w, Mode=OneWay}" />
+                                                        </TextBlock>
+                                                        <WrapPanel Orientation="Horizontal">
+                                                            <Button Content="Compare" Style="{StaticResource WriterToolbarButton}" FontSize="10.5" MinHeight="24" Padding="7,1" Margin="0,0,5,0"
+                                                                    Command="{Binding DataContext.CompareSelectedVersionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                                            <Button Content="Restore" Style="{StaticResource Button.Secondary}" FontSize="10.5" MinHeight="24" Padding="7,1"
+                                                                    Command="{Binding DataContext.RestoreSelectedVersionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                                        </WrapPanel>
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <!-- Diff Preview -->
+                                    <TextBlock Text="{Binding VersionComparisonSummary}" FontSize="11" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Accent}" Margin="0,0,0,4" />
+                                    <ItemsControl ItemsSource="{Binding ActiveVersionDiffLines}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock FontSize="10.5" TextWrapping="Wrap" Margin="0,0,0,2" Foreground="{DynamicResource Brush.Text.Secondary}">
+                                                    <Run Text="[" />
+                                                    <Run Text="{Binding Kind, Mode=OneWay}" />
+                                                    <Run Text="] " />
+                                                    <Run Text="{Binding Text, Mode=OneWay}" />
+                                                </TextBlock>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
                                 </StackPanel>
                             </ScrollViewer>
                         </TabItem>

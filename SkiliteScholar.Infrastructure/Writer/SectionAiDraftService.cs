@@ -38,7 +38,8 @@ public sealed partial class SectionAiDraftService(
     IAcademicQuickCommandRegistry quickCommandRegistry,
     TimeProvider timeProvider,
     ILogger<SectionAiDraftService> logger,
-    IDocumentCitationService? documentCitationService = null) : ISectionAiDraftService
+    IDocumentCitationService? documentCitationService = null,
+    IDocumentVersionService? versionService = null) : ISectionAiDraftService
 {
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
 
@@ -441,6 +442,26 @@ public sealed partial class SectionAiDraftService(
             catch (Exception ex)
             {
                 logger.LogDebug(ex, "Could not convert validated AI citations into structured document anchors.");
+            }
+        }
+
+        // Automatically capture an AiDraftAccepted version checkpoint for auditability & easy rollback
+        if (versionService is not null)
+        {
+            try
+            {
+                await versionService.CreateCheckpointAsync(new CreateDocumentVersionRequest(
+                    request.WorkspaceId,
+                    sec.Id,
+                    DocumentVersionScope.Section,
+                    DocumentVersionReason.AiDraftAccepted,
+                    $"AI Draft ({request.Preview.Action}) — {sec.Title}",
+                    $"Accepted AI draft ({request.Preview.WordCount:N0} words, model {request.Preview.ModelUsed ?? "unknown"})"),
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                logger.LogDebug(ex, "Could not capture automatic AI draft version checkpoint.");
             }
         }
 

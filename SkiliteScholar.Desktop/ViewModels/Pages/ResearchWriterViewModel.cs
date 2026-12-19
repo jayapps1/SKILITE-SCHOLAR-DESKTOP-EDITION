@@ -83,6 +83,9 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
     private readonly IAiProviderProfileService _providerProfileService;
     private readonly IUnifiedReferenceLibraryService _referenceLibraryService;
     private readonly IDocumentCitationService _documentCitationService;
+    private readonly IDocumentVersionService _versionService;
+    private readonly IManuscriptReviewService _reviewService;
+    private readonly IResearchTraceabilityService _traceabilityService;
     private readonly ICurrentUserContext _currentUser;
     private readonly IFeatureAccessPolicy _featureAccess;
     private readonly INavigationService _navigationService;
@@ -108,6 +111,9 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         IAiProviderProfileService providerProfileService,
         IUnifiedReferenceLibraryService referenceLibraryService,
         IDocumentCitationService documentCitationService,
+        IDocumentVersionService versionService,
+        IManuscriptReviewService reviewService,
+        IResearchTraceabilityService traceabilityService,
         ICurrentUserContext currentUser,
         IFeatureAccessPolicy featureAccess,
         INavigationService navigationService,
@@ -127,6 +133,9 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         _providerProfileService = providerProfileService;
         _referenceLibraryService = referenceLibraryService;
         _documentCitationService = documentCitationService;
+        _versionService = versionService;
+        _reviewService = reviewService;
+        _traceabilityService = traceabilityService;
         _currentUser = currentUser;
         _featureAccess = featureAccess;
         _navigationService = navigationService;
@@ -568,6 +577,7 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         SectionContentLoaded?.Invoke(this, detail);
         await LoadAiDraftContextForSectionAsync(workspaceId, sectionId);
         await RefreshSectionCitationsAndBibliographyAsync(workspaceId);
+        await LoadReviewAndVersionsAsync(workspaceId);
     }
 
     private void BuildOutlineTree(IReadOnlyList<ResearchDocumentSectionSummaryDto> sections)

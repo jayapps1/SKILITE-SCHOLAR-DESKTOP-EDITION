@@ -85,6 +85,43 @@
                     </StackPanel>
                 </Border>
 
+                <!-- Real Persisted Research Progress Dashboard -->
+                <Border Style="{StaticResource Card}" Margin="0,0,0,20">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Text.CardTitle}" Text="Research Manuscript Progress" />
+                        <controls:ResponsiveUniformGrid MinItemWidth="190" MaxColumns="4" Spacing="16" Margin="0,10,0,0">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Required sections completed" />
+                                <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding ProgressSectionsCompletedText}" />
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Empty / in-progress sections" />
+                                <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding ProgressEmptyRequiredText}" />
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Manuscript word count" />
+                                <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding ProgressWordCountText}" />
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="References &amp; citations" />
+                                <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding ProgressCitationsText}" />
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Unresolved review issues" />
+                                <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding ProgressReviewIssuesText}" />
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Objective traceability" />
+                                <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding ProgressObjectivesText}" />
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Last manuscript modification" />
+                                <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding ProgressLastModifiedText}" />
+                            </StackPanel>
+                        </controls:ResponsiveUniformGrid>
+                    </StackPanel>
+                </Border>
+
                 <!-- Research module navigation -->
                 <TextBlock Style="{StaticResource Text.Overline}" Text="WORKSPACE RESEARCH MODULES" Margin="0,0,0,12" />
                 <ItemsControl ItemsSource="{Binding ModuleLinks}" Focusable="False">

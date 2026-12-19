@@ -126,20 +126,25 @@ docker compose -f dev-oidc/docker-compose.yml up -d
 dotnet test SkiliteScholar.sln --verbosity minimal
 ```
 
-All 202 automated tests (`171` Desktop + `31` Cloud) run offline using in-memory/isolated SQLite databases, fake AI providers, and mock Paystack gateways.
+All 206 automated tests (`175` Desktop + `31` Cloud) run offline using in-memory/isolated SQLite databases, fake AI providers, and mock Paystack gateways.
 
 ---
 
 ## Current Implementation Status
 
-- **Completed:** Phases 1 through 7B Final:
+- **Completed:** Phases 1 through 7C:
   - Passwordless TOTP authentication, Guest Mode, Starter Default, Centralized Feature Authorization, and ECDSA P-256 Device Proof-of-Possession.
   - Researcher-owned workspaces, Research Starter, Dynamic PDF/DOCX Template Engine, Academic Source & Project Evidence Libraries, Local SQLite RAG, Research Context Engine, Multi-Provider AI Registry, Monthly/Annual Subscriptions & 12-Month Credit Scheduling, Cloud Workspace Sync & Backups.
   - **Phase 7A — Native WPF Research Writer:** Template-driven hierarchical manuscript outline, Word-like rich-text editor (`FlowDocument` + safe XAML-free versioned JSON v1 persistence), independent Light Paper / Follow Theme toggle, debounced autosave + crash recovery snapshots, non-destructive template sync with archive confirmation, validated local image & table insertion, and Saved AI Draft insertion with citation provenance preservation.
   - **Phase 7B Final — Unified Reference Library, Citation Engine & Advanced AI Draft Assistant:**
     - Canonical workspace-scoped Reference Library backed directly by `AcademicSource` with 13 reference types, BibTeX/RIS/EndNote/JSON import preview & commit, BibTeX/RIS export, Crossref/OpenAlex metadata enrichment preview, duplicate detection & lossless merge, and cited-reference deletion protection.
-    - Deterministic offline Citation Formatting Engine supporting **IEEE**, **APA 7th Edition**, **Harvard (Cite Them Right UK variant)**, and **Vancouver**, with dynamic first-occurrence numbering across assembled document order, same-author-same-year (`a`/`b`) disambiguation, structured `DocumentCitationAnchor` persistence, and automatic bibliography & diagnostics (Cited, Uncited/Works Consulted, Missing Metadata, Broken Anchors, Duplicates).
+    - Deterministic offline Citation Formatting Engine supporting **IEEE**, **APA 7th Edition**, **Harvard (Cite Them Right UK variant)**, and **Vancouver**, with dynamic first-occurrence numbering across assembled document order, same-author-same-year (`a`/`b`) disambiguation, structured `DocumentCitationAnchor` persistence, and automatic bibliography & diagnostics.
     - Integrated Research Writer AI Draft Assistant with 13 section actions, 7 Natural Academic Writing styles, searchable multi-select Selected Sources checklist, Selected-Text targeted editing with stale-selection detection, 6 functioning Academic Quick Commands (`/cite`, `/table`, `/matrix`, `/summary`, `/objectives`, `/requirements`), pre-transmission evidence preview, credit-safe preview acceptance (0 extra credits), automatic AI citation-to-anchor conversion, and nested subsection generation.
+  - **Phase 7C — Live Inline Citations, Document Version History, Manuscript Review & Research Traceability:**
+    - Live in-place inline citation re-rendering inside `FlowDocument` & structured JSON (`StructuredInlineRun.CitationAnchorId`) when citation style, numbering, section order, or reference metadata changes.
+    - Persistent Section & Full-Document Version History (`ResearchDocumentVersion`) with named protected checkpoints, line-level diff comparison, automatic pre-restore backups, historical citation integrity validation, and retention pruning that never deletes protected checkpoints.
+    - Centralized Manuscript Review & Academic Consistency Engine (deterministic offline checks at 0 AI credits + optional non-destructive AI recommendations, outdated-finding detection, resolve/dismiss lifecycle).
+    - Project-scoped Research Traceability Matrix (linking Objectives, Questions, Sections, References, Evidence, Requirements, Findings, and Phase 8 Diagram extension points) and real persisted Research Progress Dashboard in Workspace Overview.
 - **Next Planned Milestones:**
-  - **Phase 7C+:** Literature Review Matrix, Diagram Studio (Phase 8), and DOCX/PDF Manuscript Export.
+  - **Phase 8+:** Diagram Studio (Mermaid.js architecture/UML/ERD/flowcharts + `/diagram` quick commands), Literature Review Matrix, Automatic Figure/Table Numbering, and DOCX/PDF Manuscript Export.
   - **Deferred Until After Examinations:** Server-side Administration & Commercial Policy Management Portal (Phase 6G) and full commercialization migration to the shared Java backend (see [docs/FUTURE_JAVA_INTEGRATION.md](docs/FUTURE_JAVA_INTEGRATION.md)).
