@@ -126,13 +126,13 @@ docker compose -f dev-oidc/docker-compose.yml up -d
 dotnet test SkiliteScholar.sln --verbosity minimal
 ```
 
-All 215 automated tests (`184` Desktop + `31` Cloud) run offline using in-memory/isolated SQLite databases, fake AI providers, and mock Paystack gateways.
+All 219 automated tests (`188` Desktop + `31` Cloud) run offline using in-memory/isolated SQLite databases, fake AI providers, and mock Paystack gateways.
 
 ---
 
 ## Current Implementation Status
 
-- **Completed:** Phases 1 through 8A:
+- **Completed:** Phases 1 through 9 (9A & 9B):
   - Passwordless TOTP authentication, Guest Mode, Starter Default, Centralized Feature Authorization, and ECDSA P-256 Device Proof-of-Possession.
   - Researcher-owned workspaces, Research Starter, Dynamic PDF/DOCX Template Engine, Academic Source & Project Evidence Libraries, Local SQLite RAG, Research Context Engine, Multi-Provider AI Registry, Monthly/Annual Subscriptions & 12-Month Credit Scheduling, Cloud Workspace Sync & Backups.
   - **Phase 7A–7C — Native WPF Research Writer, Unified Reference Library, Citation Engine, Version History & Manuscript Review:**
@@ -145,6 +145,11 @@ All 215 automated tests (`184` Desktop + `31` Cloud) run offline using in-memory
     - Workspace-scoped `LiteratureMatrix` & `LiteratureMatrixRow` persistence (`ILiteratureMatrixService`, EF Core migration #18) supporting both **Literature Review Matrix** (15 standard columns) and **Comparative Analysis of Existing Systems** (14 technical criteria) plus dynamic user-defined columns (add, rename, reorder, remove).
     - Canonical `AcademicSource` population distinguishing full-text extracted papers from metadata-only entries, offline manual editing for Guest & Registered users, evidence-grounded AI extraction with `"Not Found"` honesty and passage/page provenance, categorized Research Gaps (`ResearchGapRecord`), objective-based literature coverage, 10-mode AI literature synthesis, and CSV / OpenXML `.xlsx` / JSON export.
     - Dynamic academic table management (`IDocumentTableService`, `DocumentTableAnchor`) with Continuous (`Table 1`) & Chapter-Based (`Table 2.1`) numbering, dynamic **List of Tables**, linked-matrix update synchronization, 5 literature quick commands (`/literature`, `/compare`, `/relatedworks`, `/researchgap`, `/synthesis`), and Manuscript Review integrity checks for missing table captions, broken/outdated linked tables, unreviewed matrix findings, and unresolved research gaps.
+  - **Phase 9A & 9B — Academic Document Compilation, Professional Formatting & DOCX/PDF Export:**
+    - Centralized, deterministic, offline (0 AI credits) `AcademicDocumentCompiler` producing immutable `CompiledDocumentSnapshot` artifacts with two-pass pagination shared by both the Desktop Document Preview and PDF Export.
+    - Persistent workspace-scoped Academic Cover Page Designer & Institutional Formatting Presets (`DocumentExportProfile`, EF Core migration #19) supporting A4/Letter/Legal, Portrait/Landscape, custom margins, typography, hidden cover page numbers, Roman preliminary numbering (`i`, `ii`, ...), and Arabic main numbering (`1`, `2`, ...).
+    - Flexible export scopes (Individual Section, Individual Chapter, Selected Chapters, Complete Project) with explicit partial-export citation numbering policies (Preserve Complete Document Numbering vs Renumber Within Selection) and integrated pre-export Manuscript Review validation distinguishing blocking technical errors from academic warnings.
+    - Native editable Microsoft Word `.docx` exporter (`AcademicDocxExporter` via `DocumentFormat.OpenXml 3.5.1` — real heading styles, updatable TOC Word fields, repeated-header native tables, embedded PNG figures, Roman/Arabic Word section breaks) and commercial-safe native PDF 1.4 exporter (`AcademicPdfExporter` — selectable text, FlateDecode embedded RGB diagram images, vector tables, clickable TOC `/GoTo` links, `/Outlines` bookmarks, and optional DRAFT watermarks), with atomic temp-file finalization, native Print dialog, and persistent `DocumentExportHistoryRecord` tracking.
 - **Next Planned Milestones:**
-  - **Phase 9:** Complete Academic Manuscript Export (formatted DOCX / PDF with Table of Contents, List of Figures, List of Tables, citations, and bibliography).
+  - **Phase 10:** Final Polish, Packaging, Installer & Release Readiness.
   - **Deferred Until After Examinations:** Server-side Administration & Commercial Policy Management Portal (Phase 6G) and full commercialization migration to the shared Java backend (see [docs/FUTURE_JAVA_INTEGRATION.md](docs/FUTURE_JAVA_INTEGRATION.md)).

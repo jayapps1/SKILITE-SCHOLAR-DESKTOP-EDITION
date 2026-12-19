@@ -3,6 +3,7 @@ using SkiliteScholar.Domain.AI;
 using SkiliteScholar.Domain.Assistant;
 using SkiliteScholar.Domain.Auth;
 using SkiliteScholar.Domain.Diagrams;
+using SkiliteScholar.Domain.Export;
 using SkiliteScholar.Domain.Literature;
 using SkiliteScholar.Domain.ResearchStarter;
 using SkiliteScholar.Domain.Retrieval;
@@ -123,6 +124,10 @@ public sealed class ScholarDbContext(DbContextOptions<ScholarDbContext> options)
     public DbSet<LiteratureMatrixRow> LiteratureMatrixRows => Set<LiteratureMatrixRow>();
     public DbSet<ResearchGapRecord> ResearchGapRecords => Set<ResearchGapRecord>();
     public DbSet<DocumentTableAnchor> DocumentTableAnchors => Set<DocumentTableAnchor>();
+
+    // Phase 9A & 9B: Academic Document Compilation, Cover/Formatting Profiles & Export History
+    public DbSet<DocumentExportProfile> DocumentExportProfiles => Set<DocumentExportProfile>();
+    public DbSet<DocumentExportHistoryRecord> DocumentExportHistoryRecords => Set<DocumentExportHistoryRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -338,6 +343,41 @@ public sealed class ScholarDbContext(DbContextOptions<ScholarDbContext> options)
             b.HasIndex(x => new { x.WorkspaceId, x.LiteratureMatrixId });
             b.HasOne<ResearchDocument>().WithMany().HasForeignKey(x => x.ResearchDocumentId).OnDelete(DeleteBehavior.Cascade);
             b.HasOne<ResearchDocumentSection>().WithMany().HasForeignKey(x => x.ResearchDocumentSectionId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<DocumentExportProfile>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.Property(x => x.InstitutionName).HasMaxLength(300);
+            b.Property(x => x.InstitutionLogoRelativePath).HasMaxLength(500);
+            b.Property(x => x.Faculty).HasMaxLength(250);
+            b.Property(x => x.Department).HasMaxLength(250);
+            b.Property(x => x.Programme).HasMaxLength(250);
+            b.Property(x => x.ResearchTitle).HasMaxLength(500);
+            b.Property(x => x.StudentName).HasMaxLength(250);
+            b.Property(x => x.IndexNumber).HasMaxLength(100);
+            b.Property(x => x.SupervisorName).HasMaxLength(250);
+            b.Property(x => x.AcademicYear).HasMaxLength(60);
+            b.Property(x => x.Qualification).HasMaxLength(250);
+            b.Property(x => x.SubmissionDate).HasMaxLength(100);
+            b.Property(x => x.FontFamily).HasMaxLength(120);
+            b.Property(x => x.PresetName).HasMaxLength(150);
+            b.Property(x => x.HeaderText).HasMaxLength(300);
+            b.Property(x => x.FooterText).HasMaxLength(300);
+            b.Property(x => x.AbbreviationsJson).IsRequired();
+            b.HasIndex(x => x.WorkspaceId).IsUnique();
+            b.HasOne<Workspace>().WithMany().HasForeignKey(x => x.WorkspaceId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<DocumentExportHistoryRecord>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.Property(x => x.ScopeDescription).IsRequired().HasMaxLength(300);
+            b.Property(x => x.FilePath).IsRequired().HasMaxLength(1000);
+            b.Property(x => x.FileName).IsRequired().HasMaxLength(300);
+            b.Property(x => x.ErrorMessage).HasMaxLength(2000);
+            b.HasIndex(x => new { x.WorkspaceId, x.CreatedUtc });
+            b.HasOne<Workspace>().WithMany().HasForeignKey(x => x.WorkspaceId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

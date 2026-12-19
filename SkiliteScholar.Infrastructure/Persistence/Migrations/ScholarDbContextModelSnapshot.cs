@@ -1192,6 +1192,294 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                     b.ToTable("DocumentFigureAnchors");
                 });
 
+            modelBuilder.Entity("SkiliteScholar.Domain.Export.DocumentExportHistoryRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("CitationPolicy")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("CitationStyle")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("CompilationSnapshotId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DocumentRevision")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FilePath")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("FileSizeBytes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Format")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("PageCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("ResearchDocumentId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Scope")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ScopeDescription")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("WarningCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "CreatedUtc");
+
+                    b.ToTable("DocumentExportHistoryRecords");
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Export.DocumentExportProfile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AbbreviationsJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AbstractText")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AcademicYear")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AcknowledgementsText")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<double>("BodyFontSizePt")
+                        .HasColumnType("REAL");
+
+                    b.Property<string>("CertificationText")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("ChapterPageBreaks")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DeclarationText")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DedicationText")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Department")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Faculty")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("TEXT");
+
+                    b.Property<double>("FirstLineIndentInches")
+                        .HasColumnType("REAL");
+
+                    b.Property<string>("FontFamily")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FooterText")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("FormattingSource")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("HeaderText")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("HeadingDepthForToc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IncludeAbstract")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IncludeAcknowledgements")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IncludeAppendices")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IncludeCertification")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IncludeCoverPage")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IncludeDeclaration")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IncludeDedication")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IncludeDraftWatermark")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IncludeListOfAbbreviations")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IncludeListOfFigures")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IncludeListOfTables")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IncludeReferences")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IncludeTableOfContents")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IncludeTitlePage")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("IndexNumber")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("InstitutionLogoRelativePath")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("InstitutionName")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<double>("LineSpacing")
+                        .HasColumnType("REAL");
+
+                    b.Property<int>("MainStartPage")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<double>("MarginBottomInches")
+                        .HasColumnType("REAL");
+
+                    b.Property<double>("MarginLeftInches")
+                        .HasColumnType("REAL");
+
+                    b.Property<double>("MarginRightInches")
+                        .HasColumnType("REAL");
+
+                    b.Property<double>("MarginTopInches")
+                        .HasColumnType("REAL");
+
+                    b.Property<int>("Orientation")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("PaperSize")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<double>("ParagraphSpacingAfterPt")
+                        .HasColumnType("REAL");
+
+                    b.Property<int>("PreliminaryStartPage")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PresetName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Programme")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Qualification")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ResearchTitle")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("ShowPageBorder")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("StudentName")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SubmissionDate")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SupervisorName")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("UpdatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId")
+                        .IsUnique();
+
+                    b.ToTable("DocumentExportProfiles");
+                });
+
             modelBuilder.Entity("SkiliteScholar.Domain.Literature.DocumentTableAnchor", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3534,6 +3822,24 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                     b.HasOne("SkiliteScholar.Domain.Writer.ResearchDocumentSection", null)
                         .WithMany()
                         .HasForeignKey("ResearchDocumentSectionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Export.DocumentExportHistoryRecord", b =>
+                {
+                    b.HasOne("SkiliteScholar.Domain.Workspaces.Workspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Export.DocumentExportProfile", b =>
+                {
+                    b.HasOne("SkiliteScholar.Domain.Workspaces.Workspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

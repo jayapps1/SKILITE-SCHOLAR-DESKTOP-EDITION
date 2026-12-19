@@ -18,10 +18,12 @@ using SkiliteScholar.Application.Templates;
 using SkiliteScholar.Application.Workspaces;
 using SkiliteScholar.Application.Citations;
 using SkiliteScholar.Application.Diagrams;
+using SkiliteScholar.Application.Export;
 using SkiliteScholar.Application.Literature;
 using SkiliteScholar.Application.Writer;
 using SkiliteScholar.Infrastructure.Citations;
 using SkiliteScholar.Infrastructure.Diagrams;
+using SkiliteScholar.Infrastructure.Export;
 using SkiliteScholar.Infrastructure.Literature;
 using SkiliteScholar.Domain.AI;
 using SkiliteScholar.Infrastructure.AI;
@@ -211,6 +213,13 @@ public static class DependencyInjection
         // Phase 8A: Literature Review Matrix, Comparative Analysis, Research Gaps & Dynamic Academic Tables
         services.AddSingleton<ILiteratureMatrixService, LiteratureMatrixService>();
         services.AddSingleton<IDocumentTableService, DocumentTableService>();
+
+        // Phase 9A & 9B: Academic Document Compilation, Professional Formatting, DOCX & PDF Export
+        services.AddSingleton<IDocumentExportProfileService, DocumentExportProfileService>();
+        services.AddSingleton<IAcademicDocumentCompiler, AcademicDocumentCompiler>();
+        services.AddSingleton<IDocxDocumentExporter, AcademicDocxExporter>();
+        services.AddSingleton<IPdfDocumentExporter, AcademicPdfExporter>();
+        services.AddSingleton<IDocumentExportOrchestrator, DocumentExportOrchestrator>();
 
         return services;
     }
