@@ -1,4 +1,5 @@
 ﻿using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.IO;
 using System.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -30,6 +31,7 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
     private readonly IDocumentCitationService _citationService;
     private readonly ICitationFormattingEngine _formattingEngine;
     private readonly IScholarlyMetadataEnrichmentService _enrichmentService;
+    private readonly IReferenceReconciliationService _reconciliationService;
     private readonly IFolderLauncher _folderLauncher;
     private readonly INavigationService _navigationService;
     private readonly IDialogService _dialogService;
@@ -44,6 +46,7 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
         IDocumentCitationService citationService,
         ICitationFormattingEngine formattingEngine,
         IScholarlyMetadataEnrichmentService enrichmentService,
+        IReferenceReconciliationService reconciliationService,
         IFolderLauncher folderLauncher,
         INavigationService navigationService,
         IDialogService dialogService,
@@ -57,6 +60,7 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
         _citationService = citationService;
         _formattingEngine = formattingEngine;
         _enrichmentService = enrichmentService;
+        _reconciliationService = reconciliationService;
         _folderLauncher = folderLauncher;
         _navigationService = navigationService;
         _dialogService = dialogService;
@@ -92,6 +96,9 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
     [ObservableProperty] public partial bool IsAddReferencePanelOpen { get; set; }
     [ObservableProperty] public partial string AddReferenceUploadStatus { get; set; } = string.Empty;
     [ObservableProperty] public partial string QuickDoiOrTitleSearch { get; set; } = string.Empty;
+    [ObservableProperty] public partial MetadataReviewProposalDto? ActiveReviewProposal { get; set; }
+    [ObservableProperty] public partial bool HasActiveReviewProposal { get; set; }
+    [ObservableProperty] public partial string ReviewProposalSummary { get; set; } = string.Empty;
 
     [ObservableProperty] public partial WorkspaceReferenceDto? SelectedReference { get; set; }
     [ObservableProperty] public partial bool IsEditingReference { get; set; }
@@ -347,21 +354,102 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
         if (_workspaceContext.Current is null || SelectedReference is null) return;
         try
         {
-            var detail = await _sourceService.GetByIdAsync(_workspaceContext.Current.Id, SelectedReference.Id);
-            var fullPath = detail?.ManagedFileFullPath;
+            var fullPath = await _reconciliationService.ResolveOriginalPaperFullPathAsync(_workspaceContext.Current.Id, SelectedReference.Id);
             if (string.IsNullOrWhiteSpace(fullPath) || !File.Exists(fullPath))
             {
                 _notifications.ShowWarning("No paper attached", "This reference is metadata-only. Click Attach Paper to link a PDF, DOCX, or TXT file.");
                 return;
             }
-            if (!_folderLauncher.TryOpenFolder(Path.GetDirectoryName(fullPath)!, out var err))
-            {
-                _notifications.ShowWarning("Could not open paper folder", err ?? string.Empty);
-            }
+            Process.Start(new ProcessStartInfo(fullPath) { UseShellExecute = true });
         }
         catch (Exception ex)
         {
-            _notifications.ShowWarning("Could not open paper", ex.Message);
+            _notifications.ShowWarning("Could not open original paper", ex.Message);
+        }
+    }
+
+    [RelayCommand]
+    private async Task RescanMetadataForSelectedAsync()
+    {
+        if (_workspaceContext.Current is null || SelectedReference is null) return;
+        try
+        {
+            var proposal = await _reconciliationService.BuildRescanReviewProposalAsync(_workspaceContext.Current.Id, SelectedReference.Id);
+            ActiveReviewProposal = proposal;
+            HasActiveReviewProposal = true;
+            ReviewProposalSummary =
+                $"{proposal.ProposalSourceLabel} • Identity: {proposal.IdentityComparison.Relationship} • " +
+                $"Current: {proposal.CurrentAssessment.Status} -> Proposed: {proposal.ProposedAssessment.Status} ({proposal.FieldDiffs.Count} field(s) compared)";
+        }
+        catch (Exception ex)
+        {
+            _notifications.ShowWarning("Re-scan metadata unavailable", ex.Message);
+        }
+    }
+
+    [RelayCommand]
+    private async Task ApplyRecommendedMetadataProposalAsync()
+    {
+        if (_workspaceContext.Current is null || ActiveReviewProposal is null) return;
+        try
+        {
+            var selectedFields = ActiveReviewProposal.FieldDiffs
+                .Where(d => d.RecommendedToApply && !d.IsProtectedByStrongerProvenance)
+                .ToDictionary(d => d.FieldName, d => d.ProposedValue, StringComparer.OrdinalIgnoreCase);
+
+            if (selectedFields.Count == 0)
+            {
+                _notifications.Show("No updates to apply", "All existing fields are already equal or protected by stronger provenance.");
+                HasActiveReviewProposal = false;
+                ActiveReviewProposal = null;
+                return;
+            }
+
+            await _reconciliationService.ApplyMetadataReviewAsync(new ApplyMetadataReviewRequest(
+                _workspaceContext.Current.Id,
+                ActiveReviewProposal.ReferenceId,
+                ActiveReviewProposal.ExpectedConcurrencyVersion,
+                selectedFields,
+                ProposedAuthors: null,
+                AppliedOrigin: MetadataFieldOrigin.ExtractedFrontMatter,
+                MarkAsResearcherConfirmed: true));
+
+            await _citationService.RefreshInlineCitationsAsync(_workspaceContext.Current.Id);
+            HasActiveReviewProposal = false;
+            ActiveReviewProposal = null;
+            await LoadWorkspaceDataAsync();
+            _notifications.ShowSuccess("Metadata applied", $"Updated {selectedFields.Count} field(s) and refreshed inline citations.");
+        }
+        catch (Exception ex)
+        {
+            _notifications.ShowWarning("Could not apply proposal", ex.Message);
+        }
+    }
+
+    [RelayCommand]
+    private void DismissReviewProposal()
+    {
+        HasActiveReviewProposal = false;
+        ActiveReviewProposal = null;
+    }
+
+    [RelayCommand]
+    private async Task RemoveIncorrectDoiAsync()
+    {
+        if (_workspaceContext.Current is null || SelectedReference is null) return;
+        try
+        {
+            var detail = await _sourceService.GetByIdAsync(_workspaceContext.Current.Id, SelectedReference.Id);
+            if (detail is null) return;
+            await _reconciliationService.RemoveOrReplaceDoiAsync(
+                _workspaceContext.Current.Id, SelectedReference.Id, detail.ConcurrencyVersion, replacementDoi: null);
+            await _citationService.RefreshInlineCitationsAsync(_workspaceContext.Current.Id);
+            await LoadWorkspaceDataAsync();
+            _notifications.ShowSuccess("DOI removed", "Removed incorrect DOI and recorded it in rejected DOIs so future scans will not restore it.");
+        }
+        catch (Exception ex)
+        {
+            _notifications.ShowWarning("Could not remove DOI", ex.Message);
         }
     }
 

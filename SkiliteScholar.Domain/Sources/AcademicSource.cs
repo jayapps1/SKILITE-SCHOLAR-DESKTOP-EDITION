@@ -42,10 +42,17 @@ public sealed partial class AcademicSource
 
     public MetadataProvenance MetadataProvenance { get; set; } = MetadataProvenance.Manual;
     public EvidenceVerificationStatus VerificationStatus { get; set; } = EvidenceVerificationStatus.Unverified;
+    public CitationReadinessStatus CitationReadinessStatus { get; set; } = CitationReadinessStatus.Incomplete;
     public DocumentProcessingStatus ProcessingStatus { get; set; } = DocumentProcessingStatus.MetadataOnly;
     public string? ProcessingError { get; set; }
     public SemanticIndexingStatus SemanticIndexingStatus { get; set; } = SemanticIndexingStatus.NotIndexed;
     public SourceLifecycleStatus LifecycleStatus { get; set; } = SourceLifecycleStatus.Active;
+
+    /// <summary>JSON dictionary mapping field name -> MetadataFieldOrigin to protect confirmed/stronger metadata.</summary>
+    public string FieldProvenanceJson { get; set; } = "{}";
+
+    /// <summary>JSON array of normalized DOIs explicitly rejected/removed by the researcher so rescanning never restores them.</summary>
+    public string RejectedDoisJson { get; set; } = "[]";
 
     public Guid? CurrentRevisionId { get; set; }
     public bool IsCitedInDocuments { get; set; }

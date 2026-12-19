@@ -126,9 +126,12 @@ public sealed partial class DocumentTextExtractor(ILogger<DocumentTextExtractor>
                 segments.Add(new ExtractedTextSegment(pageText, pageNumber, label, null));
             }
 
+            var metaHelper = new BibliographicMetadataExtractor();
             var inferredTitle = CleanMeta(document.Information?.Title);
-            var inferredAuthor = CleanMeta(document.Information?.Author);
-            int? inferredYear = TryParsePdfYear(document.Information?.CreationDate);
+            var rawEmbeddedAuthor = CleanMeta(document.Information?.Author);
+            var inferredAuthor = metaHelper.IsSuspiciousAuthorValue(rawEmbeddedAuthor) ? null : rawEmbeddedAuthor;
+            // Never convert a PDF CreationDate directly into the publication year.
+            int? inferredYear = null;
 
             if (segments.Count == 0)
             {

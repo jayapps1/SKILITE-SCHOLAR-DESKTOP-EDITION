@@ -1,0 +1,184 @@
+using SkiliteScholar.Application.Citations;
+using SkiliteScholar.Domain.Sources;
+
+namespace SkiliteScholar.Application.Sources;
+
+public sealed record DoiCandidateDto(
+    string RawDoi,
+    string NormalizedDoi,
+    DoiCandidateLocation Location,
+    string ContextSnippet,
+    bool IsEligibleForAutoProposal);
+
+public sealed record ExtractedBibliographicMetadataDto(
+    string? Title,
+    MetadataFieldOrigin TitleOrigin,
+    IReadOnlyList<ReferenceAuthorInput> Authors,
+    MetadataFieldOrigin AuthorsOrigin,
+    IReadOnlyList<string> RejectedSuspiciousAuthors,
+    int? PublicationYear,
+    MetadataFieldOrigin YearOrigin,
+    string? JournalOrConference,
+    string? Publisher,
+    string? Volume,
+    string? Issue,
+    string? PageRange,
+    string? Abstract,
+    IReadOnlyList<DoiCandidateDto> DoiCandidates,
+    IReadOnlyList<string> Warnings);
+
+public sealed record MetadataQualityIssueDto(
+    string Field,
+    string Code,
+    string Message,
+    string Severity); // "MISSING" | "INVALID" | "REVIEW"
+
+public sealed record MetadataQualityAssessmentDto(
+    CitationReadinessStatus Status,
+    bool IsCitationReady,
+    IReadOnlyList<MetadataQualityIssueDto> Issues,
+    IReadOnlyList<string> SuspiciousAuthorFlags);
+
+public sealed record BibliographicIdentityComparisonDto(
+    PublicationIdentityRelationship Relationship,
+    double TitleSimilarity,
+    bool AuthorsCompatible,
+    bool YearCompatible,
+    bool HasConflictingDoi,
+    bool RequiresResearcherConfirmation,
+    string Explanation);
+
+public sealed record ReconciliationCandidateDto(
+    Guid ExistingReferenceId,
+    string ExistingTitle,
+    string ExistingAuthors,
+    int? ExistingYear,
+    string? ExistingDoi,
+    bool ExistingHasAttachedPaper,
+    CitationReadinessStatus ExistingCitationStatus,
+    BibliographicIdentityComparisonDto Comparison);
+
+public sealed record CombinedPaperUploadRequest(
+    Guid WorkspaceId,
+    string PaperFilePath,
+    string? OptionalCitationMetadataFilePath = null,
+    string? OptionalInlineCitationMetadataText = null,
+    string? OptionalDoiOverride = null,
+    string? OptionalUrlOverride = null,
+    Guid? ExplicitTargetReferenceId = null);
+
+public sealed record CombinedPaperUploadResultDto(
+    bool Succeeded,
+    bool RequiresReconciliationConfirmation,
+    Guid? ReconciledReferenceId,
+    ExtractedBibliographicMetadataDto? ExtractedMetadata,
+    IReadOnlyList<ReconciliationCandidateDto> CandidateMatches,
+    string SummaryMessage,
+    string? ErrorMessage = null);
+
+public sealed record MetadataFieldDiffDto(
+    string FieldName,
+    string DisplayLabel,
+    string? CurrentValue,
+    MetadataFieldOrigin CurrentOrigin,
+    string? ProposedValue,
+    MetadataFieldOrigin ProposedOrigin,
+    bool IsProtectedByStrongerProvenance,
+    bool IsConflicting,
+    bool RecommendedToApply);
+
+public sealed record MetadataReviewProposalDto(
+    Guid ProposalId,
+    Guid WorkspaceId,
+    Guid ReferenceId,
+    int ExpectedConcurrencyVersion,
+    string ProposalSourceLabel,
+    BibliographicIdentityComparisonDto IdentityComparison,
+    MetadataQualityAssessmentDto CurrentAssessment,
+    MetadataQualityAssessmentDto ProposedAssessment,
+    IReadOnlyList<MetadataFieldDiffDto> FieldDiffs,
+    IReadOnlyList<DoiCandidateDto> DoiCandidates,
+    IReadOnlyList<string> RejectedDois,
+    DateTimeOffset CreatedUtc);
+
+public sealed record ApplyMetadataReviewRequest(
+    Guid WorkspaceId,
+    Guid ReferenceId,
+    int ExpectedConcurrencyVersion,
+    IReadOnlyDictionary<string, string?> SelectedFieldValues,
+    IReadOnlyList<ReferenceAuthorInput>? ProposedAuthors,
+    MetadataFieldOrigin AppliedOrigin,
+    bool MarkAsResearcherConfirmed = true);
+
+public interface IBibliographicMetadataExtractor
+{
+    Task<ExtractedBibliographicMetadataDto> ExtractFromFileAsync(
+        string filePath,
+        IReadOnlyCollection<string>? rejectedNormalizedDois = null,
+        CancellationToken ct = default);
+
+    bool IsSuspiciousAuthorValue(string? authorName);
+}
+
+public interface IBibliographicIdentityService
+{
+    BibliographicIdentityComparisonDto Compare(
+        string? leftTitle, IReadOnlyList<string> leftAuthors, int? leftYear, string? leftDoi, string? leftVenue, string? leftPublisher, AcademicSourceType leftType,
+        string? rightTitle, IReadOnlyList<string> rightAuthors, int? rightYear, string? rightDoi, string? rightVenue, string? rightPublisher, AcademicSourceType rightType);
+
+    MetadataQualityAssessmentDto AssessQuality(
+        string? title,
+        IReadOnlyList<ReferenceAuthorInput> authors,
+        int? year,
+        string? journalOrConference,
+        string? publisher,
+        string? doi,
+        string? url,
+        string? pageRange,
+        AcademicSourceType sourceType,
+        IReadOnlyDictionary<string, MetadataFieldOrigin> fieldOrigins);
+
+    int GetOriginRank(MetadataFieldOrigin origin);
+}
+
+public interface IReferenceReconciliationService
+{
+    Task<CombinedPaperUploadResultDto> UploadPaperWithReconciliationAsync(
+        CombinedPaperUploadRequest request,
+        CancellationToken ct = default);
+
+    Task<WorkspaceReferenceDto> AttachPaperToExistingReferenceAsync(
+        Guid workspaceId,
+        Guid targetReferenceId,
+        string paperFilePath,
+        CancellationToken ct = default);
+
+    Task<MetadataReviewProposalDto> BuildRescanReviewProposalAsync(
+        Guid workspaceId,
+        Guid referenceId,
+        CancellationToken ct = default);
+
+    Task<MetadataReviewProposalDto> BuildCitationImportReviewProposalAsync(
+        Guid workspaceId,
+        Guid referenceId,
+        string rawCitationText,
+        string sourceLabel,
+        MetadataFieldOrigin importOrigin,
+        CancellationToken ct = default);
+
+    Task<WorkspaceReferenceDto> ApplyMetadataReviewAsync(
+        ApplyMetadataReviewRequest request,
+        CancellationToken ct = default);
+
+    Task<WorkspaceReferenceDto> RemoveOrReplaceDoiAsync(
+        Guid workspaceId,
+        Guid referenceId,
+        int expectedConcurrencyVersion,
+        string? replacementDoi,
+        CancellationToken ct = default);
+
+    Task<string?> ResolveOriginalPaperFullPathAsync(
+        Guid workspaceId,
+        Guid referenceId,
+        CancellationToken ct = default);
+}

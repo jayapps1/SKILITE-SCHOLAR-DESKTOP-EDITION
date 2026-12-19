@@ -2259,6 +2259,9 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                         .HasMaxLength(60)
                         .HasColumnType("TEXT");
 
+                    b.Property<int>("CitationReadinessStatus")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("ConcurrencyVersion")
                         .IsConcurrencyToken()
                         .HasColumnType("INTEGER");
@@ -2275,6 +2278,10 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("Edition")
                         .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FieldProvenanceJson")
+                        .IsRequired()
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Institution")
@@ -2353,6 +2360,10 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("Publisher")
                         .HasMaxLength(250)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RejectedDoisJson")
+                        .IsRequired()
                         .HasColumnType("TEXT");
 
                     b.Property<string>("SemanticIndexingStatus")

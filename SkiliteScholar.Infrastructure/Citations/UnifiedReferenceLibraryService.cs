@@ -6,9 +6,11 @@ using Microsoft.Extensions.Logging;
 using SkiliteScholar.Application.Auth;
 using SkiliteScholar.Application.Citations;
 using SkiliteScholar.Application.Sources;
+using SkiliteScholar.Application.Workspaces;
 using SkiliteScholar.Domain.Sources;
 using SkiliteScholar.Domain.Workspaces;
 using SkiliteScholar.Infrastructure.Persistence;
+using SkiliteScholar.Infrastructure.Sources;
 
 namespace SkiliteScholar.Infrastructure.Citations;
 
@@ -23,7 +25,9 @@ public sealed class UnifiedReferenceLibraryService(
     ICurrentUserContext currentUser,
     IReferenceMetadataParser metadataParser,
     TimeProvider timeProvider,
-    ILogger<UnifiedReferenceLibraryService> logger) : IUnifiedReferenceLibraryService
+    ILogger<UnifiedReferenceLibraryService> logger,
+    IWorkspaceStorageService? workspaceStorage = null,
+    IBibliographicIdentityService? identityService = null) : IUnifiedReferenceLibraryService
 {
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web) { PropertyNameCaseInsensitive = true };
 
@@ -538,6 +542,39 @@ public sealed class UnifiedReferenceLibraryService(
             foreach (var r in list) groupedIds.Add(r.Id);
         }
 
+        // 4. Fuzzy Publication Identity Matches (catches typos like "Framers" vs "Farmers" or metadata-only vs PDF with suspicious "Windows" author)
+        var identity = identityService ?? new BibliographicIdentityAndQualityService(new BibliographicMetadataExtractor());
+        var remaining = all.Where(r => !groupedIds.Contains(r.Id)).ToList();
+        for (var i = 0; i < remaining.Count; i++)
+        {
+            var a = remaining[i];
+            if (groupedIds.Contains(a.Id)) continue;
+            var cluster = new List<WorkspaceReferenceDto> { a };
+            string? bestReason = null;
+
+            for (var j = i + 1; j < remaining.Count; j++)
+            {
+                var b = remaining[j];
+                if (groupedIds.Contains(b.Id)) continue;
+
+                var cmp = identity.Compare(
+                    a.Title, a.Authors.Select(x => x.DisplayName).ToList(), a.PublicationYear, a.Doi, a.JournalOrConference, a.Publisher, a.SourceType,
+                    b.Title, b.Authors.Select(x => x.DisplayName).ToList(), b.PublicationYear, b.Doi, b.JournalOrConference, b.Publisher, b.SourceType);
+
+                if (cmp.Relationship is PublicationIdentityRelationship.SamePublication or PublicationIdentityRelationship.ProbableMatch)
+                {
+                    cluster.Add(b);
+                    bestReason ??= $"{cmp.Relationship}: {cmp.Explanation}";
+                }
+            }
+
+            if (cluster.Count > 1)
+            {
+                groups.Add(new DuplicateReferenceGroupDto(bestReason ?? "Probable Publication Match (Confirm Identity)", cluster));
+                foreach (var r in cluster) groupedIds.Add(r.Id);
+            }
+        }
+
         return groups;
     }
 
@@ -601,86 +638,189 @@ public sealed class UnifiedReferenceLibraryService(
         }
 
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        var primary = await db.AcademicSources
-            .Include(s => s.Authors)
-            .FirstOrDefaultAsync(s => s.WorkspaceId == workspaceId && s.Id == primaryReferenceId, cancellationToken)
-            .ConfigureAwait(false)
-            ?? throw new InvalidOperationException("Primary reference was not found.");
+        await using var tx = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        var relocatedFiles = new List<(string DestPath, string OriginalSourcePath)>();
 
-        var secondaries = await db.AcademicSources
-            .Include(s => s.Authors)
-            .Where(s => s.WorkspaceId == workspaceId && secIds.Contains(s.Id))
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
-
-        // 1. Fill missing bibliographic fields on primary from secondaries
-        foreach (var sec in secondaries)
+        try
         {
-            primary.PublicationYear ??= sec.PublicationYear;
-            primary.PublicationDate ??= sec.PublicationDate;
-            primary.JournalOrConference ??= sec.JournalOrConference;
-            primary.Publisher ??= sec.Publisher;
-            primary.Edition ??= sec.Edition;
-            primary.Volume ??= sec.Volume;
-            primary.Issue ??= sec.Issue;
-            primary.PageRange ??= sec.PageRange;
-            primary.Doi ??= sec.Doi;
-            primary.NormalizedDoi ??= sec.NormalizedDoi;
-            primary.Isbn ??= sec.Isbn;
-            primary.NormalizedIsbn ??= sec.NormalizedIsbn;
-            primary.Issn ??= sec.Issn;
-            primary.Url ??= sec.Url;
-            primary.Abstract ??= sec.Abstract;
-            primary.Keywords ??= sec.Keywords;
-            primary.Institution ??= sec.Institution;
-            if (primary.Authors.Count == 0 && sec.Authors.Count > 0)
+            var primary = await db.AcademicSources
+                .Include(s => s.Authors)
+                .FirstOrDefaultAsync(s => s.WorkspaceId == workspaceId && s.Id == primaryReferenceId, cancellationToken)
+                .ConfigureAwait(false)
+                ?? throw new InvalidOperationException("Primary reference was not found.");
+
+            var secondaries = await db.AcademicSources
+                .Include(s => s.Authors)
+                .Where(s => s.WorkspaceId == workspaceId && secIds.Contains(s.Id))
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            var authorValidator = new BibliographicMetadataExtractor();
+
+            // 1. Fill missing bibliographic fields on primary from secondaries (protecting confirmed metadata & rejecting contaminated authors like "Windows")
+            foreach (var sec in secondaries)
             {
-                foreach (var a in sec.Authors)
+                primary.PublicationYear ??= sec.PublicationYear;
+                primary.PublicationDate ??= sec.PublicationDate;
+                primary.JournalOrConference ??= sec.JournalOrConference;
+                primary.Publisher ??= sec.Publisher;
+                primary.Edition ??= sec.Edition;
+                primary.Volume ??= sec.Volume;
+                primary.Issue ??= sec.Issue;
+                primary.PageRange ??= sec.PageRange;
+                primary.Doi ??= sec.Doi;
+                primary.NormalizedDoi ??= sec.NormalizedDoi;
+                primary.Isbn ??= sec.Isbn;
+                primary.NormalizedIsbn ??= sec.NormalizedIsbn;
+                primary.Issn ??= sec.Issn;
+                primary.Url ??= sec.Url;
+                primary.Abstract ??= sec.Abstract;
+                primary.Keywords ??= sec.Keywords;
+                primary.Institution ??= sec.Institution;
+
+                var primaryHasOnlySuspicious = primary.Authors.Count > 0 && primary.Authors.All(a => authorValidator.IsSuspiciousAuthorValue(a.DisplayName));
+                var validSecAuthors = sec.Authors.Where(a => !authorValidator.IsSuspiciousAuthorValue(a.DisplayName)).ToList();
+                if ((primary.Authors.Count == 0 || primaryHasOnlySuspicious) && validSecAuthors.Count > 0)
                 {
-                    a.AcademicSourceId = primary.Id;
+                    if (primaryHasOnlySuspicious)
+                    {
+                        db.AcademicAuthors.RemoveRange(primary.Authors);
+                        primary.Authors.Clear();
+                    }
+                    foreach (var a in validSecAuthors)
+                    {
+                        a.AcademicSourceId = primary.Id;
+                    }
+                }
+                if (sec.ProcessingStatus > primary.ProcessingStatus) primary.ProcessingStatus = sec.ProcessingStatus;
+                if (sec.SemanticIndexingStatus > primary.SemanticIndexingStatus) primary.SemanticIndexingStatus = sec.SemanticIndexingStatus;
+            }
+
+            // 2. Relocate physical paper files on disk so Open Original Paper works after merge & restart
+            var attachments = await db.SourceAttachments.Where(x => secIds.Contains(x.AcademicSourceId)).ToListAsync(cancellationToken).ConfigureAwait(false);
+            if (workspaceStorage is not null && currentUser.ResearcherId.HasValue && attachments.Count > 0)
+            {
+                var sourcesRoot = Path.Combine(workspaceStorage.GetWorkspaceRootPath(currentUser.ResearcherId.Value, workspaceId), "Sources");
+                var primaryDir = Path.Combine(sourcesRoot, primary.Id.ToString("D"));
+                Directory.CreateDirectory(primaryDir);
+
+                foreach (var att in attachments)
+                {
+                    if (string.IsNullOrWhiteSpace(att.StoredFileName)) continue;
+                    var oldPath = Path.Combine(sourcesRoot, att.AcademicSourceId.ToString("D"), att.StoredFileName);
+                    if (!File.Exists(oldPath)) continue;
+
+                    var targetName = att.StoredFileName;
+                    var destPath = Path.Combine(primaryDir, targetName);
+                    if (File.Exists(destPath))
+                    {
+                        var stem = Path.GetFileNameWithoutExtension(targetName);
+                        var ext = Path.GetExtension(targetName);
+                        targetName = $"{stem}_{Guid.NewGuid():N}"[..Math.Min(stem.Length + 9, 80)] + ext;
+                        destPath = Path.Combine(primaryDir, targetName);
+                    }
+
+                    File.Copy(oldPath, destPath, overwrite: false);
+                    relocatedFiles.Add((destPath, oldPath));
+                    att.StoredFileName = targetName;
                 }
             }
-            if (sec.ProcessingStatus > primary.ProcessingStatus) primary.ProcessingStatus = sec.ProcessingStatus;
-            if (sec.SemanticIndexingStatus > primary.SemanticIndexingStatus) primary.SemanticIndexingStatus = sec.SemanticIndexingStatus;
+
+            var primaryAlreadyHasCurrentAttachment = await db.SourceAttachments
+                .AnyAsync(a => a.AcademicSourceId == primary.Id && a.IsCurrent, cancellationToken)
+                .ConfigureAwait(false);
+            foreach (var x in attachments)
+            {
+                x.AcademicSourceId = primary.Id;
+                if (primaryAlreadyHasCurrentAttachment) x.IsCurrent = false;
+                else if (x.IsCurrent) primaryAlreadyHasCurrentAttachment = true;
+            }
+
+            // 3. Resolve SourceRevision.RevisionNumber collisions cleanly & preserve CurrentRevisionId
+            var primaryMaxRev = ((await db.SourceRevisions
+                .Where(r => r.AcademicSourceId == primary.Id)
+                .Select(r => (int?)r.RevisionNumber)
+                .MaxAsync(cancellationToken).ConfigureAwait(false)) ?? 0);
+            var primaryHasCurrentRev = primary.CurrentRevisionId.HasValue;
+
+            var revisions = await db.SourceRevisions
+                .Where(x => secIds.Contains(x.AcademicSourceId))
+                .OrderBy(x => x.RevisionNumber)
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var rev in revisions)
+            {
+                rev.AcademicSourceId = primary.Id;
+                rev.RevisionNumber = ++primaryMaxRev;
+                if (!primaryHasCurrentRev)
+                {
+                    primary.CurrentRevisionId = rev.Id;
+                    primaryHasCurrentRev = true;
+                }
+            }
+
+            // 4. Reassign ALL connected relationships (Citations, AI Anchors, ExtractedDocs, Chunks, Embeddings, Notes, Literature Matrix, Figures, Tables)
+            var docAnchors = await db.DocumentCitationAnchors
+                .Where(a => a.WorkspaceId == workspaceId && a.ReferenceId.HasValue && secIds.Contains(a.ReferenceId.Value))
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var a in docAnchors) a.ReferenceId = primary.Id;
+
+            var aiAnchors = await db.CitationAnchors
+                .Where(a => secIds.Contains(a.SourceId))
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var a in aiAnchors) a.SourceId = primary.Id;
+
+            var extracted = await db.ExtractedDocuments.Where(x => secIds.Contains(x.AcademicSourceId)).ToListAsync(cancellationToken).ConfigureAwait(false);
+            var primaryHasCurrentExtracted = await db.ExtractedDocuments.AnyAsync(e => e.AcademicSourceId == primary.Id && e.IsCurrent, cancellationToken).ConfigureAwait(false);
+            foreach (var x in extracted)
+            {
+                x.AcademicSourceId = primary.Id;
+                if (primaryHasCurrentExtracted) x.IsCurrent = false;
+                else if (x.IsCurrent) primaryHasCurrentExtracted = true;
+            }
+
+            var chunks = await db.DocumentChunks.Where(x => secIds.Contains(x.AcademicSourceId)).ToListAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var x in chunks) x.AcademicSourceId = primary.Id;
+
+            var embeddings = await db.DocumentEmbeddings.Where(x => secIds.Contains(x.AcademicSourceId)).ToListAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var x in embeddings) x.AcademicSourceId = primary.Id;
+
+            var notes = await db.ResearchNotes.Where(x => x.AcademicSourceId.HasValue && secIds.Contains(x.AcademicSourceId.Value)).ToListAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var x in notes) x.AcademicSourceId = primary.Id;
+
+            var matrixRows = await db.LiteratureMatrixRows.Where(x => x.WorkspaceId == workspaceId && x.ReferenceId.HasValue && secIds.Contains(x.ReferenceId.Value)).ToListAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var r in matrixRows) r.ReferenceId = primary.Id;
+
+            var figAnchors = await db.DocumentFigureAnchors.Where(x => x.WorkspaceId == workspaceId && x.SupportingReferenceId.HasValue && secIds.Contains(x.SupportingReferenceId.Value)).ToListAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var f in figAnchors) f.SupportingReferenceId = primary.Id;
+
+            var tblAnchors = await db.DocumentTableAnchors.Where(x => x.WorkspaceId == workspaceId && x.SupportingReferenceId.HasValue && secIds.Contains(x.SupportingReferenceId.Value)).ToListAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var t in tblAnchors) t.SupportingReferenceId = primary.Id;
+
+            primary.IsCitedInDocuments = primary.IsCitedInDocuments || docAnchors.Count > 0;
+            primary.UpdatedUtc = timeProvider.GetUtcNow().UtcDateTime;
+            primary.ConcurrencyVersion++;
+
+            db.AcademicSources.RemoveRange(secondaries);
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
+
+            // Clean up old secondary source files ONLY after DB transaction commits safely
+            foreach (var (_, oldPath) in relocatedFiles)
+            {
+                try { if (File.Exists(oldPath)) File.Delete(oldPath); } catch { /* best-effort cleanup */ }
+            }
+
+            return new MergeReferencesResult(true, primary.Id, secondaries.Count, docAnchors.Count);
         }
-
-        // 2. Reassign ALL DocumentCitationAnchors, AI CitationAnchors, Attachments, Revisions, ExtractedDocs, Chunks, Embeddings, Notes
-        var docAnchors = await db.DocumentCitationAnchors
-            .Where(a => a.WorkspaceId == workspaceId && a.ReferenceId.HasValue && secIds.Contains(a.ReferenceId.Value))
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-        foreach (var a in docAnchors) a.ReferenceId = primary.Id;
-
-        var aiAnchors = await db.CitationAnchors
-            .Where(a => secIds.Contains(a.SourceId))
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-        foreach (var a in aiAnchors) a.SourceId = primary.Id;
-
-        var attachments = await db.SourceAttachments.Where(x => secIds.Contains(x.AcademicSourceId)).ToListAsync(cancellationToken).ConfigureAwait(false);
-        foreach (var x in attachments) x.AcademicSourceId = primary.Id;
-
-        var revisions = await db.SourceRevisions.Where(x => secIds.Contains(x.AcademicSourceId)).ToListAsync(cancellationToken).ConfigureAwait(false);
-        foreach (var x in revisions) x.AcademicSourceId = primary.Id;
-
-        var extracted = await db.ExtractedDocuments.Where(x => secIds.Contains(x.AcademicSourceId)).ToListAsync(cancellationToken).ConfigureAwait(false);
-        foreach (var x in extracted) x.AcademicSourceId = primary.Id;
-
-        var chunks = await db.DocumentChunks.Where(x => secIds.Contains(x.AcademicSourceId)).ToListAsync(cancellationToken).ConfigureAwait(false);
-        foreach (var x in chunks) x.AcademicSourceId = primary.Id;
-
-        var embeddings = await db.DocumentEmbeddings.Where(x => secIds.Contains(x.AcademicSourceId)).ToListAsync(cancellationToken).ConfigureAwait(false);
-        foreach (var x in embeddings) x.AcademicSourceId = primary.Id;
-
-        var notes = await db.ResearchNotes.Where(x => x.AcademicSourceId.HasValue && secIds.Contains(x.AcademicSourceId.Value)).ToListAsync(cancellationToken).ConfigureAwait(false);
-        foreach (var x in notes) x.AcademicSourceId = primary.Id;
-
-        primary.IsCitedInDocuments = primary.IsCitedInDocuments || docAnchors.Count > 0;
-        primary.UpdatedUtc = timeProvider.GetUtcNow().UtcDateTime;
-        primary.ConcurrencyVersion++;
-
-        db.AcademicSources.RemoveRange(secondaries);
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-        return new MergeReferencesResult(true, primary.Id, secondaries.Count, docAnchors.Count);
+        catch
+        {
+            await tx.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+            foreach (var (destPath, _) in relocatedFiles)
+            {
+                try { if (File.Exists(destPath)) File.Delete(destPath); } catch { /* filesystem rollback compensation */ }
+            }
+            throw;
+        }
     }
 
     public async Task<WorkspaceReferenceDto> ApplyEnrichmentCandidateAsync(
