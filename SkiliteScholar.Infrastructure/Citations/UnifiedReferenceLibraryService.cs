@@ -907,7 +907,11 @@ public sealed class UnifiedReferenceLibraryService(
 
     private WorkspaceReferenceDto MapToDto(AcademicSource s, int citationUsageCount)
     {
-        var hasAttachment = s.Attachments.Count > 0 || s.ProcessingStatus is not DocumentProcessingStatus.MetadataOnly;
+        var currentAttachment = s.Attachments
+            .OrderByDescending(a => a.IsCurrent)
+            .ThenByDescending(a => a.UploadedUtc)
+            .FirstOrDefault();
+        var hasAttachment = currentAttachment is not null || s.ProcessingStatus is not DocumentProcessingStatus.MetadataOnly;
         var isEligibleRag = s.ProcessingStatus is DocumentProcessingStatus.TextExtracted or DocumentProcessingStatus.ReadyForEmbedding
                             || s.SemanticIndexingStatus == SemanticIndexingStatus.Indexed;
         return new WorkspaceReferenceDto(
@@ -919,7 +923,8 @@ public sealed class UnifiedReferenceLibraryService(
             s.Authors.OrderBy(a => a.DisplayOrder)
                 .Select(a => new ReferenceAuthorDto(a.Id, a.DisplayName, a.FamilyName, a.GivenName, a.IsOrganization, a.IsEditor, a.DisplayOrder))
                 .ToList(),
-            s.CreatedUtc, s.UpdatedUtc);
+            s.CreatedUtc, s.UpdatedUtc,
+            currentAttachment?.OriginalFileName);
     }
 
     private async Task AuthorizeWorkspaceAsync(Guid workspaceId, bool requireWritable, CancellationToken ct)

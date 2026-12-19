@@ -171,7 +171,11 @@
                                     <ListBox.ItemTemplate>
                                         <DataTemplate>
                                             <StackPanel Margin="4,6">
-                                                <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" />
+                                                <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding OriginalFileName}"
+                                                           Visibility="{Binding OriginalFileName, Converter={StaticResource NullToVisibility}}"
+                                                           Foreground="{DynamicResource Brush.Accent}" TextTrimming="CharacterEllipsis"
+                                                           ToolTip="{Binding OriginalFileName}" Margin="0,1,0,1" />
                                                 <TextBlock Style="{StaticResource Text.Caption}" TextTrimming="CharacterEllipsis">
                                                     <Run Text="{Binding AuthorsDisplay, Mode=OneWay}" />
                                                     <Run Text=" · " />

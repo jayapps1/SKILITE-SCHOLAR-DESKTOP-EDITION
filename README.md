@@ -126,7 +126,7 @@ docker compose -f dev-oidc/docker-compose.yml up -d
 dotnet test SkiliteScholar.sln --verbosity minimal
 ```
 
-All 226 automated tests (`195` Desktop + `31` Cloud) run offline using in-memory/isolated SQLite databases, fake AI providers, and mock Paystack gateways.
+All 227 automated tests (`196` Desktop + `31` Cloud) run offline using in-memory/isolated SQLite databases, fake AI providers, and mock Paystack gateways.
 
 ---
 
@@ -158,7 +158,7 @@ All 226 automated tests (`195` Desktop + `31` Cloud) run offline using in-memory
       - `BibliographicMetadataExtractor` extracts multi-line academic titles, multiple authors, publication years from front matter (never PDF `CreationDate`), and section-classified DOI candidates (front matter vs References/Bibliography), rejecting contaminated OS/app author names (`Windows`, `Microsoft Word`, `Administrator`, printer names).
       - `BibliographicIdentityAndQualityService` & `ReferenceReconciliationService` enforce provenance-ranked metadata protection, `RejectedDoisJson` persistence, concurrency-guarded metadata review proposals, and bidirectional reconciliation (Metadata-first paper attachment & Paper-first citation import).
       - `UnifiedReferenceLibraryService.MergeReferencesAsync` performs transactional safe merging with physical paper relocation (`Sources\{PrimaryId:D}\`), revision-number conflict resolution, and complete reassignment across citations, RAG chunks/embeddings, Literature Matrix rows, figures, and tables.
-      - Refined `ReferencesCitationsView` header/toolbar layout (eliminating button overlap) and updated `Open Original Paper` to launch the actual PDF/DOCX file directly.
+      - Refined `ReferencesCitationsView` as a clean metadata & citation workspace (Sources & Evidence is the single paper-upload module), replaced duplicate-creating BibTeX/RIS/EndNote import with selected-reference metadata updates + multi-entry picker + side-by-side field review, exposed `OriginalFileName` on source & reference cards/inspectors, added EndNote Tagged (`.enw`) parsing, and updated `Open Original Paper` to launch the actual PDF/DOCX file directly.
 - **Next Planned Milestones:**
   - **Phase 10B:** Self-Contained Windows Executable Publication, Installer Packaging & Release Verification.
   - **Deferred Until After Examinations:** Server-side Administration & Commercial Policy Management Portal (Phase 6G) and full commercialization migration to the shared Java backend (see [docs/FUTURE_JAVA_INTEGRATION.md](docs/FUTURE_JAVA_INTEGRATION.md)).

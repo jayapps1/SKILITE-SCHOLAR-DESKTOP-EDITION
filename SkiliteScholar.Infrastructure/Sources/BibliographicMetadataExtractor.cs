@@ -374,7 +374,7 @@ public sealed partial class BibliographicMetadataExtractor : IBibliographicMetad
     }
 
     private static bool IsHeaderBannerLine(string line) =>
-        Regex.IsMatch(line, @"(?:available\s+online|contents\s+lists\s+available|journal\s+homepage|issn|vol(?:ume)?\.?\s*\d+|page\s+\d+|www\.|http://|https://)", RegexOptions.IgnoreCase);
+        Regex.IsMatch(line, @"(?:available\s+online|contents\s+lists\s+available|journal\s+homepage|issn|vol(?:ume)?\.?\s*\d+|page\s+\d+|www\.|http://|https://|^(?:international\s+journal|journal\s+of|proceedings\s+of|ieee\s+transactions|acm\s+transactions|springer|elsevier)\b)", RegexOptions.IgnoreCase);
 
     private static bool IsContaminatedTitle(string title) =>
         Regex.IsMatch(title, @"(?:\.(?:pdf|docx?|txt)$|microsoft\s+word|untitled|journal\s+homepage|available\s+online)", RegexOptions.IgnoreCase);

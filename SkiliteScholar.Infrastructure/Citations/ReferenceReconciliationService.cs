@@ -230,6 +230,49 @@ public sealed class ReferenceReconciliationService(
             doi, rec.Url, rec.Abstract, [], rejectedDois);
     }
 
+    public Task<ReferenceImportPreviewResult> ParseCitationFileForSelectedReferenceAsync(
+        string filePath,
+        CancellationToken ct = default) =>
+        metadataParser.ParseFileAsync(filePath, ct);
+
+    public async Task<MetadataReviewProposalDto> BuildCitationImportReviewProposalForCandidateAsync(
+        Guid workspaceId,
+        Guid referenceId,
+        ParsedReferenceCandidate candidate,
+        string sourceLabel,
+        MetadataFieldOrigin importOrigin,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(candidate);
+        await AuthorizeWorkspaceAsync(workspaceId, requireWritable: false, ct).ConfigureAwait(false);
+        await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+
+        var src = await db.AcademicSources.AsNoTracking()
+            .Include(s => s.Authors)
+            .FirstOrDefaultAsync(s => s.WorkspaceId == workspaceId && s.Id == referenceId, ct)
+            .ConfigureAwait(false)
+            ?? throw new InvalidOperationException("Reference was not found.");
+
+        var rec = candidate.Metadata;
+        var authors = rec.Authors.Select(a =>
+            new ReferenceAuthorInput(a.DisplayName, a.FamilyName, a.GivenName, a.IsOrganization, IsEditor: false)).ToList();
+
+        var rejectedDois = DeserializeRejectedDois(src.RejectedDoisJson);
+        var doi = AcademicSource.NormalizeDoi(rec.Doi);
+        if (!string.IsNullOrWhiteSpace(doi) && rejectedDois.Contains(doi, StringComparer.OrdinalIgnoreCase))
+        {
+            doi = null; // Never silently restore a rejected DOI
+        }
+
+        return BuildProposalFromCandidate(
+            src, sourceLabel,
+            rec.Title, importOrigin,
+            authors, importOrigin,
+            rec.PublicationYear, importOrigin,
+            rec.JournalOrConference, rec.Publisher, rec.Volume, rec.Issue, rec.PageRange,
+            doi, rec.Url, rec.Abstract, [], rejectedDois);
+    }
+
     public async Task<WorkspaceReferenceDto> ApplyMetadataReviewAsync(
         ApplyMetadataReviewRequest request,
         CancellationToken ct = default)
@@ -286,7 +329,7 @@ public sealed class ReferenceReconciliationService(
             for (var i = 0; i < request.ProposedAuthors.Count; i++)
             {
                 var a = request.ProposedAuthors[i];
-                src.Authors.Add(new AcademicAuthor
+                var newAuthor = new AcademicAuthor
                 {
                     Id = Guid.NewGuid(),
                     AcademicSourceId = src.Id,
@@ -296,7 +339,9 @@ public sealed class ReferenceReconciliationService(
                     IsOrganization = a.IsOrganization,
                     IsEditor = a.IsEditor,
                     DisplayOrder = i
-                });
+                };
+                db.AcademicAuthors.Add(newAuthor);
+                src.Authors.Add(newAuthor);
             }
             origins["authors"] = effectiveOrigin;
         }
@@ -432,13 +477,15 @@ public sealed class ReferenceReconciliationService(
             src.Authors.Clear();
             for (var i = 0; i < targetAuthors.Count; i++)
             {
-                src.Authors.Add(new AcademicAuthor
+                var newAuthor = new AcademicAuthor
                 {
                     Id = Guid.NewGuid(), AcademicSourceId = src.Id,
                     DisplayName = targetAuthors[i].DisplayName, FamilyName = targetAuthors[i].FamilyName,
                     GivenName = targetAuthors[i].GivenName, IsOrganization = targetAuthors[i].IsOrganization,
                     IsEditor = targetAuthors[i].IsEditor, DisplayOrder = i
-                });
+                };
+                db.AcademicAuthors.Add(newAuthor);
+                src.Authors.Add(newAuthor);
             }
             if (targetAuthors.Count > 0)
             {

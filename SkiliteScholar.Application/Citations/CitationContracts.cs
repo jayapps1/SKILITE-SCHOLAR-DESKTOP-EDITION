@@ -60,8 +60,10 @@ public sealed record WorkspaceReferenceDto(
     ReferenceMetadataCompletenessDto Completeness,
     IReadOnlyList<ReferenceAuthorDto> Authors,
     DateTime CreatedUtc,
-    DateTime UpdatedUtc)
+    DateTime UpdatedUtc,
+    string? OriginalFileName = null)
 {
+    public string OriginalFileNameDisplay => string.IsNullOrWhiteSpace(OriginalFileName) ? "Metadata only (no paper attached)" : OriginalFileName;
     public string AuthorsDisplay => Authors.Count == 0
         ? "Unknown author"
         : string.Join(", ", Authors.OrderBy(a => a.DisplayOrder).Select(a => a.DisplayName));

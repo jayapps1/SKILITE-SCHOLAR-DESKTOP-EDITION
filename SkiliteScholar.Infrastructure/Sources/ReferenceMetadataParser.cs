@@ -51,8 +51,13 @@ public sealed partial class ReferenceMetadataParser : IReferenceMetadataParser
                 return ParseRis(content, info.Name, cancellationToken);
             }
 
+            if (ext == ".enw" || content.Contains("%0 ", StringComparison.Ordinal) || content.Contains("%T ", StringComparison.Ordinal))
+            {
+                return ParseEndNoteTagged(content, info.Name, cancellationToken);
+            }
+
             return new ReferenceImportPreviewResult(false, "Unknown", info.Name, [], [],
-                "Unrecognized reference format. Supported formats are BibTeX (.bib) and RIS (.ris).");
+                "Unrecognized reference format. Supported formats are BibTeX (.bib), RIS (.ris), and EndNote Tagged (.enw).");
         }, cancellationToken);
     }
 
@@ -473,6 +478,97 @@ public sealed partial class ReferenceMetadataParser : IReferenceMetadataParser
         "online" or "electronic" => AcademicSourceType.Website,
         _ => AcademicSourceType.Other
     };
+
+    private static ReferenceImportPreviewResult ParseEndNoteTagged(string content, string fileName, CancellationToken cancellationToken)
+    {
+        var candidates = new List<ParsedReferenceCandidate>();
+        var current = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+
+        void Flush()
+        {
+            if (current.Count == 0) return;
+            var title = FirstRis(current, "%T") ?? string.Empty;
+            var authors = GetAllRis(current, "%A").Select(a =>
+            {
+                var trimmed = a.Trim();
+                if (trimmed.Contains(','))
+                {
+                    var parts = trimmed.Split(',', 2, StringSplitOptions.TrimEntries);
+                    return new AcademicAuthorDto(Guid.Empty, $"{parts[1]} {parts[0]}".Trim(), parts[0], parts[1], false, 0);
+                }
+                var words = trimmed.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                return new AcademicAuthorDto(Guid.Empty, trimmed, words.LastOrDefault(), words.Length > 1 ? string.Join(" ", words[..^1]) : null, false, 0);
+            }).ToList();
+
+            var rawType = FirstRis(current, "%0") ?? "Journal Article";
+            var sourceType = rawType.ToLowerInvariant() switch
+            {
+                var s when s.Contains("book section") || s.Contains("chapter") => AcademicSourceType.BookChapter,
+                var s when s.Contains("book") => AcademicSourceType.Book,
+                var s when s.Contains("conference") || s.Contains("proceedings") => AcademicSourceType.ConferencePaper,
+                var s when s.Contains("thesis") => AcademicSourceType.Thesis,
+                var s when s.Contains("report") => AcademicSourceType.TechnicalReport,
+                var s when s.Contains("web") => AcademicSourceType.Website,
+                _ => AcademicSourceType.JournalArticle
+            };
+
+            var meta = new SaveAcademicSourceMetadataRequest(
+                Title: title,
+                PublicationYear: TryExtractYear(FirstRis(current, "%D")),
+                PublicationDate: FirstRis(current, "%D"),
+                SourceType: sourceType,
+                JournalOrConference: FirstRis(current, "%J") ?? FirstRis(current, "%B"),
+                Publisher: FirstRis(current, "%I"),
+                Edition: FirstRis(current, "%7"),
+                Volume: FirstRis(current, "%V"),
+                Issue: FirstRis(current, "%N"),
+                PageRange: FirstRis(current, "%P"),
+                Doi: FirstRis(current, "%R"),
+                Isbn: FirstRis(current, "%@"),
+                Issn: null,
+                Url: FirstRis(current, "%U"),
+                Abstract: FirstRis(current, "%X"),
+                Keywords: FirstRis(current, "%K"),
+                Language: null,
+                Institution: null,
+                AccessDate: null,
+                UserNotes: null,
+                MetadataProvenance: MetadataProvenance.Manual,
+                Authors: authors,
+                Tags: []);
+
+            candidates.Add(new ParsedReferenceCandidate(
+                Guid.NewGuid(), "EndNote Tagged", FirstRis(current, "%F"), meta,
+                !string.IsNullOrWhiteSpace(title), [], string.IsNullOrWhiteSpace(title) ? ["Title"] : [], null));
+            current.Clear();
+        }
+
+        foreach (var rawLine in content.Replace("\r\n", "\n").Split('\n'))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var line = rawLine.Trim();
+            if (string.IsNullOrEmpty(line))
+            {
+                Flush();
+                continue;
+            }
+            if (line.Length >= 3 && line[0] == '%' && line[2] == ' ')
+            {
+                var tag = line[..2];
+                if (tag == "%0" && current.Count > 0) Flush();
+                if (!current.TryGetValue(tag, out var list))
+                {
+                    list = [];
+                    current[tag] = list;
+                }
+                list.Add(line[3..].Trim());
+            }
+        }
+        Flush();
+
+        return new ReferenceImportPreviewResult(candidates.Count > 0, "EndNote Tagged", fileName, candidates, [],
+            candidates.Count == 0 ? "No valid EndNote tagged entries found." : null);
+    }
 
     private static AcademicSourceType MapRisType(string ty) => ty.ToUpperInvariant() switch
     {

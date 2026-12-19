@@ -37,100 +37,132 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <!-- Top Header & Responsive Actions Bar (stacked cleanly so title and buttons never overlap) -->
+            <!-- Compact Header & Clean Non-Overlapping Primary Toolbar + More Menu -->
             <Border Grid.Row="0" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,0,1" Padding="18,12">
                 <StackPanel>
-                    <DockPanel Margin="0,0,0,8">
-                        <StackPanel>
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="REFERENCES &amp; CITATIONS" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Accent}" Margin="0,0,8,0" VerticalAlignment="Center" />
-                                <TextBlock Text="{Binding WorkspaceTitle}" FontSize="12" Foreground="{DynamicResource Brush.Text.Secondary}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                            </StackPanel>
-                            <TextBlock Text="{Binding LibrarySummaryText}" FontSize="12.5" Foreground="{DynamicResource Brush.Text.Primary}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                    <StackPanel Margin="0,0,0,8">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="REFERENCES &amp; CITATIONS" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Accent}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding WorkspaceTitle}" FontSize="12" Foreground="{DynamicResource Brush.Text.Secondary}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding WorkspaceTitle}" />
                         </StackPanel>
-                    </DockPanel>
+                        <TextBlock Text="{Binding LibrarySummaryText}" FontSize="12.5" Foreground="{DynamicResource Brush.Text.Primary}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                    </StackPanel>
+
                     <WrapPanel Orientation="Horizontal">
-                        <Button Content="+ Add Reference" Style="{StaticResource Button.Primary}" MinHeight="30" Padding="12,4" Margin="0,0,6,4" Command="{Binding OpenAddReferencePanelCommand}" />
-                        <Button Content="Upload Paper" Style="{StaticResource Button.Secondary}" MinHeight="30" Padding="10,4" Margin="0,0,6,4" Command="{Binding UploadAcademicPapersCommand}" />
-                        <Button Content="Import Citation Metadata" Style="{StaticResource Button.Secondary}" MinHeight="30" Padding="10,4" Margin="0,0,6,4" Command="{Binding ImportReferencesFileCommand}" />
-                        <Button Content="Attach Paper" Style="{StaticResource Button.Secondary}" MinHeight="30" Padding="10,4" Margin="0,0,6,4" Command="{Binding AttachPaperToSelectedReferenceCommand}" />
-                        <Button Content="Re-scan Metadata" Style="{StaticResource Button.Secondary}" MinHeight="30" Padding="10,4" Margin="0,0,6,4" Command="{Binding RescanMetadataForSelectedCommand}" />
-                        <Button Content="Remove DOI" Style="{StaticResource Button.Secondary}" MinHeight="30" Padding="10,4" Margin="0,0,6,4" Command="{Binding RemoveIncorrectDoiCommand}" />
-                        <Button Content="Check Duplicates" Style="{StaticResource Button.Secondary}" MinHeight="30" Padding="10,4" Margin="0,0,6,4" Command="{Binding OpenDuplicatesTabCommand}" />
-                        <Button Content="Open Original Paper" Style="{StaticResource Button.Secondary}" MinHeight="30" Padding="10,4" Margin="0,0,6,4" Command="{Binding ViewOriginalPaperCommand}" />
-                        <Button Content="Export BibTeX" Style="{StaticResource Button.Secondary}" MinHeight="30" Padding="10,4" Margin="0,0,6,4" Command="{Binding ExportBibTeXCommand}" />
-                        <Button Content="Export RIS" Style="{StaticResource Button.Secondary}" MinHeight="30" Padding="10,4" Margin="0,0,6,4" Command="{Binding ExportRisCommand}" />
-                        <Button Content="Open Writer" Style="{StaticResource Button.Secondary}" MinHeight="30" Padding="10,4" Margin="0,0,0,4" Command="{Binding OpenResearchWriterCommand}" />
+                        <Button Content="Import / Update Citation Metadata" Style="{StaticResource Button.Primary}" MinHeight="30" Padding="12,4" Margin="0,0,6,4"
+                                ToolTip="Import BibTeX, RIS, or EndNote metadata to update the selected reference without creating duplicates"
+                                Command="{Binding ImportCitationMetadataForSelectedCommand}" />
+                        <Button Content="Re-scan Metadata" Style="{StaticResource Button.Secondary}" MinHeight="30" Padding="10,4" Margin="0,0,6,4"
+                                Command="{Binding RescanMetadataForSelectedCommand}" />
+                        <Button Content="Open Original Paper" Style="{StaticResource Button.Secondary}" MinHeight="30" Padding="10,4" Margin="0,0,6,4"
+                                Command="{Binding ViewOriginalPaperCommand}" />
+                        <Button Content="Check Duplicates" Style="{StaticResource Button.Secondary}" MinHeight="30" Padding="10,4" Margin="0,0,6,4"
+                                Command="{Binding OpenDuplicatesTabCommand}" />
+                        <Button Content="Open Writer" Style="{StaticResource Button.Secondary}" MinHeight="30" Padding="10,4" Margin="0,0,6,4"
+                                Command="{Binding OpenResearchWriterCommand}" />
+                        <Button Content="More ▾" Style="{StaticResource Button.Secondary}" MinHeight="30" Padding="10,4" Margin="0,0,0,4"
+                                ToolTip="Export BibTeX/RIS, manage sources, or create a metadata-only reference">
+                            <Button.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="Upload Papers in Sources &amp; Evidence…" Command="{Binding OpenSourcesEvidenceCommand}" />
+                                    <MenuItem Header="Add Metadata-Only Reference" Command="{Binding StartNewReferenceCommand}" />
+                                    <Separator />
+                                    <MenuItem Header="Export Workspace BibTeX (.bib)" Command="{Binding ExportBibTeXCommand}" />
+                                    <MenuItem Header="Export Workspace RIS (.ris)" Command="{Binding ExportRisCommand}" />
+                                    <Separator />
+                                    <MenuItem Header="Remove Incorrect DOI (Selected)" Command="{Binding RemoveIncorrectDoiCommand}" />
+                                    <MenuItem Header="Archive Selected Reference" Command="{Binding ArchiveSelectedReferenceCommand}" />
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                            <Button.Triggers>
+                                <EventTrigger RoutedEvent="Button.Click">
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <BooleanAnimationUsingKeyFrames Storyboard.TargetProperty="ContextMenu.IsOpen">
+                                                <DiscreteBooleanKeyFrame KeyTime="0:0:0" Value="True" />
+                                            </BooleanAnimationUsingKeyFrames>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </EventTrigger>
+                            </Button.Triggers>
+                        </Button>
                     </WrapPanel>
 
-                    <!-- Collapsible Metadata Review Proposal Banner -->
+                    <!-- Multi-Entry Citation Picker (never auto-selects first entry of a multi-entry BibTeX/RIS file) -->
+                    <Border Visibility="{Binding HasPendingMultiCitationPicker, Converter={StaticResource BoolToVisibility}}"
+                            Background="{DynamicResource Brush.SurfaceAlt}"
+                            BorderBrush="{DynamicResource Brush.Accent}"
+                            BorderThickness="1" CornerRadius="6" Padding="12,10" Margin="0,8,0,0">
+                        <StackPanel>
+                            <TextBlock Text="{Binding PendingMultiCitationPrompt}" TextWrapping="Wrap" FontSize="12" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Brush.Text.Primary}" Margin="0,0,0,8" />
+                            <ListBox ItemsSource="{Binding PendingMultiCitationEntries}"
+                                     SelectedItem="{Binding SelectedMultiCitationEntry, Mode=TwoWay}"
+                                     MaxHeight="150" Margin="0,0,0,8">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="2,3">
+                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock FontSize="11" Foreground="{DynamicResource Brush.Text.Secondary}">
+                                                <Run Text="{Binding AuthorsDisplay, Mode=OneWay}" />
+                                                <Run Text=" (" /><Run Text="{Binding YearDisplay, Mode=OneWay}" /><Run Text=") · " />
+                                                <Run Text="{Binding Format, Mode=OneWay}" />
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <WrapPanel Orientation="Horizontal">
+                                <Button Content="Review Selected Entry" Style="{StaticResource Button.Primary}" MinHeight="26" Padding="10,2" Margin="0,0,6,0"
+                                        Command="{Binding ConfirmSelectedMultiCitationEntryCommand}" />
+                                <Button Content="Cancel" Style="{StaticResource Button.Secondary}" MinHeight="26" Padding="10,2"
+                                        Command="{Binding CancelMultiCitationPickerCommand}" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Side-by-Side Metadata Review Proposal Panel -->
                     <Border Visibility="{Binding HasActiveReviewProposal, Converter={StaticResource BoolToVisibility}}"
                             Background="{DynamicResource Brush.SurfaceAlt}"
                             BorderBrush="{DynamicResource Brush.Accent}"
-                            BorderThickness="1" CornerRadius="6" Padding="12,8" Margin="0,8,0,0">
-                        <DockPanel>
-                            <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
-                                <Button Content="Apply Recommended" Style="{StaticResource Button.Primary}" MinHeight="26" Padding="10,2" Margin="0,0,6,0"
-                                        Command="{Binding ApplyRecommendedMetadataProposalCommand}" />
-                                <Button Content="Keep Current" Style="{StaticResource Button.Secondary}" MinHeight="26" Padding="10,2"
-                                        Command="{Binding DismissReviewProposalCommand}" />
-                            </WrapPanel>
-                            <TextBlock Text="{Binding ReviewProposalSummary}" TextWrapping="Wrap" VerticalAlignment="Center"
-                                       FontSize="12" Foreground="{DynamicResource Brush.Text.Primary}" Margin="0,0,12,0" />
-                        </DockPanel>
-                    </Border>
-                </StackPanel>
-            </Border>
-
-            <!-- Functional Add Reference Modal / Drawer Panel -->
-            <Border Grid.Row="1"
-                    Visibility="{Binding IsAddReferencePanelOpen, Converter={StaticResource BoolToVisibility}}"
-                    Background="{DynamicResource Brush.SurfaceAlt}"
-                    BorderBrush="{DynamicResource Brush.AccentSubtleBorder}"
-                    BorderThickness="0,0,0,2"
-                    Padding="18,14">
-                <StackPanel>
-                    <Grid Margin="0,0,0,10">
+                            BorderThickness="1" CornerRadius="6" Padding="12,10" Margin="0,8,0,0">
                         <StackPanel>
-                            <TextBlock Text="Add Reference to Active Workspace" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text.Primary}" />
-                            <TextBlock FontSize="12" Foreground="{DynamicResource Brush.Text.Secondary}">
-                                <Run Text="Active workspace: " />
-                                <Run Text="{Binding WorkspaceTitle, Mode=OneWay}" FontWeight="SemiBold" />
-                                <Run Text=" · Uploaded papers are synchronized automatically with Sources &amp; Evidence." />
-                            </TextBlock>
+                            <DockPanel Margin="0,0,0,8">
+                                <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+                                    <Button Content="Apply Selected Fields" Style="{StaticResource Button.Primary}" MinHeight="26" Padding="10,2" Margin="0,0,6,0"
+                                            Command="{Binding ApplyRecommendedMetadataProposalCommand}" />
+                                    <Button Content="Keep Current" Style="{StaticResource Button.Secondary}" MinHeight="26" Padding="10,2"
+                                            Command="{Binding DismissReviewProposalCommand}" />
+                                </WrapPanel>
+                                <TextBlock Text="{Binding ReviewProposalSummary}" TextWrapping="Wrap" VerticalAlignment="Center"
+                                           FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text.Primary}" Margin="0,0,12,0" />
+                            </DockPanel>
+                            <ScrollViewer MaxHeight="180" VerticalScrollBarVisibility="Auto">
+                                <ItemsControl ItemsSource="{Binding ReviewFieldDiffs}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,0,0,4">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="120" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="95" />
+                                                </Grid.ColumnDefinitions>
+                                                <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                                <TextBlock Grid.Column="1" Text="{Binding Diff.DisplayLabel}" FontWeight="SemiBold" FontSize="11.5" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="2" Text="{Binding Diff.CurrentValue, TargetNullValue='(empty)'}" FontSize="11"
+                                                           Foreground="{DynamicResource Brush.Text.Secondary}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Diff.CurrentValue}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="3" Text="{Binding Diff.ProposedValue}" FontSize="11"
+                                                           Foreground="{DynamicResource Brush.Text.Primary}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Diff.ProposedValue}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="4" Text="{Binding StatusBadge}" FontSize="10.5" Foreground="{DynamicResource Brush.Accent}" VerticalAlignment="Center" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
                         </StackPanel>
-                        <Button Content="Close" Style="{StaticResource Button.Secondary}" MinHeight="28" Padding="10,3" HorizontalAlignment="Right" VerticalAlignment="Top" Command="{Binding CloseAddReferencePanelCommand}" />
-                    </Grid>
-
-                    <WrapPanel Orientation="Horizontal" Margin="0,0,0,8">
-                        <Button Content="Upload Academic Paper (PDF / DOCX / TXT) — Recommended"
-                                Style="{StaticResource Button.Primary}" MinHeight="34" Padding="14,5" Margin="0,0,8,6"
-                                Command="{Binding UploadAcademicPapersCommand}" />
-                        <Button Content="Import BibTeX / RIS / EndNote / JSON"
-                                Style="{StaticResource Button.Secondary}" MinHeight="34" Padding="12,5" Margin="0,0,8,6"
-                                Command="{Binding ImportReferencesFileCommand}" />
-                        <Button Content="Enter Reference Manually"
-                                Style="{StaticResource Button.Secondary}" MinHeight="34" Padding="12,5" Margin="0,0,8,6"
-                                Command="{Binding StartNewReferenceCommand}" />
-                        <Button Content="View Sources &amp; Evidence Library"
-                                Style="{StaticResource Button.Secondary}" MinHeight="34" Padding="12,5" Margin="0,0,0,6"
-                                Command="{Binding OpenSourcesEvidenceCommand}" />
-                    </WrapPanel>
-
-                    <Grid MaxWidth="620" HorizontalAlignment="Left">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBox Grid.Column="0" Text="{Binding QuickDoiOrTitleSearch, UpdateSourceTrigger=PropertyChanged}" Height="30" Margin="0,0,8,0"
-                                 ToolTip="Search Crossref &amp; OpenAlex by DOI, ISBN, or publication title" />
-                        <Button Grid.Column="1" Content="Search DOI / Title" Style="{StaticResource Button.Secondary}" MinHeight="30" Padding="12,4"
-                                Command="{Binding QuickLookupAndAddFromDoiCommand}" />
-                    </Grid>
-
-                    <TextBlock Text="{Binding AddReferenceUploadStatus}"
-                               Visibility="{Binding AddReferenceUploadStatus, Converter={StaticResource NullToVisibility}}"
-                               FontSize="12" Margin="0,8,0,0" Foreground="{DynamicResource Brush.Accent}" />
+                    </Border>
                 </StackPanel>
             </Border>
 
@@ -160,9 +192,9 @@
                 <TabItem Header="Reference Library">
                     <Grid Margin="0,8,0,0">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="1.1*" />
-                            <ColumnDefinition Width="12" />
-                            <ColumnDefinition Width="1.2*" />
+                            <ColumnDefinition Width="1.05*" MinWidth="280" />
+                            <ColumnDefinition Width="8" />
+                            <ColumnDefinition Width="1.25*" MinWidth="360" />
                         </Grid.ColumnDefinitions>
 
                         <!-- Left: Search & Reference List -->
@@ -172,19 +204,21 @@
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
-                                <TextBox Grid.Row="0" Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}" Height="32" Margin="0,0,0,10" ToolTip="Search references by title, author, year, journal, or DOI" />
+                                <TextBox Grid.Row="0" Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}" Height="32" Margin="0,0,0,10" ToolTip="Search references by title, filename, author, year, journal, or DOI" />
                                 <ListBox Grid.Row="1"
                                          ItemsSource="{Binding References}"
                                          SelectedItem="{Binding SelectedReference, Mode=TwoWay}"
                                          Background="Transparent"
                                          BorderThickness="0"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                          HorizontalContentAlignment="Stretch">
                                     <ListBox.ItemTemplate>
                                         <DataTemplate>
                                             <Border Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,0,6">
                                                 <StackPanel>
-                                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text.Primary}" />
-                                                    <TextBlock FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,2,0,4">
+                                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" Foreground="{DynamicResource Brush.Text.Primary}" />
+                                                    <TextBlock Text="{Binding OriginalFileNameDisplay}" FontSize="11" Foreground="{DynamicResource Brush.Accent}" TextTrimming="CharacterEllipsis" ToolTip="{Binding OriginalFileNameDisplay}" Margin="0,2,0,1" />
+                                                    <TextBlock FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,1,0,4" TextTrimming="CharacterEllipsis">
                                                         <Run Text="{Binding AuthorsDisplay, Mode=OneWay}" />
                                                         <Run Text=" (" />
                                                         <Run Text="{Binding YearDisplay, Mode=OneWay}" />
@@ -213,21 +247,25 @@
                             </Grid>
                         </Border>
 
+                        <GridSplitter Grid.Column="1" Width="8" HorizontalAlignment="Stretch" Background="Transparent" />
+
                         <!-- Right: Metadata Inspector, Citation Previews & Scholarly Enrichment -->
                         <Border Grid.Column="2" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8" Padding="14">
-                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                 <StackPanel>
-                                    <Grid Margin="0,0,0,6">
-                                        <TextBlock Text="Reference Metadata Inspector" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text.Primary}" VerticalAlignment="Center" />
-                                        <WrapPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                            <Button Content="Attach Paper" Style="{StaticResource Button.Secondary}" MinHeight="28" Padding="9,3" Margin="0,0,5,0" Command="{Binding AttachPaperToSelectedReferenceCommand}" />
-                                            <Button Content="Open Paper Folder" Style="{StaticResource Button.Secondary}" MinHeight="28" Padding="9,3" Margin="0,0,5,0" Command="{Binding ViewOriginalPaperCommand}" />
-                                            <Button Content="Archive" Style="{StaticResource Button.Secondary}" MinHeight="28" Padding="9,3" Margin="0,0,5,0" Command="{Binding ArchiveSelectedReferenceCommand}" />
-                                            <Button Content="Save" Style="{StaticResource Button.Primary}" MinHeight="28" Padding="12,3" Margin="0,0,5,0" Command="{Binding SaveEditedReferenceCommand}" />
-                                            <Button Content="Delete" Style="{StaticResource Button.Danger}" MinHeight="28" Padding="10,3" Command="{Binding DeleteSelectedReferenceCommand}" />
+                                    <StackPanel Margin="0,0,0,8">
+                                        <TextBlock Text="Reference Metadata Inspector" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text.Primary}" />
+                                        <TextBlock Text="{Binding SelectedReference.OriginalFileNameDisplay, TargetNullValue='Select a reference to inspect its bibliographic metadata.'}"
+                                                   FontSize="11.5" Foreground="{DynamicResource Brush.Accent}" TextTrimming="CharacterEllipsis"
+                                                   ToolTip="{Binding SelectedReference.OriginalFileNameDisplay}" Margin="0,2,0,6" />
+                                        <WrapPanel Orientation="Horizontal">
+                                            <Button Content="Save Metadata" Style="{StaticResource Button.Primary}" MinHeight="28" Padding="12,3" Margin="0,0,6,4" Command="{Binding SaveEditedReferenceCommand}" />
+                                            <Button Content="Import / Update Citation" Style="{StaticResource Button.Secondary}" MinHeight="28" Padding="9,3" Margin="0,0,6,4" Command="{Binding ImportCitationMetadataForSelectedCommand}" />
+                                            <Button Content="Open Original Paper" Style="{StaticResource Button.Secondary}" MinHeight="28" Padding="9,3" Margin="0,0,6,4" Command="{Binding ViewOriginalPaperCommand}" />
+                                            <Button Content="Delete" Style="{StaticResource Button.Danger}" MinHeight="28" Padding="10,3" Margin="0,0,0,4" Command="{Binding DeleteSelectedReferenceCommand}" />
                                         </WrapPanel>
-                                    </Grid>
-                                    <TextBlock Text="{Binding EditorModeBanner}" FontSize="11.5" Foreground="{DynamicResource Brush.Accent}" Margin="0,0,0,10" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding EditorModeBanner}" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,10" TextWrapping="Wrap" />
 
                                     <TextBlock Text="Title" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,3" />
                                     <TextBox Text="{Binding EditTitle, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" />

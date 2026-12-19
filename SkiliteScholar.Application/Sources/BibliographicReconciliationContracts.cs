@@ -166,6 +166,18 @@ public interface IReferenceReconciliationService
         MetadataFieldOrigin importOrigin,
         CancellationToken ct = default);
 
+    Task<ReferenceImportPreviewResult> ParseCitationFileForSelectedReferenceAsync(
+        string filePath,
+        CancellationToken ct = default);
+
+    Task<MetadataReviewProposalDto> BuildCitationImportReviewProposalForCandidateAsync(
+        Guid workspaceId,
+        Guid referenceId,
+        ParsedReferenceCandidate candidate,
+        string sourceLabel,
+        MetadataFieldOrigin importOrigin,
+        CancellationToken ct = default);
+
     Task<WorkspaceReferenceDto> ApplyMetadataReviewAsync(
         ApplyMetadataReviewRequest request,
         CancellationToken ct = default);

@@ -23,6 +23,31 @@ namespace SkiliteScholar.Desktop.ViewModels.Pages;
 /// text/metadata extraction, attaching/viewing papers, and archiving) and IUnifiedReferenceLibraryService
 /// so References &amp; Citations and Sources &amp; Evidence always stay 100% synchronized.
 /// </summary>
+public sealed partial class SelectableMetadataFieldDiffItem : ObservableObject
+{
+    public MetadataFieldDiffDto Diff { get; }
+    [ObservableProperty] public partial bool IsSelected { get; set; }
+
+    public string StatusBadge =>
+        Diff.IsProtectedByStrongerProvenance ? "Protected"
+        : Diff.IsConflicting ? "Conflict"
+        : string.IsNullOrWhiteSpace(Diff.CurrentValue) ? "Missing -> Fill"
+        : "Update";
+
+    public SelectableMetadataFieldDiffItem(MetadataFieldDiffDto diff)
+    {
+        Diff = diff;
+        IsSelected = diff.RecommendedToApply && !diff.IsProtectedByStrongerProvenance;
+    }
+}
+
+public sealed record SelectableCitationImportEntry(
+    ParsedReferenceCandidate Candidate,
+    string Title,
+    string AuthorsDisplay,
+    string YearDisplay,
+    string Format);
+
 public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDisposable
 {
     private readonly IWorkspaceContext _workspaceContext;
@@ -82,6 +107,8 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
     public ObservableCollection<WorkspaceReferenceDto> UncitedReferences { get; } = [];
     public ObservableCollection<WorkspaceReferenceDto> MissingMetadataReferences { get; } = [];
     public ObservableCollection<DocumentCitationAnchorDto> BrokenAnchors { get; } = [];
+    public ObservableCollection<SelectableMetadataFieldDiffItem> ReviewFieldDiffs { get; } = [];
+    public ObservableCollection<SelectableCitationImportEntry> PendingMultiCitationEntries { get; } = [];
 
     [ObservableProperty] public partial bool HasActiveWorkspace { get; set; }
     [ObservableProperty] public partial string WorkspaceTitle { get; set; } = string.Empty;
@@ -99,6 +126,13 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
     [ObservableProperty] public partial MetadataReviewProposalDto? ActiveReviewProposal { get; set; }
     [ObservableProperty] public partial bool HasActiveReviewProposal { get; set; }
     [ObservableProperty] public partial string ReviewProposalSummary { get; set; } = string.Empty;
+    [ObservableProperty] public partial bool HasPendingMultiCitationPicker { get; set; }
+    [ObservableProperty] public partial string PendingMultiCitationPrompt { get; set; } = string.Empty;
+    [ObservableProperty] public partial SelectableCitationImportEntry? SelectedMultiCitationEntry { get; set; }
+
+    private string? _pendingMultiCitationSourceLabel;
+    private MetadataFieldOrigin _pendingMultiCitationOrigin = MetadataFieldOrigin.ImportedBibTex;
+    private IReadOnlyList<ReferenceAuthorInput>? _pendingProposalAuthors;
 
     [ObservableProperty] public partial WorkspaceReferenceDto? SelectedReference { get; set; }
     [ObservableProperty] public partial bool IsEditingReference { get; set; }
@@ -369,17 +403,139 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
     }
 
     [RelayCommand]
+    private async Task ImportCitationMetadataForSelectedAsync()
+    {
+        if (_workspaceContext.Current is null || SelectedReference is null)
+        {
+            _notifications.ShowWarning("Select a reference", "Select an existing reference in the list before importing BibTeX, RIS, or EndNote metadata to update it.");
+            return;
+        }
+
+        var dialog = new OpenFileDialog
+        {
+            Title = $"Import Citation Metadata for \"{SelectedReference.Title}\"",
+            Filter = "Citation Metadata (*.bib;*.ris;*.enw;*.xml;*.json)|*.bib;*.ris;*.enw;*.xml;*.json|All Files (*.*)|*.*",
+            Multiselect = false
+        };
+        if (dialog.ShowDialog() != true) return;
+
+        await ImportCitationMetadataFileForSelectedAsync(dialog.FileName);
+    }
+
+    /// <summary>Testable entry point for updating the selected reference from a BibTeX/RIS/EndNote file without creating a duplicate record.</summary>
+    public async Task ImportCitationMetadataFileForSelectedAsync(string filePath)
+    {
+        if (_workspaceContext.Current is null || SelectedReference is null) return;
+        try
+        {
+            var ext = Path.GetExtension(filePath).ToLowerInvariant();
+            var origin = ext switch
+            {
+                ".ris" => MetadataFieldOrigin.ImportedRis,
+                ".enw" or ".xml" => MetadataFieldOrigin.ImportedEndNote,
+                _ => MetadataFieldOrigin.ImportedBibTex
+            };
+            var sourceLabel = Path.GetFileName(filePath);
+            var parsed = await _reconciliationService.ParseCitationFileForSelectedReferenceAsync(filePath);
+            if (!parsed.Succeeded || parsed.Candidates.Count == 0)
+            {
+                _notifications.ShowWarning("Could not parse citation file", parsed.ErrorMessage ?? "No valid citation entries were found in the selected file.");
+                return;
+            }
+
+            if (parsed.Candidates.Count > 1)
+            {
+                // NEVER automatically select the first entry of a multi-entry BibTeX/RIS file!
+                PendingMultiCitationEntries.Clear();
+                foreach (var c in parsed.Candidates)
+                {
+                    var authors = c.Metadata.Authors.Count == 0 ? "Unknown author" : string.Join(", ", c.Metadata.Authors.Select(a => a.DisplayName));
+                    var year = c.Metadata.PublicationYear?.ToString() ?? "n.d.";
+                    PendingMultiCitationEntries.Add(new SelectableCitationImportEntry(c, c.Metadata.Title, authors, year, c.RawFormat));
+                }
+                _pendingMultiCitationSourceLabel = sourceLabel;
+                _pendingMultiCitationOrigin = origin;
+                SelectedMultiCitationEntry = null;
+                PendingMultiCitationPrompt = $"\"{sourceLabel}\" contains {parsed.Candidates.Count} citation entries. Select the exact entry matching \"{SelectedReference.Title}\" ({SelectedReference.OriginalFileNameDisplay}):";
+                HasPendingMultiCitationPicker = true;
+                return;
+            }
+
+            await BuildReviewProposalForCandidateAsync(parsed.Candidates[0], sourceLabel, origin);
+        }
+        catch (Exception ex)
+        {
+            _notifications.ShowWarning("Citation metadata import failed", ex.Message);
+        }
+    }
+
+    [RelayCommand]
+    private async Task ConfirmSelectedMultiCitationEntryAsync()
+    {
+        if (SelectedMultiCitationEntry is null)
+        {
+            _notifications.ShowWarning("Select an entry", "Choose the matching citation entry from the list first.");
+            return;
+        }
+        var chosen = SelectedMultiCitationEntry.Candidate;
+        var label = _pendingMultiCitationSourceLabel ?? "Citation Metadata";
+        var origin = _pendingMultiCitationOrigin;
+        HasPendingMultiCitationPicker = false;
+        PendingMultiCitationEntries.Clear();
+        await BuildReviewProposalForCandidateAsync(chosen, label, origin);
+    }
+
+    [RelayCommand]
+    private void CancelMultiCitationPicker()
+    {
+        HasPendingMultiCitationPicker = false;
+        PendingMultiCitationEntries.Clear();
+        SelectedMultiCitationEntry = null;
+    }
+
+    private async Task BuildReviewProposalForCandidateAsync(ParsedReferenceCandidate candidate, string sourceLabel, MetadataFieldOrigin origin)
+    {
+        if (_workspaceContext.Current is null || SelectedReference is null) return;
+        var proposal = await _reconciliationService.BuildCitationImportReviewProposalForCandidateAsync(
+            _workspaceContext.Current.Id, SelectedReference.Id, candidate, sourceLabel, origin);
+
+        _pendingProposalAuthors = candidate.Metadata.Authors
+            .Select(a => new ReferenceAuthorInput(a.DisplayName, a.FamilyName, a.GivenName, a.IsOrganization, IsEditor: false))
+            .ToList();
+        PresentReviewProposal(proposal);
+    }
+
+    private void PresentReviewProposal(MetadataReviewProposalDto proposal)
+    {
+        ActiveReviewProposal = proposal;
+        ReviewFieldDiffs.Clear();
+        foreach (var d in proposal.FieldDiffs)
+        {
+            ReviewFieldDiffs.Add(new SelectableMetadataFieldDiffItem(d));
+        }
+
+        var warningTag = proposal.IdentityComparison.Relationship == PublicationIdentityRelationship.DifferentPublication
+            ? " [WARNING: Different Publication!]"
+            : proposal.IdentityComparison.HasConflictingDoi
+                ? " [WARNING: Conflicting DOI!]"
+                : string.Empty;
+
+        ReviewProposalSummary =
+            $"{proposal.ProposalSourceLabel} -> \"{SelectedReference?.Title}\" ({SelectedReference?.OriginalFileNameDisplay}) • " +
+            $"Identity: {proposal.IdentityComparison.Relationship}{warningTag} • " +
+            $"Citation Readiness: {proposal.CurrentAssessment.Status} -> {proposal.ProposedAssessment.Status}";
+        HasActiveReviewProposal = true;
+    }
+
+    [RelayCommand]
     private async Task RescanMetadataForSelectedAsync()
     {
         if (_workspaceContext.Current is null || SelectedReference is null) return;
         try
         {
             var proposal = await _reconciliationService.BuildRescanReviewProposalAsync(_workspaceContext.Current.Id, SelectedReference.Id);
-            ActiveReviewProposal = proposal;
-            HasActiveReviewProposal = true;
-            ReviewProposalSummary =
-                $"{proposal.ProposalSourceLabel} • Identity: {proposal.IdentityComparison.Relationship} • " +
-                $"Current: {proposal.CurrentAssessment.Status} -> Proposed: {proposal.ProposedAssessment.Status} ({proposal.FieldDiffs.Count} field(s) compared)";
+            _pendingProposalAuthors = null;
+            PresentReviewProposal(proposal);
         }
         catch (Exception ex)
         {
@@ -393,32 +549,46 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
         if (_workspaceContext.Current is null || ActiveReviewProposal is null) return;
         try
         {
-            var selectedFields = ActiveReviewProposal.FieldDiffs
-                .Where(d => d.RecommendedToApply && !d.IsProtectedByStrongerProvenance)
-                .ToDictionary(d => d.FieldName, d => d.ProposedValue, StringComparer.OrdinalIgnoreCase);
-
-            if (selectedFields.Count == 0)
+            // Explicit confirmation if identity differs or DOI conflicts
+            if (ActiveReviewProposal.IdentityComparison.Relationship == PublicationIdentityRelationship.DifferentPublication ||
+                ActiveReviewProposal.IdentityComparison.HasConflictingDoi)
             {
-                _notifications.Show("No updates to apply", "All existing fields are already equal or protected by stronger provenance.");
-                HasActiveReviewProposal = false;
-                ActiveReviewProposal = null;
+                var confirmed = await _dialogService.ConfirmAsync(
+                    "Confirm Conflicting Publication Metadata?",
+                    $"{ActiveReviewProposal.IdentityComparison.Explanation}\n\nAre you sure you want to apply these selected fields to \"{SelectedReference?.Title}\"?",
+                    confirmText: "Apply Anyway",
+                    cancelText: "Cancel");
+                if (!confirmed) return;
+            }
+
+            var selectedItems = ReviewFieldDiffs.Where(d => d.IsSelected).ToList();
+            if (selectedItems.Count == 0)
+            {
+                _notifications.Show("No fields selected", "Check one or more proposed fields to apply, or click Keep Current.");
                 return;
             }
+
+            var selectedFields = selectedItems.ToDictionary(d => d.Diff.FieldName, d => d.Diff.ProposedValue, StringComparer.OrdinalIgnoreCase);
+            var applyAuthors = selectedItems.Any(i => string.Equals(i.Diff.FieldName, "authors", StringComparison.OrdinalIgnoreCase))
+                ? _pendingProposalAuthors
+                : null;
 
             await _reconciliationService.ApplyMetadataReviewAsync(new ApplyMetadataReviewRequest(
                 _workspaceContext.Current.Id,
                 ActiveReviewProposal.ReferenceId,
                 ActiveReviewProposal.ExpectedConcurrencyVersion,
                 selectedFields,
-                ProposedAuthors: null,
-                AppliedOrigin: MetadataFieldOrigin.ExtractedFrontMatter,
+                ProposedAuthors: applyAuthors,
+                AppliedOrigin: selectedItems[0].Diff.ProposedOrigin,
                 MarkAsResearcherConfirmed: true));
 
             await _citationService.RefreshInlineCitationsAsync(_workspaceContext.Current.Id);
             HasActiveReviewProposal = false;
             ActiveReviewProposal = null;
+            ReviewFieldDiffs.Clear();
+            _pendingProposalAuthors = null;
             await LoadWorkspaceDataAsync();
-            _notifications.ShowSuccess("Metadata applied", $"Updated {selectedFields.Count} field(s) and refreshed inline citations.");
+            _notifications.ShowSuccess("Metadata updated", $"Updated {selectedFields.Count} field(s) on the existing reference and refreshed citations.");
         }
         catch (Exception ex)
         {
@@ -431,6 +601,8 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
     {
         HasActiveReviewProposal = false;
         ActiveReviewProposal = null;
+        ReviewFieldDiffs.Clear();
+        _pendingProposalAuthors = null;
     }
 
     [RelayCommand]
