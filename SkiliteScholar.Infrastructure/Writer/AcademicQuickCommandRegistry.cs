@@ -59,7 +59,39 @@ public sealed class AcademicQuickCommandRegistry : IAcademicQuickCommandRegistry
             new SimpleQuickCommandExecutor(
                 "/requirements", "Organize Requirements", "Structure functional and non-functional software engineering requirements.", "Software Engineering",
                 (_, _) =>
-                    "QUICK COMMAND /requirements: Organize Functional Requirements (grouped by subsystem/user role with stable IDs such as FR-01) and Non-Functional Requirements (security, performance, usability, reliability, maintainability with IDs such as NFR-01) grounded in the workspace Research Starter and project evidence. Clearly mark any unverified operational metrics as [To Be Validated].")
+                    "QUICK COMMAND /requirements: Organize Functional Requirements (grouped by subsystem/user role with stable IDs such as FR-01) and Non-Functional Requirements (security, performance, usability, reliability, maintainability with IDs such as NFR-01) grounded in the workspace Research Starter and project evidence. Clearly mark any unverified operational metrics as [To Be Validated]."),
+
+            // Phase 8: Functioning Diagram & Chart Quick Commands
+            new SimpleQuickCommandExecutor(
+                "/diagram", "Generate Diagram", "Generate a structured academic or software diagram and prepare it for direct report insertion.", "Diagrams",
+                (_, _) => "QUICK COMMAND /diagram: Generate a clear, validated software engineering or academic diagram aligned with the active workspace and target section."),
+            new SimpleQuickCommandExecutor(
+                "/flowchart", "Flowchart", "Generate a directional process or methodology flowchart.", "Diagrams",
+                (_, _) => "QUICK COMMAND /flowchart: Generate a structured flowchart with clear start/end nodes, process steps, and decision branches."),
+            new SimpleQuickCommandExecutor(
+                "/architecture", "System Architecture", "Generate a layered software system architecture diagram.", "Diagrams",
+                (_, _) => "QUICK COMMAND /architecture: Generate a layered system architecture diagram reflecting actual workspace components, interfaces, and boundaries."),
+            new SimpleQuickCommandExecutor(
+                "/uml", "UML Diagram", "Generate a valid UML Class, Component, Deployment, or State diagram.", "Diagrams",
+                (_, _) => "QUICK COMMAND /uml: Generate an authentic UML diagram (with proper stereotypes, compartments, and relationships — never a generic flowchart)."),
+            new SimpleQuickCommandExecutor(
+                "/erd", "Entity-Relationship Diagram", "Generate a relational ERD / database schema diagram with keys and cardinalities.", "Diagrams",
+                (_, _) => "QUICK COMMAND /erd: Generate an Entity-Relationship Diagram with PK/FK attributes and explicit cardinality relationships."),
+            new SimpleQuickCommandExecutor(
+                "/chart", "Data Chart", "Generate a quantitative chart strictly from provided numerical data.", "Diagrams",
+                (_, _) => "QUICK COMMAND /chart: Generate a quantitative Bar, Line, Pie, or Scatter chart using ONLY real provided workspace data — never fabricate measurements."),
+            new SimpleQuickCommandExecutor(
+                "/usecase", "UML Use Case Diagram", "Generate a UML Use Case diagram with actors, system boundary, and use cases.", "Diagrams",
+                (_, _) => "QUICK COMMAND /usecase: Generate a UML Use Case diagram with stick-figure actors, elliptical use cases, and <<include>>/<<extend>> links."),
+            new SimpleQuickCommandExecutor(
+                "/sequence", "UML Sequence Diagram", "Generate a UML Sequence diagram with lifelines and numbered interaction messages.", "Diagrams",
+                (_, _) => "QUICK COMMAND /sequence: Generate a UML Sequence diagram with clear participant lifelines and numbered sequential messages."),
+            new SimpleQuickCommandExecutor(
+                "/activity", "UML Activity Diagram", "Generate a UML Activity diagram modeling workflow control flows and decisions.", "Diagrams",
+                (_, _) => "QUICK COMMAND /activity: Generate a UML Activity diagram with clear activity states, decision nodes, and directional flows."),
+            new SimpleQuickCommandExecutor(
+                "/dfd", "Data Flow Diagram (DFD)", "Generate a Context or Level-1 Data Flow Diagram with external entities, processes, and data stores.", "Diagrams",
+                (_, _) => "QUICK COMMAND /dfd: Generate a Data Flow Diagram distinguishing external entities, numbered processes, open data stores, and labelled data flows.")
         };
 
         _executors = new Dictionary<string, IAcademicQuickCommandExecutor>(StringComparer.OrdinalIgnoreCase);
@@ -69,26 +101,7 @@ public sealed class AcademicQuickCommandRegistry : IAcademicQuickCommandRegistry
             foreach (var ex in externalExecutors) _executors[ex.Command] = ex;
         }
 
-        // Prepared extension points for Phase 8 (Diagram Studio). Not advertised until an executor is registered.
-        var phase8Planned = new[]
-        {
-            new AcademicQuickCommandDescriptor("/diagram", "Diagram", "Generate a structured software diagram.", "Diagrams", false, "Requires Diagram Studio (Phase 8)."),
-            new AcademicQuickCommandDescriptor("/flowchart", "Flowchart", "Generate a process or algorithm flowchart.", "Diagrams", false, "Requires Diagram Studio (Phase 8)."),
-            new AcademicQuickCommandDescriptor("/architecture", "Architecture Diagram", "Generate a system architecture diagram.", "Diagrams", false, "Requires Diagram Studio (Phase 8)."),
-            new AcademicQuickCommandDescriptor("/uml", "UML Diagram", "Generate a UML class, sequence, or use-case diagram.", "Diagrams", false, "Requires Diagram Studio (Phase 8)."),
-            new AcademicQuickCommandDescriptor("/erd", "Entity-Relationship Diagram", "Generate a database ERD.", "Diagrams", false, "Requires Diagram Studio (Phase 8)."),
-            new AcademicQuickCommandDescriptor("/chart", "Research Chart", "Generate a data visualization chart.", "Diagrams", false, "Requires Diagram Studio (Phase 8).")
-        };
-
-        var all = new List<AcademicQuickCommandDescriptor>(_executors.Values.Select(e => e.Descriptor));
-        foreach (var planned in phase8Planned)
-        {
-            if (!_executors.ContainsKey(planned.Command))
-            {
-                all.Add(planned);
-            }
-        }
-        _allDescriptors = all;
+        _allDescriptors = _executors.Values.Select(e => e.Descriptor).ToList();
     }
 
     public IReadOnlyList<AcademicQuickCommandDescriptor> GetAvailableCommands() =>

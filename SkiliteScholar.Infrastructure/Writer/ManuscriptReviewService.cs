@@ -180,6 +180,42 @@ public sealed partial class ManuscriptReviewService(
                 null, "Open References & Citations to complete missing author, year, venue, or DOI details.", null, utcNow));
         }
 
+        // 3b. Phase 8 Visual Artifact & Figure Integrity Checks
+        var docFigures = await db.DocumentFigureAnchors.AsNoTracking()
+            .Where(f => f.ResearchDocumentId == doc.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var diagramsById = await db.DiagramArtifacts.AsNoTracking()
+            .Where(d => d.WorkspaceId == workspaceId).ToDictionaryAsync(d => d.Id, cancellationToken).ConfigureAwait(false);
+
+        foreach (var fig in docFigures)
+        {
+            var sec = activeSections.FirstOrDefault(s => s.Id == fig.ResearchDocumentSectionId);
+            if (sec is null || (scope != ManuscriptReviewScope.FullManuscript && !scopedSections.Any(s => s.Id == sec.Id))) continue;
+            var heading = FormatHeading(sec);
+
+            if (string.IsNullOrWhiteSpace(fig.Caption))
+            {
+                detected.Add(NewFinding(workspaceId, doc.Id, sec.Id, heading, "Missing Figure Caption",
+                    ReviewSeverity.Warning, ReviewDetectionMethod.DeterministicOffline,
+                    $"An inserted figure in \"{heading}\" is missing an academic caption.",
+                    null, "Add a descriptive academic figure caption in Research Writer or Diagram Studio.", sec.ConcurrencyVersion, utcNow));
+            }
+
+            if (!fig.DiagramArtifactId.HasValue || !diagramsById.TryGetValue(fig.DiagramArtifactId.Value, out var diag))
+            {
+                detected.Add(NewFinding(workspaceId, doc.Id, sec.Id, heading, "Broken Visual Artifact Reference",
+                    ReviewSeverity.Error, ReviewDetectionMethod.DeterministicOffline,
+                    $"Figure \"{fig.Caption}\" in \"{heading}\" points to a deleted or missing Diagram Studio artifact.",
+                    null, "Re-link this figure to a valid diagram or remove the broken figure anchor.", sec.ConcurrencyVersion, utcNow));
+            }
+            else if (fig.SyncedDiagramRevision < diag.CurrentRevisionNumber)
+            {
+                detected.Add(NewFinding(workspaceId, doc.Id, sec.Id, heading, "Outdated Diagram Revision",
+                    ReviewSeverity.Warning, ReviewDetectionMethod.DeterministicOffline,
+                    $"Figure \"{fig.Caption}\" in \"{heading}\" displays Revision {fig.SyncedDiagramRevision}, while Diagram Studio has Revision {diag.CurrentRevisionNumber}.",
+                    null, "Click Update Diagram in Research Writer to synchronize the latest revision.", sec.ConcurrencyVersion, utcNow));
+            }
+        }
+
         // 4. Research Starter alignment checks (FullManuscript scope)
         if (scope == ManuscriptReviewScope.FullManuscript && starter is not null)
         {

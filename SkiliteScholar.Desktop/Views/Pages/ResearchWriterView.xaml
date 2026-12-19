@@ -194,6 +194,11 @@
                                 MinHeight="30" Padding="10,4" Margin="0,0,6,0"
                                 Command="{Binding OpenVersionHistoryTabCommand}"
                                 ToolTip="Open Document Version History, Diff &amp; Restore" />
+                        <Button Content="Figures"
+                                Style="{StaticResource Button.Secondary}"
+                                MinHeight="30" Padding="10,4" Margin="0,0,6,0"
+                                Command="{Binding OpenFiguresTabCommand}"
+                                ToolTip="Insert linked Diagram Studio figures and List of Figures" />
                         <Button Content="Context &amp; Drafts"
                                 Style="{StaticResource Button.Secondary}"
                                 MinHeight="30" Padding="10,4" Margin="0,0,6,0"
@@ -1282,6 +1287,57 @@
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </TabItem>
+
+                        <!-- TAB 5: Linked Diagram Studio Figures & List of Figures -->
+                        <TabItem Header="Figures">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12">
+                                <StackPanel>
+                                    <TextBlock Text="Insert Linked Diagram" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource Brush.Text.Primary}" Margin="0,0,0,4" />
+                                    <ComboBox ItemsSource="{Binding WorkspaceDiagrams}" SelectedItem="{Binding SelectedDiagramToInsert, Mode=TwoWay}" DisplayMemberPath="Title" Margin="0,0,0,6" />
+                                    <WrapPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                        <Button Content="Insert Diagram" Style="{StaticResource Button.Primary}" MinHeight="28" Padding="10,3" Margin="0,0,6,6" IsEnabled="{Binding CanEdit}" Command="{Binding InsertExistingDiagramIntoSectionCommand}" />
+                                        <Button Content="Open Diagram Studio" Style="{StaticResource Button.Secondary}" MinHeight="28" Padding="9,3" Margin="0,0,0,6" Command="{Binding OpenDiagramStudioCommand}" />
+                                    </WrapPanel>
+
+                                    <TextBlock Text="Figures in Current Section" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,6" />
+                                    <ItemsControl ItemsSource="{Binding SectionFigures}" Margin="0,0,0,10">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,6">
+                                                    <StackPanel>
+                                                        <TextBlock FontWeight="SemiBold" FontSize="11.5" Foreground="{DynamicResource Brush.Accent}">
+                                                            <Run Text="{Binding FigureNumberLabel, Mode=OneWay}" />
+                                                            <Run Text=": " />
+                                                            <Run Text="{Binding Caption, Mode=OneWay}" />
+                                                        </TextBlock>
+                                                        <TextBlock FontSize="10.5" Foreground="{DynamicResource Brush.Text.Secondary}">
+                                                            <Run Text="Synced Rev " />
+                                                            <Run Text="{Binding SyncedDiagramRevision, Mode=OneWay}" />
+                                                            <Run Text=" / Latest Rev " />
+                                                            <Run Text="{Binding LatestDiagramRevision, Mode=OneWay}" />
+                                                        </TextBlock>
+                                                        <WrapPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                                            <Button Content="Update Diagram" Style="{StaticResource Button.Secondary}" FontSize="10.5" MinHeight="24" Padding="7,1" Margin="0,0,5,0"
+                                                                    Command="{Binding DataContext.SyncFigureToLatestCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                                            <Button Content="Remove" Style="{StaticResource WriterToolbarButton}" FontSize="10.5" MinHeight="24" Padding="6,1"
+                                                                    Command="{Binding DataContext.RemoveSectionFigureCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                                        </WrapPanel>
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <Border Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8" Padding="10">
+                                        <StackPanel>
+                                            <TextBlock Text="List of Figures" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource Brush.Text.Primary}" Margin="0,0,0,6" />
+                                            <TextBlock Text="{Binding ListOfFiguresPreviewText}" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,8" />
+                                            <Button Content="Insert List of Figures" Style="{StaticResource Button.Secondary}" MinHeight="28" Padding="9,3" IsEnabled="{Binding CanEdit}" Command="{Binding InsertListOfFiguresIntoSectionCommand}" />
+                                        </StackPanel>
+                                    </Border>
                                 </StackPanel>
                             </ScrollViewer>
                         </TabItem>

@@ -329,11 +329,10 @@ public sealed class SectionAiDraftAssistantTests
     }
 
     [Fact]
-    public void QuickCommandRegistry_OnlyAdvertisesFunctioningExecutors_AndKeepsPhase8CommandsUnavailable()
+    public void QuickCommandRegistry_AdvertisesAllFunctioningAcademicAndPhase8DiagramExecutors()
     {
         var registry = new AcademicQuickCommandRegistry();
         var available = registry.GetAvailableCommands().Select(c => c.Command).ToList();
-        var all = registry.GetAllRegisteredCommands();
 
         Assert.Contains("/cite", available);
         Assert.Contains("/table", available);
@@ -342,19 +341,22 @@ public sealed class SectionAiDraftAssistantTests
         Assert.Contains("/objectives", available);
         Assert.Contains("/requirements", available);
 
-        // Diagram commands MUST NOT be advertised until Phase 8 is implemented
-        Assert.DoesNotContain("/diagram", available);
-        Assert.DoesNotContain("/flowchart", available);
-        Assert.DoesNotContain("/architecture", available);
-        Assert.DoesNotContain("/uml", available);
-        Assert.DoesNotContain("/erd", available);
-        Assert.DoesNotContain("/chart", available);
+        // Phase 8 diagram executors are now functioning and advertised
+        Assert.Contains("/diagram", available);
+        Assert.Contains("/flowchart", available);
+        Assert.Contains("/architecture", available);
+        Assert.Contains("/uml", available);
+        Assert.Contains("/erd", available);
+        Assert.Contains("/chart", available);
+        Assert.Contains("/usecase", available);
+        Assert.Contains("/sequence", available);
+        Assert.Contains("/activity", available);
+        Assert.Contains("/dfd", available);
 
-        // Prepared extension contracts exist in GetAllRegisteredCommands as IsAvailable == false
-        Assert.Equal(12, all.Count);
-        Assert.Contains(all, c => c.Command == "/diagram" && !c.IsAvailable);
         Assert.NotNull(registry.ResolveExecutor("/matrix"));
-        Assert.Null(registry.ResolveExecutor("/diagram"));
+        Assert.NotNull(registry.ResolveExecutor("/architecture"));
+        Assert.NotNull(registry.ResolveExecutor("/erd"));
+        Assert.NotNull(registry.ResolveExecutor("/usecase"));
     }
 
     [Fact]

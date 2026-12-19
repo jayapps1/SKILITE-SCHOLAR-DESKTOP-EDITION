@@ -33,6 +33,7 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
@@ -51,8 +52,10 @@
                         <TextBlock Text="{Binding LibrarySummaryText}" FontSize="12.5" Foreground="{DynamicResource Brush.Text.Primary}" Margin="0,3,0,0" />
                     </StackPanel>
                     <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Content="+ Add Reference" Style="{StaticResource Button.Primary}" MinHeight="32" Padding="12,4" Margin="0,0,6,0" Command="{Binding StartNewReferenceCommand}" />
+                        <Button Content="+ Add Reference" Style="{StaticResource Button.Primary}" MinHeight="32" Padding="12,4" Margin="0,0,6,0" Command="{Binding OpenAddReferencePanelCommand}" />
+                        <Button Content="Upload Paper" Style="{StaticResource Button.Secondary}" MinHeight="32" Padding="10,4" Margin="0,0,6,0" Command="{Binding UploadAcademicPapersCommand}" />
                         <Button Content="Import (.bib/.ris/.enw/.json)" Style="{StaticResource Button.Secondary}" MinHeight="32" Padding="10,4" Margin="0,0,6,0" Command="{Binding ImportReferencesFileCommand}" />
+                        <Button Content="Check Duplicates" Style="{StaticResource Button.Secondary}" MinHeight="32" Padding="10,4" Margin="0,0,6,0" Command="{Binding OpenDuplicatesTabCommand}" />
                         <Button Content="Export BibTeX" Style="{StaticResource Button.Secondary}" MinHeight="32" Padding="10,4" Margin="0,0,6,0" Command="{Binding ExportBibTeXCommand}" />
                         <Button Content="Export RIS" Style="{StaticResource Button.Secondary}" MinHeight="32" Padding="10,4" Margin="0,0,6,0" Command="{Binding ExportRisCommand}" />
                         <Button Content="Open Writer" Style="{StaticResource Button.Secondary}" MinHeight="32" Padding="10,4" Command="{Binding OpenResearchWriterCommand}" />
@@ -60,8 +63,60 @@
                 </Grid>
             </Border>
 
-            <!-- Import Preview Banner -->
+            <!-- Functional Add Reference Modal / Drawer Panel -->
             <Border Grid.Row="1"
+                    Visibility="{Binding IsAddReferencePanelOpen, Converter={StaticResource BoolToVisibility}}"
+                    Background="{DynamicResource Brush.SurfaceAlt}"
+                    BorderBrush="{DynamicResource Brush.AccentSubtleBorder}"
+                    BorderThickness="0,0,0,2"
+                    Padding="18,14">
+                <StackPanel>
+                    <Grid Margin="0,0,0,10">
+                        <StackPanel>
+                            <TextBlock Text="Add Reference to Active Workspace" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text.Primary}" />
+                            <TextBlock FontSize="12" Foreground="{DynamicResource Brush.Text.Secondary}">
+                                <Run Text="Active workspace: " />
+                                <Run Text="{Binding WorkspaceTitle, Mode=OneWay}" FontWeight="SemiBold" />
+                                <Run Text=" · Uploaded papers are synchronized automatically with Sources &amp; Evidence." />
+                            </TextBlock>
+                        </StackPanel>
+                        <Button Content="Close" Style="{StaticResource Button.Secondary}" MinHeight="28" Padding="10,3" HorizontalAlignment="Right" VerticalAlignment="Top" Command="{Binding CloseAddReferencePanelCommand}" />
+                    </Grid>
+
+                    <WrapPanel Orientation="Horizontal" Margin="0,0,0,8">
+                        <Button Content="Upload Academic Paper (PDF / DOCX / TXT) — Recommended"
+                                Style="{StaticResource Button.Primary}" MinHeight="34" Padding="14,5" Margin="0,0,8,6"
+                                Command="{Binding UploadAcademicPapersCommand}" />
+                        <Button Content="Import BibTeX / RIS / EndNote / JSON"
+                                Style="{StaticResource Button.Secondary}" MinHeight="34" Padding="12,5" Margin="0,0,8,6"
+                                Command="{Binding ImportReferencesFileCommand}" />
+                        <Button Content="Enter Reference Manually"
+                                Style="{StaticResource Button.Secondary}" MinHeight="34" Padding="12,5" Margin="0,0,8,6"
+                                Command="{Binding StartNewReferenceCommand}" />
+                        <Button Content="View Sources &amp; Evidence Library"
+                                Style="{StaticResource Button.Secondary}" MinHeight="34" Padding="12,5" Margin="0,0,0,6"
+                                Command="{Binding OpenSourcesEvidenceCommand}" />
+                    </WrapPanel>
+
+                    <Grid MaxWidth="620" HorizontalAlignment="Left">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox Grid.Column="0" Text="{Binding QuickDoiOrTitleSearch, UpdateSourceTrigger=PropertyChanged}" Height="30" Margin="0,0,8,0"
+                                 ToolTip="Search Crossref &amp; OpenAlex by DOI, ISBN, or publication title" />
+                        <Button Grid.Column="1" Content="Search DOI / Title" Style="{StaticResource Button.Secondary}" MinHeight="30" Padding="12,4"
+                                Command="{Binding QuickLookupAndAddFromDoiCommand}" />
+                    </Grid>
+
+                    <TextBlock Text="{Binding AddReferenceUploadStatus}"
+                               Visibility="{Binding AddReferenceUploadStatus, Converter={StaticResource NullToVisibility}}"
+                               FontSize="12" Margin="0,8,0,0" Foreground="{DynamicResource Brush.Accent}" />
+                </StackPanel>
+            </Border>
+
+            <!-- Import Preview Banner -->
+            <Border Grid.Row="2"
                     Visibility="{Binding HasPendingImportPreview, Converter={StaticResource BoolToVisibility}}"
                     Background="{DynamicResource Brush.InfoSubtle}"
                     BorderBrush="{DynamicResource Brush.InfoBorder}"
@@ -81,7 +136,7 @@
             </Border>
 
             <!-- Tabbed Workspace: Library | Bibliography & Diagnostics | Duplicates -->
-            <TabControl Grid.Row="2" Background="Transparent" BorderThickness="0" Padding="14">
+            <TabControl Grid.Row="3" SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}" Background="Transparent" BorderThickness="0" Padding="14">
                 <!-- TAB 1: Reference Library & Inspector -->
                 <TabItem Header="Reference Library">
                     <Grid Margin="0,8,0,0">
@@ -143,13 +198,17 @@
                         <Border Grid.Column="2" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8" Padding="14">
                             <ScrollViewer VerticalScrollBarVisibility="Auto">
                                 <StackPanel>
-                                    <Grid Margin="0,0,0,10">
+                                    <Grid Margin="0,0,0,6">
                                         <TextBlock Text="Reference Metadata Inspector" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text.Primary}" VerticalAlignment="Center" />
-                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                            <Button Content="Save" Style="{StaticResource Button.Primary}" MinHeight="30" Padding="12,4" Margin="0,0,6,0" Command="{Binding SaveEditedReferenceCommand}" />
-                                            <Button Content="Delete" Style="{StaticResource Button.Danger}" MinHeight="30" Padding="10,4" Command="{Binding DeleteSelectedReferenceCommand}" />
-                                        </StackPanel>
+                                        <WrapPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                            <Button Content="Attach Paper" Style="{StaticResource Button.Secondary}" MinHeight="28" Padding="9,3" Margin="0,0,5,0" Command="{Binding AttachPaperToSelectedReferenceCommand}" />
+                                            <Button Content="Open Paper Folder" Style="{StaticResource Button.Secondary}" MinHeight="28" Padding="9,3" Margin="0,0,5,0" Command="{Binding ViewOriginalPaperCommand}" />
+                                            <Button Content="Archive" Style="{StaticResource Button.Secondary}" MinHeight="28" Padding="9,3" Margin="0,0,5,0" Command="{Binding ArchiveSelectedReferenceCommand}" />
+                                            <Button Content="Save" Style="{StaticResource Button.Primary}" MinHeight="28" Padding="12,3" Margin="0,0,5,0" Command="{Binding SaveEditedReferenceCommand}" />
+                                            <Button Content="Delete" Style="{StaticResource Button.Danger}" MinHeight="28" Padding="10,3" Command="{Binding DeleteSelectedReferenceCommand}" />
+                                        </WrapPanel>
                                     </Grid>
+                                    <TextBlock Text="{Binding EditorModeBanner}" FontSize="11.5" Foreground="{DynamicResource Brush.Accent}" Margin="0,0,0,10" TextWrapping="Wrap" />
 
                                     <TextBlock Text="Title" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,3" />
                                     <TextBox Text="{Binding EditTitle, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" />

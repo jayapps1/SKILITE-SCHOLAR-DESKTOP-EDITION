@@ -5,8 +5,10 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
+using SkiliteScholar.Application.Abstractions.Platform;
 using SkiliteScholar.Application.Citations;
 using SkiliteScholar.Application.Navigation;
+using SkiliteScholar.Application.Sources;
 using SkiliteScholar.Application.Workspaces;
 using SkiliteScholar.Desktop.Services;
 using SkiliteScholar.Domain.Sources;
@@ -16,17 +18,19 @@ namespace SkiliteScholar.Desktop.ViewModels.Pages;
 
 /// <summary>
 /// Unified workspace-scoped References &amp; Citations ViewModel.
-/// Replaces the placeholder with full reference management, BibTeX/RIS/EndNote/JSON import &amp; export,
-/// duplicate detection &amp; lossless merging, Crossref/OpenAlex enrichment preview,
-/// multi-style citation previews (IEEE, APA 7th, Harvard, Vancouver), and bibliography diagnostics.
+/// Connects directly to IAcademicSourceService (for canonical PDF/DOCX/TXT paper upload, content-hash duplicate detection,
+/// text/metadata extraction, attaching/viewing papers, and archiving) and IUnifiedReferenceLibraryService
+/// so References &amp; Citations and Sources &amp; Evidence always stay 100% synchronized.
 /// </summary>
 public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDisposable
 {
     private readonly IWorkspaceContext _workspaceContext;
+    private readonly IAcademicSourceService _sourceService;
     private readonly IUnifiedReferenceLibraryService _referenceLibrary;
     private readonly IDocumentCitationService _citationService;
     private readonly ICitationFormattingEngine _formattingEngine;
     private readonly IScholarlyMetadataEnrichmentService _enrichmentService;
+    private readonly IFolderLauncher _folderLauncher;
     private readonly INavigationService _navigationService;
     private readonly IDialogService _dialogService;
     private readonly INotificationService _notifications;
@@ -35,10 +39,12 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
 
     public ReferencesCitationsViewModel(
         IWorkspaceContext workspaceContext,
+        IAcademicSourceService sourceService,
         IUnifiedReferenceLibraryService referenceLibrary,
         IDocumentCitationService citationService,
         ICitationFormattingEngine formattingEngine,
         IScholarlyMetadataEnrichmentService enrichmentService,
+        IFolderLauncher folderLauncher,
         INavigationService navigationService,
         IDialogService dialogService,
         INotificationService notifications,
@@ -46,10 +52,12 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
         : base(AppRoutes.ReferencesCitations)
     {
         _workspaceContext = workspaceContext;
+        _sourceService = sourceService;
         _referenceLibrary = referenceLibrary;
         _citationService = citationService;
         _formattingEngine = formattingEngine;
         _enrichmentService = enrichmentService;
+        _folderLauncher = folderLauncher;
         _navigationService = navigationService;
         _dialogService = dialogService;
         _notifications = notifications;
@@ -74,9 +82,16 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
     [ObservableProperty] public partial bool HasActiveWorkspace { get; set; }
     [ObservableProperty] public partial string WorkspaceTitle { get; set; } = string.Empty;
     [ObservableProperty] public partial string SearchQuery { get; set; } = string.Empty;
+    [ObservableProperty] public partial int SelectedTabIndex { get; set; }
     [ObservableProperty] public partial CitationStyleOption ActiveCitationStyle { get; set; } = CitationStyleOption.IEEE;
     [ObservableProperty] public partial string LibrarySummaryText { get; set; } = "0 references";
     [ObservableProperty] public partial string FormattedBibliographyText { get; set; } = "No references cited yet.";
+    [ObservableProperty] public partial string EditorModeBanner { get; set; } = "Select a reference or click + Add Reference.";
+
+    // Professional Add Reference modal/panel state
+    [ObservableProperty] public partial bool IsAddReferencePanelOpen { get; set; }
+    [ObservableProperty] public partial string AddReferenceUploadStatus { get; set; } = string.Empty;
+    [ObservableProperty] public partial string QuickDoiOrTitleSearch { get; set; } = string.Empty;
 
     [ObservableProperty] public partial WorkspaceReferenceDto? SelectedReference { get; set; }
     [ObservableProperty] public partial bool IsEditingReference { get; set; }
@@ -145,6 +160,7 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
         SelectedReferenceHarvardPreview = _formattingEngine.FormatBibliographyEntry(CitationStyleOption.Harvard, value);
         SelectedReferenceVancouverPreview = _formattingEngine.FormatBibliographyEntry(CitationStyleOption.Vancouver, value, 1);
         EnrichmentQuery = !string.IsNullOrWhiteSpace(value.Doi) ? value.Doi : value.Title;
+        EditorModeBanner = $"Editing reference ({value.AttachmentBadge} · {value.RagEligibilityBadge} · {value.Completeness.ScorePercent}% metadata)";
     }
 
     [RelayCommand]
@@ -200,9 +216,185 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
         }, "Loading reference library…", "Could not load references for this workspace.", _logger);
     }
 
+    /// <summary>
+    /// Opens the functional Add Reference panel with Upload Paper (default), Import BibTeX/RIS/EndNote/JSON,
+    /// Search DOI/Title, Enter Manually, and Existing Sources sync.
+    /// </summary>
+    [RelayCommand]
+    private void OpenAddReferencePanel()
+    {
+        if (_workspaceContext.Current is null)
+        {
+            _notifications.ShowWarning("No active workspace", "Select a research workspace before adding references.");
+            return;
+        }
+
+        AddReferenceUploadStatus = string.Empty;
+        IsAddReferencePanelOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseAddReferencePanel()
+    {
+        IsAddReferencePanelOpen = false;
+    }
+
+    /// <summary>
+    /// Recommended default Add Reference flow: upload one or more PDF, DOCX, or TXT academic papers
+    /// through the canonical IAcademicSourceService (shared with Sources &amp; Evidence).
+    /// </summary>
+    [RelayCommand]
+    private async Task UploadAcademicPapersAsync()
+    {
+        if (_workspaceContext.Current is null)
+        {
+            _notifications.ShowWarning("No active workspace", "Select a research workspace before uploading papers.");
+            return;
+        }
+
+        var dialog = new OpenFileDialog
+        {
+            Title = "Upload Academic Papers (PDF, DOCX, TXT)",
+            Filter = "Academic Documents (*.pdf;*.docx;*.txt)|*.pdf;*.docx;*.txt|PDF Files (*.pdf)|*.pdf|Word Documents (*.docx)|*.docx|Text Files (*.txt)|*.txt",
+            Multiselect = true
+        };
+        if (dialog.ShowDialog() != true || dialog.FileNames.Length == 0) return;
+
+        await UploadAcademicPaperPathsAsync(dialog.FileNames);
+    }
+
+    /// <summary>Testable entry point for uploading one or more paper paths (used by both file picker and drag-and-drop).</summary>
+    public async Task<IReadOnlyList<SourceImportItemResult>> UploadAcademicPaperPathsAsync(IReadOnlyList<string> filePaths)
+    {
+        if (_workspaceContext.Current is null || filePaths.Count == 0) return [];
+        var wsId = _workspaceContext.Current.Id;
+
+        AddReferenceUploadStatus = $"Validating and importing {filePaths.Count} paper(s)…";
+        var progress = new Progress<SourceImportProgress>(p =>
+            AddReferenceUploadStatus = $"{p.StageMessage}: {p.CurrentFileName} ({p.CompletedCount}/{p.TotalCount})");
+
+        var results = await _sourceService.ImportFilesAsync(wsId, filePaths, allowDuplicateImport: false, progress);
+        var succeeded = results.Where(r => r.Succeeded).ToList();
+        var duplicates = results.Where(r => r.SkippedAsDuplicate || (r.DuplicateMatch is not null && !r.Succeeded)).ToList();
+        var failed = results.Where(r => !r.Succeeded && !r.SkippedAsDuplicate && r.DuplicateMatch is null).ToList();
+
+        IsAddReferencePanelOpen = false;
+        SelectedTabIndex = 0;
+        await LoadWorkspaceDataAsync();
+
+        if (succeeded.Count > 0)
+        {
+            var firstId = succeeded[0].AcademicSourceId;
+            if (firstId.HasValue)
+            {
+                SelectedReference = References.FirstOrDefault(r => r.Id == firstId.Value);
+            }
+            _notifications.ShowSuccess(
+                "Academic paper(s) added",
+                $"Uploaded {succeeded.Count} paper(s) into {WorkspaceTitle}. Now available in both References & Citations and Sources & Evidence. Review extracted metadata on the right.");
+        }
+
+        if (duplicates.Count > 0)
+        {
+            _notifications.ShowWarning(
+                "Duplicate paper(s) detected",
+                $"{duplicates.Count} file(s) already exist in this workspace (matched by content hash or metadata) and were skipped.");
+        }
+
+        if (failed.Count > 0)
+        {
+            _notifications.ShowWarning(
+                "Some uploads could not be processed",
+                string.Join("; ", failed.Select(f => $"{Path.GetFileName(f.SourceFilePath)}: {f.ErrorMessage}")));
+        }
+
+        AddReferenceUploadStatus = string.Empty;
+        return results;
+    }
+
+    [RelayCommand]
+    private async Task AttachPaperToSelectedReferenceAsync()
+    {
+        if (_workspaceContext.Current is null || SelectedReference is null)
+        {
+            _notifications.ShowWarning("Select a reference", "Select an existing reference first to attach a PDF, DOCX, or TXT paper.");
+            return;
+        }
+
+        var dialog = new OpenFileDialog
+        {
+            Title = $"Attach Paper to \"{SelectedReference.Title}\"",
+            Filter = "Academic Documents (*.pdf;*.docx;*.txt)|*.pdf;*.docx;*.txt",
+            Multiselect = false
+        };
+        if (dialog.ShowDialog() != true) return;
+
+        try
+        {
+            await _sourceService.AttachOrReplaceDocumentAsync(_workspaceContext.Current.Id, SelectedReference.Id, dialog.FileName, "Attached via References & Citations");
+            _notifications.ShowSuccess("Paper attached", $"Attached {Path.GetFileName(dialog.FileName)} and extracted searchable text.");
+            await LoadWorkspaceDataAsync();
+        }
+        catch (Exception ex)
+        {
+            _notifications.ShowWarning("Could not attach paper", ex.Message);
+        }
+    }
+
+    [RelayCommand]
+    private async Task ViewOriginalPaperAsync()
+    {
+        if (_workspaceContext.Current is null || SelectedReference is null) return;
+        try
+        {
+            var detail = await _sourceService.GetByIdAsync(_workspaceContext.Current.Id, SelectedReference.Id);
+            var fullPath = detail?.ManagedFileFullPath;
+            if (string.IsNullOrWhiteSpace(fullPath) || !File.Exists(fullPath))
+            {
+                _notifications.ShowWarning("No paper attached", "This reference is metadata-only. Click Attach Paper to link a PDF, DOCX, or TXT file.");
+                return;
+            }
+            if (!_folderLauncher.TryOpenFolder(Path.GetDirectoryName(fullPath)!, out var err))
+            {
+                _notifications.ShowWarning("Could not open paper folder", err ?? string.Empty);
+            }
+        }
+        catch (Exception ex)
+        {
+            _notifications.ShowWarning("Could not open paper", ex.Message);
+        }
+    }
+
+    [RelayCommand]
+    private async Task ArchiveSelectedReferenceAsync()
+    {
+        if (_workspaceContext.Current is null || SelectedReference is null) return;
+        var target = SelectedReference;
+        var ok = await _dialogService.ConfirmAsync(
+            "Archive reference?",
+            $"Archive \"{target.Title}\"? It will be hidden from active search while preserving its record and any existing citations.",
+            "Archive",
+            "Cancel");
+        if (!ok) return;
+
+        try
+        {
+            await _sourceService.ArchiveSourceAsync(_workspaceContext.Current.Id, target.Id);
+            _notifications.ShowSuccess("Reference archived", $"Archived \"{target.Title}\".");
+            await LoadWorkspaceDataAsync();
+        }
+        catch (Exception ex)
+        {
+            _notifications.ShowWarning("Could not archive reference", ex.Message);
+        }
+    }
+
     [RelayCommand]
     private void StartNewReference()
     {
+        IsAddReferencePanelOpen = false;
+        SelectedTabIndex = 0;
+        SelectedReference = null;
         EditReferenceId = null;
         EditTitle = string.Empty;
         EditAuthorsText = string.Empty;
@@ -224,6 +416,45 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
         EditAbstract = string.Empty;
         EditVerificationStatus = EvidenceVerificationStatus.Unverified;
         IsEditingReference = true;
+        EditorModeBanner = $"Creating NEW manual reference in \"{WorkspaceTitle}\" — enter details below and click Save.";
+    }
+
+    [RelayCommand]
+    private async Task QuickLookupAndAddFromDoiAsync()
+    {
+        if (string.IsNullOrWhiteSpace(QuickDoiOrTitleSearch)) return;
+        EnrichmentQuery = QuickDoiOrTitleSearch.Trim();
+        IsAddReferencePanelOpen = false;
+        SelectedTabIndex = 0;
+        await SearchScholarlyEnrichmentAsync();
+    }
+
+    [RelayCommand]
+    private async Task AddEnrichmentCandidateAsNewReferenceAsync(ScholarlyMetadataCandidateDto? candidate)
+    {
+        if (_workspaceContext.Current is null || candidate is null) return;
+        var saved = await _referenceLibrary.SaveReferenceAsync(new SaveReferenceRequest(
+            WorkspaceId: _workspaceContext.Current.Id,
+            ReferenceId: null,
+            Title: candidate.Title,
+            SourceType: candidate.SourceType,
+            Authors: candidate.Authors,
+            PublicationYear: candidate.PublicationYear,
+            JournalOrConference: candidate.JournalOrConference,
+            Publisher: candidate.Publisher,
+            Volume: candidate.Volume,
+            Issue: candidate.Issue,
+            PageRange: candidate.PageRange,
+            Doi: candidate.Doi,
+            Isbn: candidate.Isbn,
+            Issn: candidate.Issn,
+            Url: candidate.Url,
+            Abstract: candidate.Abstract,
+            VerificationStatus: EvidenceVerificationStatus.Verified,
+            ProvenanceOverride: MetadataProvenance.EnrichedScholarly));
+        _notifications.ShowSuccess("Reference added", $"Added \"{saved.Title}\" from {candidate.ProviderName}.");
+        await LoadWorkspaceDataAsync();
+        SelectedReference = References.FirstOrDefault(r => r.Id == saved.Id);
     }
 
     [RelayCommand]
@@ -267,7 +498,9 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
                 Institution: EditInstitution,
                 VerificationStatus: EditVerificationStatus));
 
-            _notifications.ShowSuccess("Reference saved", $"Saved \"{saved.Title}\".");
+            // Refresh live inline citations in Research Writer whenever reference metadata changes!
+            await _citationService.RefreshInlineCitationsAsync(_workspaceContext.Current.Id);
+            _notifications.ShowSuccess("Reference saved", $"Saved \"{saved.Title}\" and refreshed citations.");
             await LoadWorkspaceDataAsync();
             SelectedReference = References.FirstOrDefault(r => r.Id == saved.Id);
         }
@@ -322,6 +555,7 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
     private async Task ImportReferencesFileAsync()
     {
         if (_workspaceContext.Current is null) return;
+        IsAddReferencePanelOpen = false;
         var dialog = new OpenFileDialog
         {
             Title = "Import References (BibTeX, RIS, EndNote Tagged, JSON)",
@@ -394,6 +628,14 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
     }
 
     [RelayCommand]
+    private void OpenDuplicatesTab()
+    {
+        IsAddReferencePanelOpen = false;
+        SelectedTabIndex = 2;
+        _ = LoadWorkspaceDataAsync();
+    }
+
+    [RelayCommand]
     private async Task MergeDuplicateGroupAsync(DuplicateReferenceGroupDto? group)
     {
         if (_workspaceContext.Current is null || group is null || group.References.Count < 2) return;
@@ -411,6 +653,7 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
         var result = await _referenceLibrary.MergeReferencesAsync(_workspaceContext.Current.Id, primary.Id, secondaries);
         if (result.Succeeded)
         {
+            await _citationService.RefreshInlineCitationsAsync(_workspaceContext.Current.Id);
             _notifications.ShowSuccess("Duplicates merged", $"Merged {result.MergedCount} duplicate(s) and preserved {result.ReassignedCitationsCount} citation(s).");
             await LoadWorkspaceDataAsync();
         }
@@ -427,7 +670,7 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
             var results = await _enrichmentService.SearchAsync(EnrichmentQuery);
             foreach (var c in results) EnrichmentCandidates.Add(c);
             EnrichmentStatusText = results.Count > 0
-                ? $"Found {results.Count} candidate(s). Review before applying to your reference."
+                ? $"Found {results.Count} candidate(s). Review before applying or adding."
                 : "No matching records returned by Crossref or OpenAlex.";
         }
         catch (Exception ex)
@@ -439,7 +682,13 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
     [RelayCommand]
     private async Task ApplyEnrichmentCandidateAsync(ScholarlyMetadataCandidateDto? candidate)
     {
-        if (_workspaceContext.Current is null || SelectedReference is null || candidate is null) return;
+        if (_workspaceContext.Current is null || candidate is null) return;
+        if (SelectedReference is null)
+        {
+            await AddEnrichmentCandidateAsNewReferenceAsync(candidate);
+            return;
+        }
+
         var ok = await _dialogService.ConfirmAsync(
             "Apply enriched metadata?",
             $"Fill missing bibliographic fields on \"{SelectedReference.Title}\" using {candidate.ProviderName} result \"{candidate.Title}\"?",
@@ -448,6 +697,7 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
         if (!ok) return;
 
         await _referenceLibrary.ApplyEnrichmentCandidateAsync(_workspaceContext.Current.Id, SelectedReference.Id, candidate, overwriteNonEmptyFields: false);
+        await _citationService.RefreshInlineCitationsAsync(_workspaceContext.Current.Id);
         _notifications.ShowSuccess("Metadata enriched", "Updated reference record and marked verified.");
         await LoadWorkspaceDataAsync();
     }
@@ -468,6 +718,7 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
     }
 
     [RelayCommand] private void OpenWorkspaces() => _navigationService.NavigateTo(AppRoutes.Workspaces);
+    [RelayCommand] private void OpenSourcesEvidence() => _navigationService.NavigateTo(AppRoutes.SourcesEvidence);
     [RelayCommand] private void OpenResearchWriter() => _navigationService.NavigateTo(AppRoutes.ResearchWriter);
 
     private void LoadReferenceIntoEditor(WorkspaceReferenceDto r)
@@ -497,6 +748,7 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
 
     private async void OnWorkspaceChanged(object? sender, EventArgs e)
     {
+        IsAddReferencePanelOpen = false;
         HasPendingImportPreview = false;
         PendingImportPreview = null;
         EnrichmentCandidates.Clear();

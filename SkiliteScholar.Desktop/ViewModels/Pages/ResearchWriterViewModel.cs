@@ -7,6 +7,7 @@ using SkiliteScholar.Application.AI;
 using SkiliteScholar.Application.Assistant;
 using SkiliteScholar.Application.Auth;
 using SkiliteScholar.Application.Citations;
+using SkiliteScholar.Application.Diagrams;
 using SkiliteScholar.Application.Navigation;
 using SkiliteScholar.Application.ResearchStarter;
 using SkiliteScholar.Application.Templates;
@@ -86,6 +87,8 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
     private readonly IDocumentVersionService _versionService;
     private readonly IManuscriptReviewService _reviewService;
     private readonly IResearchTraceabilityService _traceabilityService;
+    private readonly IDiagramStudioService _diagramStudioService;
+    private readonly IDocumentFigureService _documentFigureService;
     private readonly ICurrentUserContext _currentUser;
     private readonly IFeatureAccessPolicy _featureAccess;
     private readonly INavigationService _navigationService;
@@ -114,6 +117,8 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         IDocumentVersionService versionService,
         IManuscriptReviewService reviewService,
         IResearchTraceabilityService traceabilityService,
+        IDiagramStudioService diagramStudioService,
+        IDocumentFigureService documentFigureService,
         ICurrentUserContext currentUser,
         IFeatureAccessPolicy featureAccess,
         INavigationService navigationService,
@@ -136,6 +141,8 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         _versionService = versionService;
         _reviewService = reviewService;
         _traceabilityService = traceabilityService;
+        _diagramStudioService = diagramStudioService;
+        _documentFigureService = documentFigureService;
         _currentUser = currentUser;
         _featureAccess = featureAccess;
         _navigationService = navigationService;
@@ -578,6 +585,7 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         await LoadAiDraftContextForSectionAsync(workspaceId, sectionId);
         await RefreshSectionCitationsAndBibliographyAsync(workspaceId);
         await LoadReviewAndVersionsAsync(workspaceId);
+        await LoadFiguresAndDiagramsAsync(workspaceId);
     }
 
     private void BuildOutlineTree(IReadOnlyList<ResearchDocumentSectionSummaryDto> sections)

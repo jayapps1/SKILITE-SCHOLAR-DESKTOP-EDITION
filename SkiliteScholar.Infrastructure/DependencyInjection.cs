@@ -17,8 +17,10 @@ using SkiliteScholar.Application.Sources;
 using SkiliteScholar.Application.Templates;
 using SkiliteScholar.Application.Workspaces;
 using SkiliteScholar.Application.Citations;
+using SkiliteScholar.Application.Diagrams;
 using SkiliteScholar.Application.Writer;
 using SkiliteScholar.Infrastructure.Citations;
+using SkiliteScholar.Infrastructure.Diagrams;
 using SkiliteScholar.Domain.AI;
 using SkiliteScholar.Infrastructure.AI;
 using SkiliteScholar.Infrastructure.AI.Adapters;
@@ -198,6 +200,11 @@ public static class DependencyInjection
         services.AddSingleton<IResearchTraceabilityService, ResearchTraceabilityService>();
         services.AddSingleton<IAcademicQuickCommandRegistry, AcademicQuickCommandRegistry>();
         services.AddSingleton<ISectionAiDraftService, SectionAiDraftService>();
+
+        // Phase 8: Intelligent Diagram Studio, Native Vector Rendering & Dynamic Document Figures
+        services.AddSingleton<IDiagramRenderingEngine, NativeDiagramRenderingEngine>();
+        services.AddSingleton<IDiagramStudioService, DiagramStudioService>();
+        services.AddSingleton<IDocumentFigureService, DocumentFigureService>();
 
         return services;
     }

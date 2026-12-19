@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using SkiliteScholar.Domain.AI;
 using SkiliteScholar.Domain.Assistant;
 using SkiliteScholar.Domain.Auth;
+using SkiliteScholar.Domain.Diagrams;
 using SkiliteScholar.Domain.ResearchStarter;
 using SkiliteScholar.Domain.Retrieval;
 using SkiliteScholar.Domain.Settings;
@@ -110,6 +111,11 @@ public sealed class ScholarDbContext(DbContextOptions<ScholarDbContext> options)
     public DbSet<ResearchDocumentVersion> ResearchDocumentVersions => Set<ResearchDocumentVersion>();
     public DbSet<ManuscriptReviewFinding> ManuscriptReviewFindings => Set<ManuscriptReviewFinding>();
     public DbSet<ResearchTraceabilityLink> ResearchTraceabilityLinks => Set<ResearchTraceabilityLink>();
+
+    // Phase 8: Intelligent Diagram Studio visual artifacts, revisions & dynamic document figure anchors
+    public DbSet<DiagramArtifact> DiagramArtifacts => Set<DiagramArtifact>();
+    public DbSet<DiagramRevision> DiagramRevisions => Set<DiagramRevision>();
+    public DbSet<DocumentFigureAnchor> DocumentFigureAnchors => Set<DocumentFigureAnchor>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -237,6 +243,44 @@ public sealed class ScholarDbContext(DbContextOptions<ScholarDbContext> options)
             b.Property(x => x.Notes).HasMaxLength(1000);
             b.HasIndex(x => new { x.WorkspaceId, x.ObjectiveId });
             b.HasOne<Workspace>().WithMany().HasForeignKey(x => x.WorkspaceId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<DiagramArtifact>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Title).IsRequired().HasMaxLength(300);
+            b.Property(x => x.Caption).IsRequired().HasMaxLength(500);
+            b.Property(x => x.Description).HasMaxLength(2000);
+            b.Property(x => x.SourceAttribution).HasMaxLength(500);
+            b.Property(x => x.RendererVersion).IsRequired().HasMaxLength(80);
+            b.Property(x => x.DefinitionJson).IsRequired();
+            b.Property(x => x.SourceSyntax).IsRequired();
+            b.HasIndex(x => new { x.WorkspaceId, x.UpdatedUtc });
+            b.HasOne<Workspace>().WithMany().HasForeignKey(x => x.WorkspaceId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<DiagramRevision>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Label).IsRequired().HasMaxLength(200);
+            b.Property(x => x.ChangeDescription).HasMaxLength(500);
+            b.Property(x => x.DefinitionJson).IsRequired();
+            b.Property(x => x.SourceSyntax).IsRequired();
+            b.HasIndex(x => new { x.DiagramArtifactId, x.RevisionNumber });
+            b.HasOne<DiagramArtifact>().WithMany(d => d.Revisions).HasForeignKey(x => x.DiagramArtifactId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<DocumentFigureAnchor>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.Property(x => x.CrossReferenceKey).IsRequired().HasMaxLength(100);
+            b.Property(x => x.Caption).IsRequired().HasMaxLength(500);
+            b.Property(x => x.AcademicExplanation).HasMaxLength(4000);
+            b.Property(x => x.SourceAttribution).HasMaxLength(500);
+            b.HasIndex(x => new { x.ResearchDocumentId, x.ResearchDocumentSectionId, x.PositionOrder });
+            b.HasIndex(x => new { x.WorkspaceId, x.DiagramArtifactId });
+            b.HasOne<ResearchDocument>().WithMany().HasForeignKey(x => x.ResearchDocumentId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<ResearchDocumentSection>().WithMany().HasForeignKey(x => x.ResearchDocumentSectionId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

@@ -1,0 +1,369 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
+using SkiliteScholar.Application.Auth;
+using SkiliteScholar.Application.Diagrams;
+using SkiliteScholar.Application.Workspaces;
+using SkiliteScholar.Application.Writer;
+using SkiliteScholar.Domain.Diagrams;
+using SkiliteScholar.Domain.Templates;
+using SkiliteScholar.Domain.Workspaces;
+using SkiliteScholar.Domain.Writer;
+using SkiliteScholar.Infrastructure.Persistence;
+
+namespace SkiliteScholar.Infrastructure.Diagrams;
+
+/// <summary>
+/// Manages dynamic editable links between ResearchDocumentSections and DiagramArtifacts,
+/// automatic Continuous/Chapter-Based Figure numbering, cross-reference keys, List of Figures generation,
+/// and live in-report figure updates when the underlying diagram artifact is edited.
+/// </summary>
+public sealed class DocumentFigureService(
+    IDbContextFactory<ScholarDbContext> dbFactory,
+    ICurrentUserContext currentUser,
+    IWorkspaceStorageService workspaceStorage,
+    TimeProvider timeProvider) : IDocumentFigureService
+{
+    private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
+
+    public async Task<DocumentFigureAnchorDto> InsertDiagramIntoSectionAsync(
+        InsertFigureIntoReportRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        await AuthorizeWorkspaceAsync(request.WorkspaceId, requireWritable: true, ct).ConfigureAwait(false);
+        await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+
+        var doc = await db.ResearchDocuments
+            .Include(d => d.Sections)
+            .FirstOrDefaultAsync(d => d.WorkspaceId == request.WorkspaceId, ct).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("Research document has not been initialized yet.");
+
+        var sec = doc.Sections.FirstOrDefault(s => s.Id == request.SectionId)
+            ?? throw new InvalidOperationException("Target document section was not found.");
+
+        var diagram = await db.DiagramArtifacts.AsNoTracking()
+            .FirstOrDefaultAsync(d => d.WorkspaceId == request.WorkspaceId && d.Id == request.DiagramArtifactId, ct)
+            .ConfigureAwait(false)
+            ?? throw new InvalidOperationException("Diagram artifact was not found in this workspace.");
+
+        var utcNow = timeProvider.GetUtcNow().UtcDateTime;
+        DocumentFigureAnchor anchor;
+
+        if (request.ReplaceExistingFigureAnchorId.HasValue)
+        {
+            if (!request.ConfirmedReplaceExisting)
+            {
+                throw new InvalidOperationException("Explicit confirmation is required before replacing an existing figure.");
+            }
+            anchor = await db.DocumentFigureAnchors
+                .FirstOrDefaultAsync(f => f.WorkspaceId == request.WorkspaceId && f.Id == request.ReplaceExistingFigureAnchorId.Value, ct)
+                .ConfigureAwait(false)
+                ?? throw new InvalidOperationException("Existing figure anchor was not found.");
+
+            anchor.DiagramArtifactId = diagram.Id;
+            anchor.SyncedDiagramRevision = diagram.CurrentRevisionNumber;
+            anchor.Caption = string.IsNullOrWhiteSpace(request.CaptionOverride) ? diagram.Caption : request.CaptionOverride.Trim();
+            anchor.AcademicExplanation = request.AcademicExplanation ?? anchor.AcademicExplanation;
+            anchor.SourceAttribution = request.SourceAttribution ?? diagram.SourceAttribution;
+            anchor.SupportingReferenceId = request.SupportingReferenceId ?? diagram.LinkedReferenceId;
+            anchor.UpdatedUtc = utcNow;
+        }
+        else
+        {
+            // Prevent accidental duplicate insertion of the exact same diagram in the same section
+            var alreadyInserted = await db.DocumentFigureAnchors
+                .AnyAsync(f => f.ResearchDocumentSectionId == sec.Id && f.DiagramArtifactId == diagram.Id, ct).ConfigureAwait(false);
+            if (alreadyInserted)
+            {
+                throw new InvalidOperationException(
+                    $"\"{diagram.Title}\" is already inserted in this section. Use Update Diagram or confirm Replace Existing Figure instead.");
+            }
+
+            var nextPos = ((await db.DocumentFigureAnchors
+                .Where(f => f.ResearchDocumentSectionId == sec.Id)
+                .Select(f => (int?)f.PositionOrder)
+                .MaxAsync(ct).ConfigureAwait(false)) ?? -1) + 1;
+
+            anchor = new DocumentFigureAnchor
+            {
+                Id = Guid.NewGuid(),
+                WorkspaceId = request.WorkspaceId,
+                ResearchDocumentId = doc.Id,
+                ResearchDocumentSectionId = sec.Id,
+                DiagramArtifactId = diagram.Id,
+                SyncedDiagramRevision = diagram.CurrentRevisionNumber,
+                PositionOrder = nextPos,
+                CrossReferenceKey = $"fig:{Guid.NewGuid():N}"[..12],
+                Caption = string.IsNullOrWhiteSpace(request.CaptionOverride) ? diagram.Caption : request.CaptionOverride.Trim(),
+                AcademicExplanation = string.IsNullOrWhiteSpace(request.AcademicExplanation) ? null : request.AcademicExplanation.Trim(),
+                SourceAttribution = request.SourceAttribution ?? diagram.SourceAttribution,
+                SupportingReferenceId = request.SupportingReferenceId ?? diagram.LinkedReferenceId,
+                CreatedUtc = utcNow,
+                UpdatedUtc = utcNow
+            };
+            db.DocumentFigureAnchors.Add(anchor);
+        }
+
+        // Embed a structured linked image block directly into the section's StructuredSectionContent JSON
+        var content = DeserializeContent(sec.StructuredContentJson);
+        var blocks = content.Blocks.ToList();
+        var relPath = diagram.RenderedPngRelativePath ?? diagram.RenderedSvgRelativePath ?? string.Empty;
+
+        var existingBlockIdx = blocks.FindIndex(b => b.Image?.FigureAnchorId == anchor.Id);
+        var figureBlock = new StructuredBlock("image", "Center",
+            Image: new StructuredImageRef(relPath, anchor.Caption, 540, 340, diagram.Id, anchor.Id));
+
+        if (existingBlockIdx >= 0) blocks[existingBlockIdx] = figureBlock;
+        else blocks.Add(figureBlock);
+
+        if (!string.IsNullOrWhiteSpace(request.AcademicExplanation))
+        {
+            blocks.Add(new StructuredBlock("paragraph", "Justify",
+                Runs: [new StructuredInlineRun(request.AcademicExplanation.Trim())]));
+            sec.PlainTextSnapshot = string.IsNullOrWhiteSpace(sec.PlainTextSnapshot)
+                ? request.AcademicExplanation.Trim()
+                : $"{sec.PlainTextSnapshot.TrimEnd()}\n\n{request.AcademicExplanation.Trim()}";
+            sec.WordCount = sec.PlainTextSnapshot.Split([' ', '\r', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries).Length;
+            sec.CharacterCount = sec.PlainTextSnapshot.Length;
+        }
+
+        sec.StructuredContentJson = JsonSerializer.Serialize(new StructuredSectionContent(1, blocks), JsonOpts);
+        sec.UpdatedUtc = utcNow;
+        sec.LastSavedUtc = utcNow;
+        sec.ConcurrencyVersion++;
+
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        var report = await BuildListOfFiguresAsync(request.WorkspaceId, null, ct).ConfigureAwait(false);
+        return report.Entries.Single(e => e.Id == anchor.Id);
+    }
+
+    public async Task<DocumentFigureAnchorDto> UpdateFigureCaptionOrSyncAsync(
+        Guid workspaceId, Guid figureAnchorId, string? newCaption = null, string? newExplanation = null, bool syncToLatestRevision = true, CancellationToken ct = default)
+    {
+        await AuthorizeWorkspaceAsync(workspaceId, requireWritable: true, ct).ConfigureAwait(false);
+        await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+
+        var anchor = await db.DocumentFigureAnchors
+            .FirstOrDefaultAsync(f => f.WorkspaceId == workspaceId && f.Id == figureAnchorId, ct).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("Figure anchor was not found.");
+
+        if (!string.IsNullOrWhiteSpace(newCaption)) anchor.Caption = newCaption.Trim();
+        if (newExplanation is not null) anchor.AcademicExplanation = string.IsNullOrWhiteSpace(newExplanation) ? null : newExplanation.Trim();
+
+        if (syncToLatestRevision && anchor.DiagramArtifactId.HasValue)
+        {
+            var diagram = await db.DiagramArtifacts.AsNoTracking()
+                .FirstOrDefaultAsync(d => d.Id == anchor.DiagramArtifactId.Value, ct).ConfigureAwait(false);
+            if (diagram is not null)
+            {
+                anchor.SyncedDiagramRevision = diagram.CurrentRevisionNumber;
+                var sec = await db.ResearchDocumentSections.FirstOrDefaultAsync(s => s.Id == anchor.ResearchDocumentSectionId, ct).ConfigureAwait(false);
+                if (sec is not null)
+                {
+                    UpdateImageBlockInSection(sec, anchor.Id, diagram.RenderedPngRelativePath ?? diagram.RenderedSvgRelativePath ?? string.Empty, anchor.Caption, timeProvider.GetUtcNow().UtcDateTime);
+                }
+            }
+        }
+
+        anchor.UpdatedUtc = timeProvider.GetUtcNow().UtcDateTime;
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+
+        var report = await BuildListOfFiguresAsync(workspaceId, null, ct).ConfigureAwait(false);
+        return report.Entries.Single(e => e.Id == anchor.Id);
+    }
+
+    public async Task<int> SyncLinkedFiguresForDiagramAsync(Guid workspaceId, Guid diagramArtifactId, CancellationToken ct = default)
+    {
+        await AuthorizeWorkspaceAsync(workspaceId, requireWritable: true, ct).ConfigureAwait(false);
+        await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+
+        var diagram = await db.DiagramArtifacts.AsNoTracking()
+            .FirstOrDefaultAsync(d => d.WorkspaceId == workspaceId && d.Id == diagramArtifactId, ct).ConfigureAwait(false);
+        if (diagram is null) return 0;
+
+        var anchors = await db.DocumentFigureAnchors
+            .Where(f => f.WorkspaceId == workspaceId && f.DiagramArtifactId == diagramArtifactId)
+            .ToListAsync(ct).ConfigureAwait(false);
+        if (anchors.Count == 0) return 0;
+
+        var secIds = anchors.Select(a => a.ResearchDocumentSectionId).Distinct().ToList();
+        var sections = await db.ResearchDocumentSections.Where(s => secIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, ct).ConfigureAwait(false);
+        var utcNow = timeProvider.GetUtcNow().UtcDateTime;
+        var relPath = diagram.RenderedPngRelativePath ?? diagram.RenderedSvgRelativePath ?? string.Empty;
+
+        foreach (var anchor in anchors)
+        {
+            anchor.SyncedDiagramRevision = diagram.CurrentRevisionNumber;
+            anchor.UpdatedUtc = utcNow;
+            if (sections.TryGetValue(anchor.ResearchDocumentSectionId, out var sec))
+            {
+                UpdateImageBlockInSection(sec, anchor.Id, relPath, anchor.Caption, utcNow);
+            }
+        }
+
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return anchors.Count;
+    }
+
+    public async Task RemoveFigureAsync(Guid workspaceId, Guid figureAnchorId, CancellationToken ct = default)
+    {
+        await AuthorizeWorkspaceAsync(workspaceId, requireWritable: true, ct).ConfigureAwait(false);
+        await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+
+        var anchor = await db.DocumentFigureAnchors
+            .FirstOrDefaultAsync(f => f.WorkspaceId == workspaceId && f.Id == figureAnchorId, ct).ConfigureAwait(false);
+        if (anchor is null) return;
+
+        var sec = await db.ResearchDocumentSections.FirstOrDefaultAsync(s => s.Id == anchor.ResearchDocumentSectionId, ct).ConfigureAwait(false);
+        if (sec is not null)
+        {
+            var content = DeserializeContent(sec.StructuredContentJson);
+            var filtered = content.Blocks.Where(b => b.Image?.FigureAnchorId != figureAnchorId).ToList();
+            sec.StructuredContentJson = JsonSerializer.Serialize(new StructuredSectionContent(1, filtered), JsonOpts);
+            sec.UpdatedUtc = timeProvider.GetUtcNow().UtcDateTime;
+            sec.ConcurrencyVersion++;
+        }
+
+        db.DocumentFigureAnchors.Remove(anchor);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<DocumentFigureAnchorDto>> ListSectionFiguresAsync(Guid workspaceId, Guid sectionId, CancellationToken ct = default)
+    {
+        var report = await BuildListOfFiguresAsync(workspaceId, null, ct).ConfigureAwait(false);
+        return report.Entries.Where(e => e.ResearchDocumentSectionId == sectionId).ToList();
+    }
+
+    public async Task<ListOfFiguresReportDto> BuildListOfFiguresAsync(
+        Guid workspaceId, FigureNumberingMode? modeOverride = null, CancellationToken ct = default)
+    {
+        var ws = await AuthorizeWorkspaceAsync(workspaceId, requireWritable: false, ct).ConfigureAwait(false);
+        await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+
+        var doc = await db.ResearchDocuments.AsNoTracking()
+            .Include(d => d.Sections)
+            .FirstOrDefaultAsync(d => d.WorkspaceId == workspaceId, ct).ConfigureAwait(false);
+
+        var tpl = await db.ResearchTemplates.AsNoTracking()
+            .FirstOrDefaultAsync(t => t.WorkspaceId == workspaceId && t.Status == TemplateStatus.Active, ct).ConfigureAwait(false);
+
+        var mode = modeOverride ?? ((tpl?.Formatting.NumberFiguresByChapter ?? true)
+            ? FigureNumberingMode.ChapterBased
+            : FigureNumberingMode.Continuous);
+
+        if (doc is null)
+        {
+            return new ListOfFiguresReportDto(workspaceId, mode, [], "No figures inserted in this manuscript yet.");
+        }
+
+        var activeSections = doc.Sections.Where(s => !s.IsArchivedByTemplateSync).OrderBy(s => s.DisplayOrder).ToList();
+        var sectionOrder = activeSections.Select((s, idx) => new { Section = s, Order = idx }).ToDictionary(x => x.Section.Id);
+
+        var anchors = await db.DocumentFigureAnchors.AsNoTracking()
+            .Where(f => f.ResearchDocumentId == doc.Id)
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        var diagrams = await db.DiagramArtifacts.AsNoTracking()
+            .Where(d => d.WorkspaceId == workspaceId)
+            .ToDictionaryAsync(d => d.Id, ct).ConfigureAwait(false);
+
+        var wsRoot = workspaceStorage.GetWorkspaceRootPath(ws.OwnerResearcherId, ws.Id);
+        var ordered = anchors
+            .Where(a => sectionOrder.ContainsKey(a.ResearchDocumentSectionId))
+            .OrderBy(a => sectionOrder[a.ResearchDocumentSectionId].Order)
+            .ThenBy(a => a.PositionOrder)
+            .ThenBy(a => a.CreatedUtc)
+            .ToList();
+
+        var entries = new List<DocumentFigureAnchorDto>();
+        var chapterCounts = new Dictionary<int, int>();
+        var continuousIdx = 0;
+        var sb = new StringBuilder();
+
+        foreach (var a in ordered)
+        {
+            var sec = sectionOrder[a.ResearchDocumentSectionId].Section;
+            var heading = string.IsNullOrWhiteSpace(sec.DisplayNumber) ? sec.Title : $"{sec.DisplayNumber} {sec.Title}";
+            continuousIdx++;
+
+            string figLabel;
+            if (mode == FigureNumberingMode.ChapterBased)
+            {
+                var chNum = ExtractLeadingChapterNumber(sec.DisplayNumber);
+                if (chNum.HasValue)
+                {
+                    var nextInCh = chapterCounts.GetValueOrDefault(chNum.Value, 0) + 1;
+                    chapterCounts[chNum.Value] = nextInCh;
+                    figLabel = $"Figure {chNum.Value}.{nextInCh}";
+                }
+                else
+                {
+                    figLabel = $"Figure {continuousIdx}";
+                }
+            }
+            else
+            {
+                figLabel = $"Figure {continuousIdx}";
+            }
+
+            DiagramArtifact? diag = a.DiagramArtifactId.HasValue && diagrams.TryGetValue(a.DiagramArtifactId.Value, out var d) ? d : null;
+            var isBroken = diag is null;
+            var latestRev = diag?.CurrentRevisionNumber ?? 0;
+            var isOutdated = !isBroken && a.SyncedDiagramRevision < latestRev;
+
+            entries.Add(new DocumentFigureAnchorDto(
+                a.Id, a.WorkspaceId, a.ResearchDocumentId, a.ResearchDocumentSectionId, heading,
+                a.DiagramArtifactId, diag?.Title, a.SyncedDiagramRevision, latestRev, isOutdated, isBroken,
+                figLabel, a.CrossReferenceKey, a.Caption, a.AcademicExplanation, a.SourceAttribution, a.SupportingReferenceId,
+                string.IsNullOrWhiteSpace(diag?.RenderedSvgRelativePath) ? null : Path.Combine(wsRoot, diag.RenderedSvgRelativePath),
+                string.IsNullOrWhiteSpace(diag?.RenderedPngRelativePath) ? null : Path.Combine(wsRoot, diag.RenderedPngRelativePath)));
+
+            sb.AppendLine($"{figLabel}: {a.Caption} ({heading})");
+        }
+
+        return new ListOfFiguresReportDto(
+            workspaceId, mode, entries,
+            entries.Count == 0 ? "No figures inserted in this manuscript yet." : sb.ToString().TrimEnd());
+    }
+
+    private static void UpdateImageBlockInSection(ResearchDocumentSection sec, Guid figureAnchorId, string newRelPath, string newCaption, DateTime utcNow)
+    {
+        var content = DeserializeContent(sec.StructuredContentJson);
+        var updated = content.Blocks.Select(b =>
+            b.Image?.FigureAnchorId == figureAnchorId
+                ? b with { Image = b.Image with { RelativeWorkspacePath = newRelPath, AltText = newCaption } }
+                : b).ToList();
+        sec.StructuredContentJson = JsonSerializer.Serialize(new StructuredSectionContent(1, updated), JsonOpts);
+        sec.UpdatedUtc = utcNow;
+        sec.ConcurrencyVersion++;
+    }
+
+    private static int? ExtractLeadingChapterNumber(string? displayNumber)
+    {
+        if (string.IsNullOrWhiteSpace(displayNumber)) return null;
+        var m = Regex.Match(displayNumber.Trim(), @"^(\d+)");
+        return m.Success && int.TryParse(m.Groups[1].Value, out var num) ? num : null;
+    }
+
+    private static StructuredSectionContent DeserializeContent(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return StructuredSectionContent.Empty;
+        try { return JsonSerializer.Deserialize<StructuredSectionContent>(json, JsonOpts) ?? StructuredSectionContent.Empty; }
+        catch { return StructuredSectionContent.Empty; }
+    }
+
+    private async Task<Workspace> AuthorizeWorkspaceAsync(Guid workspaceId, bool requireWritable, CancellationToken ct)
+    {
+        if (!currentUser.IsAuthenticated || currentUser.ResearcherId is null || currentUser.IsLocked)
+            throw new UnauthorizedAccessException("An active unlocked session is required.");
+        await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var ws = await db.Workspaces.AsNoTracking().FirstOrDefaultAsync(w => w.Id == workspaceId, ct).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("Workspace was not found.");
+        if (ws.OwnerResearcherId != currentUser.ResearcherId.Value)
+            throw new UnauthorizedAccessException("You do not have permission to access this workspace.");
+        if (requireWritable && ws.Status == WorkspaceStatus.Archived)
+            throw new InvalidOperationException("Archived workspaces are read-only.");
+        return ws;
+    }
+}

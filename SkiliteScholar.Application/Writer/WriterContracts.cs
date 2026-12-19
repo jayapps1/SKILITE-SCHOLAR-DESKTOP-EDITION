@@ -44,7 +44,9 @@ public sealed record StructuredImageRef(
     string RelativeWorkspacePath,
     string AltText,
     double WidthPx = 420,
-    double HeightPx = 280);
+    double HeightPx = 280,
+    Guid? DiagramArtifactId = null,
+    Guid? FigureAnchorId = null);
 
 public sealed record DocumentFormattingSettingsDto(
     string FontFamily,

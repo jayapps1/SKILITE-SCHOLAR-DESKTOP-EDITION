@@ -3,11 +3,223 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             xmlns:controls="clr-namespace:SkiliteScholar.Desktop.Controls"
              xmlns:pages="clr-namespace:SkiliteScholar.Desktop.ViewModels.Pages"
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance Type=pages:DiagramStudioViewModel}"
-             d:DesignWidth="1000" d:DesignHeight="700">
-    <controls:ModuleOverview>
-    </controls:ModuleOverview>
+             d:DesignWidth="1280" d:DesignHeight="800"
+             Background="{DynamicResource Brush.Background}">
+
+    <Grid>
+        <!-- No Active Workspace -->
+        <Border Visibility="{Binding HasActiveWorkspace, Converter={StaticResource InverseBoolToVisibility}}"
+                HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="520" Padding="32"
+                Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="10">
+            <StackPanel HorizontalAlignment="Center">
+                <TextBlock Text="Intelligent Diagram Studio" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text.Primary}" HorizontalAlignment="Center" />
+                <TextBlock Text="Select a research workspace to design UML, ERD, system architecture, methodology diagrams, and data charts that stay dynamically linked to your manuscript."
+                           Margin="0,10,0,20" TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource Brush.Text.Secondary}" />
+                <Button Content="Open Workspaces" Style="{StaticResource Button.Primary}" Command="{Binding OpenWorkspacesCommand}" HorizontalAlignment="Center" />
+            </StackPanel>
+        </Border>
+
+        <!-- Three-Panel Diagram Studio -->
+        <Grid Visibility="{Binding HasActiveWorkspace, Converter={StaticResource BoolToVisibility}}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- Top Header Bar -->
+            <Border Grid.Row="0" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,0,1" Padding="14,10">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="DIAGRAM STUDIO" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Accent}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding WorkspaceTitle}" FontSize="12" Foreground="{DynamicResource Brush.Text.Secondary}" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding ValidationStatusText}" FontSize="12" Foreground="{DynamicResource Brush.Text.Primary}" Margin="0,2,0,0" />
+                    </StackPanel>
+                    <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="Library" Style="{StaticResource Button.Secondary}" MinHeight="30" Padding="9,4" Margin="0,0,6,0" Command="{Binding ToggleLeftPanelCommand}" />
+                        <Button Content="Properties &amp; AI" Style="{StaticResource Button.Secondary}" MinHeight="30" Padding="9,4" Margin="0,0,6,0" Command="{Binding ToggleRightPanelCommand}" />
+                        <Button Content="+ New Starter" Style="{StaticResource Button.Secondary}" MinHeight="30" Padding="10,4" Margin="0,0,6,0" Command="{Binding CreateNewStarterDiagramCommand}" />
+                        <Button Content="Save &amp; Sync Report" Style="{StaticResource Button.Primary}" MinHeight="30" Padding="12,4" Margin="0,0,6,0" Command="{Binding SaveDiagramAndSyncFiguresCommand}" />
+                        <Button Content="Export SVG" Style="{StaticResource Button.Secondary}" MinHeight="30" Padding="9,4" Margin="0,0,6,0" Command="{Binding ExportSvgCommand}" />
+                        <Button Content="Export PNG" Style="{StaticResource Button.Secondary}" MinHeight="30" Padding="9,4" Margin="0,0,6,0" Command="{Binding ExportPngCommand}" />
+                        <Button Content="Open Writer" Style="{StaticResource Button.Secondary}" MinHeight="30" Padding="9,4" Command="{Binding OpenResearchWriterCommand}" />
+                    </WrapPanel>
+                </Grid>
+            </Border>
+
+            <!-- Three Collapsible Panels -->
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <!-- LEFT PANEL: Workspace Diagram Library -->
+                <Border Grid.Column="0" Width="260" Visibility="{Binding IsLeftPanelExpanded, Converter={StaticResource BoolToVisibility}}"
+                        Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,1,0" Padding="12">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <TextBox Grid.Row="0" Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}" Height="30" Margin="0,0,0,10" ToolTip="Search workspace diagrams" />
+                        <ListBox Grid.Row="1" ItemsSource="{Binding Diagrams}" SelectedItem="{Binding SelectedDiagram, Mode=TwoWay}" Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Stretch">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,6">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text.Primary}" />
+                                            <TextBlock FontSize="11" Foreground="{DynamicResource Brush.Text.Secondary}">
+                                                <Run Text="{Binding DiagramType, Mode=OneWay}" />
+                                                <Run Text=" · Rev " />
+                                                <Run Text="{Binding CurrentRevisionNumber, Mode=OneWay}" />
+                                                <Run Text=" · Figures: " />
+                                                <Run Text="{Binding LinkedFigureCount, Mode=OneWay}" />
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Grid>
+                </Border>
+
+                <!-- CENTRE PANEL: Interactive Canvas Preview & Editable Source Definition -->
+                <Grid Grid.Column="1" Margin="14">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="1.3*" />
+                        <RowDefinition Height="12" />
+                        <RowDefinition Height="1*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Rendered Academic Canvas -->
+                    <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" CornerRadius="8" Padding="16">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <WrapPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
+                                <TextBlock Text="{Binding EditTitle}" FontWeight="SemiBold" FontSize="14" Foreground="#0F172A" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                <Button Content="-" Style="{StaticResource Button.Secondary}" MinHeight="26" Padding="8,2" Margin="0,0,4,0" Command="{Binding ZoomOutCommand}" />
+                                <Button Style="{StaticResource Button.Secondary}" MinHeight="26" Padding="8,2" Margin="0,0,4,0" Command="{Binding ResetZoomCommand}">
+                                    <TextBlock Text="{Binding CanvasZoomPercent, StringFormat={}{0}%}" />
+                                </Button>
+                                <Button Content="+" Style="{StaticResource Button.Secondary}" MinHeight="26" Padding="8,2" Command="{Binding ZoomInCommand}" />
+                            </WrapPanel>
+                            <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+                                <Image Source="{Binding PreviewPngPath}" Stretch="Uniform" MaxHeight="380" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </ScrollViewer>
+                        </Grid>
+                    </Border>
+
+                    <!-- Editable Structured Definition / DSL Editor -->
+                    <Border Grid.Row="2" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8" Padding="12">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" Text="Editable Diagram Definition (Mermaid-Compatible / Structured DSL)" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource Brush.Text.Primary}" Margin="0,0,0,6" />
+                            <TextBox Grid.Row="1" Text="{Binding EditSourceSyntax, UpdateSourceTrigger=PropertyChanged}"
+                                     FontFamily="Consolas" FontSize="12" AcceptsReturn="True" AcceptsTab="True"
+                                     VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" />
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- RIGHT PANEL: Properties, AI Generation, Direct Report Insertion & Revisions -->
+                <Border Grid.Column="2" Width="340" Visibility="{Binding IsRightPanelExpanded, Converter={StaticResource BoolToVisibility}}"
+                        Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1,0,0,0" Padding="12">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <TextBlock Text="Diagram Properties" FontWeight="SemiBold" FontSize="13.5" Foreground="{DynamicResource Brush.Text.Primary}" Margin="0,0,0,8" />
+
+                            <TextBlock Text="Title" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,2" />
+                            <TextBox Text="{Binding EditTitle, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,6" />
+
+                            <TextBlock Text="Diagram Type (23 Supported Academic &amp; Software Types)" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,2" />
+                            <ComboBox ItemsSource="{Binding SupportedDiagramTypes}" SelectedValuePath="Type" DisplayMemberPath="DisplayName"
+                                      SelectedValue="{Binding EditDiagramType, Mode=TwoWay}" Margin="0,0,0,6" />
+
+                            <TextBlock Text="Layout Direction" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,2" />
+                            <ComboBox ItemsSource="{Binding LayoutDirections}" SelectedItem="{Binding EditLayoutDirection, Mode=TwoWay}" Margin="0,0,0,6" />
+
+                            <TextBlock Text="Academic Figure Caption" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,2" />
+                            <TextBox Text="{Binding EditCaption, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,6" />
+
+                            <TextBlock Text="Source Attribution (Optional)" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,2" />
+                            <TextBox Text="{Binding EditSourceAttribution, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,10" />
+
+                            <!-- Direct Report Integration Card -->
+                            <Border Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.AccentSubtleBorder}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock Text="Direct Report Integration" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource Brush.Text.Primary}" Margin="0,0,0,6" />
+                                    <TextBlock Text="Destination Report Section" FontSize="11" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,3" />
+                                    <ComboBox ItemsSource="{Binding ReportSections}" SelectedItem="{Binding TargetReportSection, Mode=TwoWay}" DisplayMemberPath="DisplayHeading" Margin="0,0,0,8" />
+                                    <Button Content="Insert Directly into Report" Style="{StaticResource Button.Primary}" MinHeight="30" Padding="10,4" Command="{Binding InsertSelectedDiagramIntoReportCommand}" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- AI Diagram Assistant Card -->
+                            <Border Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock Text="AI Diagram Generation &amp; Refinement" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource Brush.Text.Primary}" Margin="0,0,0,6" />
+
+                                    <Border Visibility="{Binding CanUseAiDiagrams, Converter={StaticResource InverseBoolToVisibility}}"
+                                            Background="{DynamicResource Brush.WarningSubtle}" BorderBrush="{DynamicResource Brush.WarningBorder}" BorderThickness="1" CornerRadius="6" Padding="8">
+                                        <TextBlock Text="{Binding GuestRestrictionMessage}" FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.WarningText}" />
+                                    </Border>
+
+                                    <StackPanel Visibility="{Binding CanUseAiDiagrams, Converter={StaticResource BoolToVisibility}}">
+                                        <ComboBox ItemsSource="{Binding AiActions}" SelectedItem="{Binding SelectedAiAction, Mode=TwoWay}" Margin="0,0,0,6" />
+                                        <ComboBox ItemsSource="{Binding ConfiguredProviders}" SelectedItem="{Binding SelectedProviderProfile, Mode=TwoWay}" DisplayMemberPath="ConnectionName" Margin="0,0,0,6" />
+                                        <TextBox Text="{Binding AiInstructions, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="48" Margin="0,0,0,6"
+                                                 ToolTip="Optional instructions (e.g., Show Clean Architecture layers with SQLite RAG)" />
+                                        <CheckBox Content="Generate Academic Explanation" IsChecked="{Binding IncludeAcademicExplanation}" FontSize="11.5" Margin="0,0,0,4" />
+                                        <CheckBox Content="Authorize External AI Send" IsChecked="{Binding AuthorizeExternalTransmission}" FontSize="11.5" Margin="0,0,0,8" />
+                                        <WrapPanel Orientation="Horizontal">
+                                            <Button Content="Generate Preview" Style="{StaticResource Button.Secondary}" MinHeight="28" Padding="9,3" Margin="0,0,6,6"
+                                                    Command="{Binding GenerateAiDiagramAndOptionallyInsertCommand}" CommandParameter="preview" />
+                                            <Button Content="Generate &amp; Insert" Style="{StaticResource Button.Primary}" MinHeight="28" Padding="10,3" Margin="0,0,0,6"
+                                                    Command="{Binding GenerateAiDiagramAndOptionallyInsertCommand}" CommandParameter="insert" />
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Revision History -->
+                            <TextBlock Text="Revision History" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,4" />
+                            <ItemsControl ItemsSource="{Binding Revisions}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="5" Padding="7" Margin="0,0,0,5">
+                                            <Grid>
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Label}" FontWeight="SemiBold" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Primary}" />
+                                                    <TextBlock Text="{Binding ChangeDescription}" FontSize="10.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text.Secondary}" />
+                                                </StackPanel>
+                                                <Button Content="Restore" Style="{StaticResource Button.Secondary}" MinHeight="24" Padding="7,1" FontSize="10.5" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                        Command="{Binding DataContext.RestoreDiagramRevisionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+            </Grid>
+        </Grid>
+    </Grid>
 </UserControl>

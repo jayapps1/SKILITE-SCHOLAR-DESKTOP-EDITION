@@ -1002,6 +1002,196 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                     b.ToTable("TotpCredentials", (string)null);
                 });
 
+            modelBuilder.Entity("SkiliteScholar.Domain.Diagrams.DiagramArtifact", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Caption")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ConcurrencyVersion")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("CurrentRevisionNumber")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("DefinitionJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DiagramType")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("LayoutDirection")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid?>("LinkedObjectiveId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("LinkedReferenceId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LinkedRequirementLabel")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Origin")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("RenderedPngRelativePath")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RenderedSvgRelativePath")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RendererVersion")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceAttribution")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceSyntax")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "UpdatedUtc");
+
+                    b.ToTable("DiagramArtifacts");
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Diagrams.DiagramRevision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ChangeDescription")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DefinitionJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("DiagramArtifactId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsProtected")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("RevisionNumber")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SourceSyntax")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DiagramArtifactId", "RevisionNumber");
+
+                    b.ToTable("DiagramRevisions");
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Diagrams.DocumentFigureAnchor", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AcademicExplanation")
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Caption")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CrossReferenceKey")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("DiagramArtifactId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("PositionOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("ResearchDocumentId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ResearchDocumentSectionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceAttribution")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("SupportingReferenceId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("SyncedDiagramRevision")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("UpdatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ResearchDocumentSectionId");
+
+                    b.HasIndex("WorkspaceId", "DiagramArtifactId");
+
+                    b.HasIndex("ResearchDocumentId", "ResearchDocumentSectionId", "PositionOrder");
+
+                    b.ToTable("DocumentFigureAnchors");
+                });
+
             modelBuilder.Entity("SkiliteScholar.Domain.ResearchStarter.ResearchCustomField", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3079,6 +3269,39 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                     b.Navigation("Account");
                 });
 
+            modelBuilder.Entity("SkiliteScholar.Domain.Diagrams.DiagramArtifact", b =>
+                {
+                    b.HasOne("SkiliteScholar.Domain.Workspaces.Workspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Diagrams.DiagramRevision", b =>
+                {
+                    b.HasOne("SkiliteScholar.Domain.Diagrams.DiagramArtifact", null)
+                        .WithMany("Revisions")
+                        .HasForeignKey("DiagramArtifactId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Diagrams.DocumentFigureAnchor", b =>
+                {
+                    b.HasOne("SkiliteScholar.Domain.Writer.ResearchDocument", null)
+                        .WithMany()
+                        .HasForeignKey("ResearchDocumentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("SkiliteScholar.Domain.Writer.ResearchDocumentSection", null)
+                        .WithMany()
+                        .HasForeignKey("ResearchDocumentSectionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("SkiliteScholar.Domain.ResearchStarter.ResearchCustomField", b =>
                 {
                     b.HasOne("SkiliteScholar.Domain.ResearchStarter.ResearchStarter", "ResearchStarter")
@@ -3675,6 +3898,11 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                     b.Navigation("Sessions");
 
                     b.Navigation("TotpCredentials");
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Diagrams.DiagramArtifact", b =>
+                {
+                    b.Navigation("Revisions");
                 });
 
             modelBuilder.Entity("SkiliteScholar.Domain.ResearchStarter.ResearchCustomField", b =>
