@@ -15,6 +15,7 @@ public sealed class ResearchDocument
     public Guid? ActiveTemplateId { get; set; }
     public int ActiveTemplateRevision { get; set; }
     public string FormattingJson { get; set; } = "{}";
+    public CitationStyleOption CitationStyle { get; set; } = CitationStyleOption.IEEE;
     public int TotalWordCount { get; set; }
     public int TotalCharacterCount { get; set; }
     public DateTime CreatedUtc { get; set; }
@@ -23,6 +24,40 @@ public sealed class ResearchDocument
     public int ConcurrencyVersion { get; set; } = 1;
 
     public List<ResearchDocumentSection> Sections { get; set; } = [];
+    public List<DocumentCitationAnchor> CitationAnchors { get; set; } = [];
+}
+
+/// <summary>
+/// Structured in-document citation anchor linking a research document section to a canonical
+/// AcademicSource reference record. Survives autosave, restart, template sync, section reordering,
+/// and recovery snapshots independently of displayed numbering or author-date labels.
+/// </summary>
+public sealed class DocumentCitationAnchor
+{
+    public Guid Id { get; set; }
+    public Guid WorkspaceId { get; set; }
+    public Guid ResearchDocumentId { get; set; }
+    public Guid ResearchDocumentSectionId { get; set; }
+    public Guid? ReferenceId { get; set; }
+
+    /// <summary>Groups multiple references cited together (e.g. [1, 2] or (Smith, 2023; Doe, 2024)).</summary>
+    public string CitationGroupKey { get; set; } = string.Empty;
+
+    /// <summary>Optional locator such as "p. 42", "pp. 12-15", "ch. 3", or "sec. 2.1".</summary>
+    public string? Locator { get; set; }
+
+    /// <summary>True for narrative citations such as "Smith (2024)"; false for parenthetical "(Smith, 2024)".</summary>
+    public bool IsNarrative { get; set; }
+
+    /// <summary>Relative order within the section for deterministic first-occurrence numbering.</summary>
+    public int PositionOrder { get; set; }
+
+    public Guid? EvidenceRefId { get; set; }
+    public string? ClaimExcerpt { get; set; }
+    public bool IsAiGenerated { get; set; }
+
+    public DateTime CreatedUtc { get; set; }
+    public DateTime UpdatedUtc { get; set; }
 }
 
 /// <summary>

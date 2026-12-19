@@ -11,7 +11,10 @@ public enum AcademicSourceType
     TechnicalReport = 6,
     GovernmentReport = 7,
     Website = 8,
-    Other = 9
+    Other = 9,
+    Standard = 10,
+    SoftwareDocumentation = 11,
+    Dataset = 12
 }
 
 public enum MetadataProvenance
@@ -20,7 +23,10 @@ public enum MetadataProvenance
     InferredFromDocument = 1,
     ImportedBibTeX = 2,
     ImportedRis = 3,
-    Verified = 4
+    Verified = 4,
+    ImportedEndNote = 5,
+    ImportedJson = 6,
+    EnrichedScholarly = 7
 }
 
 public enum DocumentProcessingStatus

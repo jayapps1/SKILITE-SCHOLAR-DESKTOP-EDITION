@@ -41,6 +41,7 @@ public sealed partial class AcademicSource
     public string? UserNotes { get; set; }
 
     public MetadataProvenance MetadataProvenance { get; set; } = MetadataProvenance.Manual;
+    public EvidenceVerificationStatus VerificationStatus { get; set; } = EvidenceVerificationStatus.Unverified;
     public DocumentProcessingStatus ProcessingStatus { get; set; } = DocumentProcessingStatus.MetadataOnly;
     public string? ProcessingError { get; set; }
     public SemanticIndexingStatus SemanticIndexingStatus { get; set; } = SemanticIndexingStatus.NotIndexed;
@@ -98,6 +99,7 @@ public sealed class AcademicAuthor
     public string? FamilyName { get; set; }
     public string? GivenName { get; set; }
     public bool IsOrganization { get; set; }
+    public bool IsEditor { get; set; }
     public int DisplayOrder { get; set; }
 }
 

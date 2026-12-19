@@ -179,6 +179,11 @@
                                 MinHeight="30" Padding="11,4" Margin="0,0,6,0"
                                 Command="{Binding OpenAiDraftPanelCommand}"
                                 ToolTip="Open the section-specific AI Draft Assistant" />
+                        <Button Content="Citations"
+                                Style="{StaticResource Button.Secondary}"
+                                MinHeight="30" Padding="10,4" Margin="0,0,6,0"
+                                Command="{Binding OpenCitationsTabCommand}"
+                                ToolTip="Insert citations, switch citation style, and manage bibliography" />
                         <Button Content="Context &amp; Drafts"
                                 Style="{StaticResource Button.Secondary}"
                                 MinHeight="30" Padding="10,4" Margin="0,0,6,0"
@@ -695,6 +700,48 @@
                                             <CheckBox Content="Authorize External AI Send" IsChecked="{Binding AuthorizeExternalTransmission}" Margin="0,0,0,4" FontSize="11.5" />
                                         </WrapPanel>
 
+                                        <!-- Searchable Multi-Select Sources Checklist (for SelectedSourcesOnly) -->
+                                        <Expander Header="Select Specific Sources (Selected Sources Only)" IsExpanded="False" Margin="0,0,0,8">
+                                            <StackPanel Margin="0,6,0,0">
+                                                <TextBox Text="{Binding SourceFilterQuery, UpdateSourceTrigger=PropertyChanged}"
+                                                         Height="28" Margin="0,0,0,6"
+                                                         ToolTip="Search workspace sources by title, author, year, or DOI" />
+                                                <ScrollViewer MaxHeight="140" VerticalScrollBarVisibility="Auto">
+                                                    <ItemsControl ItemsSource="{Binding SelectableSources}">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                                          IsEnabled="{Binding IsEligibleForRag}"
+                                                                          Margin="0,0,0,5">
+                                                                    <StackPanel>
+                                                                        <TextBlock Text="{Binding Title}" FontSize="11.5" FontWeight="Medium" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text.Primary}" />
+                                                                        <TextBlock Text="{Binding Subtitle}" FontSize="10.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text.Secondary}" />
+                                                                    </StackPanel>
+                                                                </CheckBox>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </ScrollViewer>
+                                            </StackPanel>
+                                        </Expander>
+
+                                        <!-- Selected-Text Capture for Targeted Editing -->
+                                        <Border Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,8">
+                                            <StackPanel>
+                                                <WrapPanel Orientation="Horizontal">
+                                                    <Button Content="Capture Editor Selection" Style="{StaticResource Button.Secondary}" MinHeight="26" Padding="8,2" Margin="0,0,6,0" FontSize="11"
+                                                            Command="{Binding CaptureEditorSelectionCommand}" />
+                                                    <Button Content="Clear" Style="{StaticResource WriterToolbarButton}" MinHeight="26" Padding="6,2" FontSize="11"
+                                                            Visibility="{Binding HasCapturedSelectedText, Converter={StaticResource BoolToVisibility}}"
+                                                            Command="{Binding ClearCapturedSelectionCommand}" />
+                                                </WrapPanel>
+                                                <TextBlock Text="{Binding CapturedSelectedText}"
+                                                           Visibility="{Binding HasCapturedSelectedText, Converter={StaticResource BoolToVisibility}}"
+                                                           FontSize="11" FontStyle="Italic" MaxHeight="56" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" Margin="0,5,0,0"
+                                                           Foreground="{DynamicResource Brush.Text.Secondary}" />
+                                            </StackPanel>
+                                        </Border>
+
                                         <!-- Academic Quick Commands Menu -->
                                         <TextBlock Text="Academic Quick Commands" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,2,0,4" />
                                         <ItemsControl ItemsSource="{Binding AvailableQuickCommands}" Margin="0,0,0,8">
@@ -817,6 +864,9 @@
                                                 </Border>
 
                                                 <WrapPanel Orientation="Horizontal">
+                                                    <Button Content="Replace Selected Text" Style="{StaticResource Button.Primary}" MinHeight="28" Padding="9,3" Margin="0,0,5,5"
+                                                            Visibility="{Binding HasCapturedSelectedText, Converter={StaticResource BoolToVisibility}}"
+                                                            Command="{Binding ReplaceSelectedTextWithPreviewCommand}" />
                                                     <Button Content="Save to Section" Style="{StaticResource Button.Primary}" MinHeight="28" Padding="9,3" Margin="0,0,5,5" Command="{Binding SavePreviewToSectionCommand}" />
                                                     <Button Content="Append" Style="{StaticResource Button.Secondary}" MinHeight="28" Padding="9,3" Margin="0,0,5,5" Command="{Binding AppendPreviewToSectionCommand}" />
                                                     <Button Content="Copy" Style="{StaticResource Button.Secondary}" MinHeight="28" Padding="9,3" Margin="0,0,5,5" Command="{Binding CopyPreviewToClipboardCommand}" />
@@ -1001,6 +1051,107 @@
                             </Border>
                         </StackPanel>
                     </ScrollViewer>
+                        </TabItem>
+
+                        <!-- TAB 2: In-Writer Citations & Bibliography -->
+                        <TabItem Header="Citations">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12">
+                                <StackPanel>
+                                    <!-- Citation Style Selector -->
+                                    <TextBlock Text="Document Citation Style" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,4" />
+                                    <Grid Margin="0,0,0,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <ComboBox Grid.Column="0"
+                                                  ItemsSource="{Binding AvailableCitationStyles}"
+                                                  SelectedItem="{Binding DocumentCitationStyle, Mode=TwoWay}"
+                                                  IsEnabled="{Binding CanEdit}"
+                                                  Margin="0,0,6,0" />
+                                        <Button Grid.Column="1" Content="Apply"
+                                                Style="{StaticResource Button.Secondary}"
+                                                MinHeight="28" Padding="10,3"
+                                                IsEnabled="{Binding CanEdit}"
+                                                Command="{Binding ChangeDocumentCitationStyleCommand}"
+                                                CommandParameter="{Binding DocumentCitationStyle}" />
+                                    </Grid>
+
+                                    <!-- Insert Citation Card -->
+                                    <Border Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,12">
+                                        <StackPanel>
+                                            <TextBlock Text="Insert Citation (Single or Multi-Source)" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource Brush.Text.Primary}" Margin="0,0,0,6" />
+                                            <TextBox Text="{Binding CitationSearchQuery, UpdateSourceTrigger=PropertyChanged}" Height="28" Margin="0,0,0,6" ToolTip="Search workspace references" />
+                                            <ScrollViewer MaxHeight="145" VerticalScrollBarVisibility="Auto" Margin="0,0,0,6">
+                                                <ItemsControl ItemsSource="{Binding CitationPickerReferences}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" Margin="0,0,0,5">
+                                                                <StackPanel>
+                                                                    <TextBlock Text="{Binding Title}" FontSize="11.5" FontWeight="Medium" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text.Primary}" />
+                                                                    <TextBlock Text="{Binding Subtitle}" FontSize="10.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text.Secondary}" />
+                                                                </StackPanel>
+                                                            </CheckBox>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </ScrollViewer>
+                                            <Grid Margin="0,0,0,6">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBox Grid.Column="0" Text="{Binding InsertCitationLocator, UpdateSourceTrigger=PropertyChanged}" Height="28" Margin="0,0,8,0" ToolTip="Optional locator (e.g., p. 42, pp. 12-15, ch. 3)" />
+                                                <CheckBox Grid.Column="1" Content="Narrative" IsChecked="{Binding InsertCitationIsNarrative}" VerticalAlignment="Center" FontSize="11.5" />
+                                            </Grid>
+                                            <Button Content="Insert Citation" Style="{StaticResource Button.Primary}" MinHeight="30" Padding="10,4"
+                                                    IsEnabled="{Binding CanEdit}"
+                                                    Command="{Binding InsertSelectedCitationsCommand}" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Section Citations Inspector -->
+                                    <TextBlock Text="Citations in Current Section" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,6" />
+                                    <ItemsControl ItemsSource="{Binding SectionCitations}" Margin="0,0,0,12">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,6">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <StackPanel Grid.Column="0" Margin="0,0,6,0">
+                                                            <TextBlock Text="{Binding FormattedInTextLabel}" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource Brush.Accent}" />
+                                                            <TextBlock Text="{Binding ReferenceTitle}" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text.Primary}" />
+                                                        </StackPanel>
+                                                        <Button Grid.Column="1" Content="Remove" Style="{StaticResource WriterToolbarButton}" FontSize="11" VerticalAlignment="Center"
+                                                                Command="{Binding DataContext.RemoveSectionCitationCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                CommandParameter="{Binding}" />
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <!-- Automatic Document Bibliography -->
+                                    <Border Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8" Padding="10">
+                                        <StackPanel>
+                                            <TextBlock Text="Document Bibliography" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource Brush.Text.Primary}" />
+                                            <TextBlock Text="{Binding BibliographyStatsSummary}" FontSize="11" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,2,0,6" />
+                                            <Border Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="6" Padding="8" MaxHeight="190" Margin="0,0,0,8">
+                                                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                                    <TextBlock Text="{Binding BibliographyPreviewText}" TextWrapping="Wrap" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Primary}" />
+                                                </ScrollViewer>
+                                            </Border>
+                                            <WrapPanel Orientation="Horizontal">
+                                                <Button Content="Refresh" Style="{StaticResource Button.Secondary}" MinHeight="28" Padding="9,3" Margin="0,0,6,0" Command="{Binding RefreshBibliographyCommand}" />
+                                                <Button Content="Insert Bibliography" Style="{StaticResource Button.Primary}" MinHeight="28" Padding="10,3" IsEnabled="{Binding CanEdit}" Command="{Binding InsertBibliographyIntoSectionCommand}" />
+                                            </WrapPanel>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </ScrollViewer>
                         </TabItem>
                     </TabControl>
                 </Border>

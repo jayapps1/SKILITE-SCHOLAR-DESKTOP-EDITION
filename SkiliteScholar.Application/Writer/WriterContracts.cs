@@ -35,7 +35,8 @@ public sealed record StructuredInlineRun(
     string? FontFamily = null,
     double? FontSizePt = null,
     string? ForegroundHex = null,
-    string? HighlightHex = null);
+    string? HighlightHex = null,
+    Guid? CitationAnchorId = null);
 
 public sealed record StructuredTableRow(IReadOnlyList<string> Cells);
 

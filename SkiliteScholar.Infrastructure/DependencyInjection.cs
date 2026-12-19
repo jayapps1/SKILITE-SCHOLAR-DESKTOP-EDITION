@@ -16,7 +16,9 @@ using SkiliteScholar.Application.Settings;
 using SkiliteScholar.Application.Sources;
 using SkiliteScholar.Application.Templates;
 using SkiliteScholar.Application.Workspaces;
+using SkiliteScholar.Application.Citations;
 using SkiliteScholar.Application.Writer;
+using SkiliteScholar.Infrastructure.Citations;
 using SkiliteScholar.Domain.AI;
 using SkiliteScholar.Infrastructure.AI;
 using SkiliteScholar.Infrastructure.AI.Adapters;
@@ -186,7 +188,11 @@ public static class DependencyInjection
         services.AddSingleton<IResearchConversationService>(sp => sp.GetRequiredService<ResearchConversationAndGenerationService>());
         services.AddSingleton<IResearchGenerationService>(sp => sp.GetRequiredService<ResearchConversationAndGenerationService>());
 
-        // Phase 7B: Section-Specific AI Draft Assistant & Academic Quick Commands
+        // Phase 7B: Section-Specific AI Draft Assistant, Academic Quick Commands & Unified Citation Engine
+        services.AddSingleton<ICitationFormattingEngine, CitationFormattingEngine>();
+        services.AddSingleton<IScholarlyMetadataEnrichmentService, ScholarlyMetadataEnrichmentService>();
+        services.AddSingleton<IUnifiedReferenceLibraryService, UnifiedReferenceLibraryService>();
+        services.AddSingleton<IDocumentCitationService, DocumentCitationService>();
         services.AddSingleton<IAcademicQuickCommandRegistry, AcademicQuickCommandRegistry>();
         services.AddSingleton<ISectionAiDraftService, SectionAiDraftService>();
 

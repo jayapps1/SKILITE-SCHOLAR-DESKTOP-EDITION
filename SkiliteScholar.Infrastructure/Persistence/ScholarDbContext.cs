@@ -102,10 +102,11 @@ public sealed class ScholarDbContext(DbContextOptions<ScholarDbContext> options)
     public DbSet<AiModelDefinition> AiModelDefinitions => Set<AiModelDefinition>();
     public DbSet<AiModelAssignment> AiModelAssignments => Set<AiModelAssignment>();
 
-    // Phase 7A: Native WPF Research Writer persistent documents, sections & crash-recovery snapshots
+    // Phase 7A & 7B: Native WPF Research Writer persistent documents, sections, crash-recovery snapshots & structured citations
     public DbSet<ResearchDocument> ResearchDocuments => Set<ResearchDocument>();
     public DbSet<ResearchDocumentSection> ResearchDocumentSections => Set<ResearchDocumentSection>();
     public DbSet<ResearchDocumentRecoverySnapshot> ResearchDocumentRecoverySnapshots => Set<ResearchDocumentRecoverySnapshot>();
+    public DbSet<DocumentCitationAnchor> DocumentCitationAnchors => Set<DocumentCitationAnchor>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -185,6 +186,18 @@ public sealed class ScholarDbContext(DbContextOptions<ScholarDbContext> options)
             b.Property(x => x.PlainTextSnapshot).IsRequired();
             b.HasIndex(x => new { x.ResearchDocumentId, x.SectionId }).IsUnique();
             b.HasOne<ResearchDocument>().WithMany().HasForeignKey(x => x.ResearchDocumentId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<DocumentCitationAnchor>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.Property(x => x.CitationGroupKey).IsRequired().HasMaxLength(80);
+            b.Property(x => x.Locator).HasMaxLength(120);
+            b.Property(x => x.ClaimExcerpt).HasMaxLength(1000);
+            b.HasIndex(x => new { x.ResearchDocumentId, x.ResearchDocumentSectionId, x.PositionOrder });
+            b.HasIndex(x => new { x.WorkspaceId, x.ReferenceId });
+            b.HasOne<ResearchDocument>().WithMany(d => d.CitationAnchors).HasForeignKey(x => x.ResearchDocumentId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<ResearchDocumentSection>().WithMany().HasForeignKey(x => x.ResearchDocumentSectionId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

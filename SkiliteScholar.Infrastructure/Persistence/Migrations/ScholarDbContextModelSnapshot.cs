@@ -1518,6 +1518,9 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("IsEditor")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("IsOrganization")
                         .HasColumnType("INTEGER");
 
@@ -1663,6 +1666,9 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                     b.Property<string>("UserNotes")
                         .HasMaxLength(12000)
                         .HasColumnType("TEXT");
+
+                    b.Property<int>("VerificationStatus")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("Volume")
                         .HasMaxLength(60)
@@ -2492,6 +2498,66 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                     b.ToTable("Workspaces", (string)null);
                 });
 
+            modelBuilder.Entity("SkiliteScholar.Domain.Writer.DocumentCitationAnchor", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CitationGroupKey")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ClaimExcerpt")
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("EvidenceRefId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsAiGenerated")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsNarrative")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Locator")
+                        .HasMaxLength(120)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("PositionOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid?>("ReferenceId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ResearchDocumentId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ResearchDocumentSectionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ResearchDocumentSectionId");
+
+                    b.HasIndex("WorkspaceId", "ReferenceId");
+
+                    b.HasIndex("ResearchDocumentId", "ResearchDocumentSectionId", "PositionOrder");
+
+                    b.ToTable("DocumentCitationAnchors");
+                });
+
             modelBuilder.Entity("SkiliteScholar.Domain.Writer.ResearchDocument", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2502,6 +2568,9 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<int>("ActiveTemplateRevision")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("CitationStyle")
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("ConcurrencyVersion")
@@ -3316,6 +3385,21 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                     b.Navigation("Owner");
                 });
 
+            modelBuilder.Entity("SkiliteScholar.Domain.Writer.DocumentCitationAnchor", b =>
+                {
+                    b.HasOne("SkiliteScholar.Domain.Writer.ResearchDocument", null)
+                        .WithMany("CitationAnchors")
+                        .HasForeignKey("ResearchDocumentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("SkiliteScholar.Domain.Writer.ResearchDocumentSection", null)
+                        .WithMany()
+                        .HasForeignKey("ResearchDocumentSectionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("SkiliteScholar.Domain.Writer.ResearchDocument", b =>
                 {
                     b.HasOne("SkiliteScholar.Domain.Workspaces.Workspace", null)
@@ -3425,6 +3509,8 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("SkiliteScholar.Domain.Writer.ResearchDocument", b =>
                 {
+                    b.Navigation("CitationAnchors");
+
                     b.Navigation("Sections");
                 });
 #pragma warning restore 612, 618

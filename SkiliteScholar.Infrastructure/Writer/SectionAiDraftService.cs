@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using SkiliteScholar.Application.AI;
 using SkiliteScholar.Application.Assistant;
 using SkiliteScholar.Application.Auth;
+using SkiliteScholar.Application.Citations;
 using SkiliteScholar.Application.Retrieval;
 using SkiliteScholar.Application.Writer;
 using SkiliteScholar.Domain.AI;
@@ -36,11 +37,12 @@ public sealed partial class SectionAiDraftService(
     ISavedResearchDraftService savedDraftService,
     IAcademicQuickCommandRegistry quickCommandRegistry,
     TimeProvider timeProvider,
-    ILogger<SectionAiDraftService> logger) : ISectionAiDraftService
+    ILogger<SectionAiDraftService> logger,
+    IDocumentCitationService? documentCitationService = null) : ISectionAiDraftService
 {
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
 
-    [GeneratedRegex(@"\[E\d+\]|\[EV-[A-Za-z0-9\-]+\]", RegexOptions.Compiled)]
+    [GeneratedRegex(@"\[E(?<idx>\d+)\]|\[EVIDENCE_ID:(?<guid>[0-9a-fA-F\-]{36})\]|\[EV-[A-Za-z0-9\-]+\]", RegexOptions.Compiled)]
     private static partial Regex EvidenceTagRegex();
 
     [GeneratedRegex(@"(\*\*[^*]+\*\*|\*[^*]+\*)", RegexOptions.Compiled)]
@@ -191,11 +193,27 @@ public sealed partial class SectionAiDraftService(
         }
 
         // 7. Validate citations against authorized retrieved evidence & flag unsupported claims
-        var claimedTags = EvidenceTagRegex().Matches(aiResponse.Content).Select(m => m.Value).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var retrieved = snapshot.Context.RetrievedAcademicEvidence;
+        var claimedIds = new List<string>();
+        foreach (Match m in EvidenceTagRegex().Matches(aiResponse.Content))
+        {
+            if (m.Groups["guid"].Success)
+            {
+                claimedIds.Add(m.Groups["guid"].Value);
+            }
+            else if (m.Groups["idx"].Success && int.TryParse(m.Groups["idx"].Value, out var oneBased) && oneBased >= 1 && oneBased <= retrieved.Count)
+            {
+                claimedIds.Add(retrieved[oneBased - 1].EvidenceRefId.ToString("D"));
+            }
+            else
+            {
+                claimedIds.Add(m.Value);
+            }
+        }
         var citationReport = citationValidationService.ValidateCitations(
             aiResponse.Content,
-            claimedTags,
-            snapshot.Context.RetrievedAcademicEvidence);
+            claimedIds.Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+            retrieved);
 
         var unsupportedWarnings = DetectUnsupportedClaimWarnings(request, aiResponse.Content, snapshot.Context.RetrievedAcademicEvidence, citationReport);
 
@@ -311,16 +329,66 @@ public sealed partial class SectionAiDraftService(
             ? request.Preview.StructuredContent.Blocks
             : ParseMarkdownToStructuredContent(request.Preview.GeneratedContent).Blocks;
 
-        var mergedBlocks = request.Mode == DraftInsertionMode.ReplaceSection
-            ? previewBlocks.ToList()
-            : existingBlocks.Concat(previewBlocks).ToList();
+        List<StructuredBlock> mergedBlocks;
+        string mergedPlain;
+
+        if (!string.IsNullOrWhiteSpace(request.OriginalSelectedTextToReplace))
+        {
+            // Selected-text editing: replace ONLY the matched excerpt, preserving unrelated text, images, tables & citation anchors.
+            var targetExcerpt = request.OriginalSelectedTextToReplace.Trim();
+            if (!sec.PlainTextSnapshot.Contains(targetExcerpt, StringComparison.Ordinal))
+            {
+                throw new DocumentConcurrencyException(
+                    "The selected text could no longer be matched in the section (stale selection). Please re-select and try again.");
+            }
+
+            var replacementText = request.Preview.GeneratedContent.Trim();
+            var idx = sec.PlainTextSnapshot.IndexOf(targetExcerpt, StringComparison.Ordinal);
+            mergedPlain = string.Concat(
+                sec.PlainTextSnapshot.AsSpan(0, idx),
+                replacementText,
+                sec.PlainTextSnapshot.AsSpan(idx + targetExcerpt.Length));
+
+            var replacedInBlock = false;
+            mergedBlocks = [];
+            foreach (var b in existingBlocks)
+            {
+                if (!replacedInBlock && b.Runs is { Count: > 0 })
+                {
+                    var blockText = string.Concat(b.Runs.Select(r => r.Text));
+                    var bIdx = blockText.IndexOf(targetExcerpt, StringComparison.Ordinal);
+                    if (bIdx >= 0)
+                    {
+                        var updatedBlockText = string.Concat(
+                            blockText.AsSpan(0, bIdx),
+                            replacementText,
+                            blockText.AsSpan(bIdx + targetExcerpt.Length));
+                        mergedBlocks.Add(b with { Runs = [new StructuredInlineRun(updatedBlockText)] });
+                        replacedInBlock = true;
+                        continue;
+                    }
+                }
+                mergedBlocks.Add(b);
+            }
+            if (!replacedInBlock)
+            {
+                mergedBlocks = ParseMarkdownToStructuredContent(mergedPlain).Blocks.ToList();
+            }
+        }
+        else
+        {
+            mergedBlocks = request.Mode == DraftInsertionMode.ReplaceSection
+                ? previewBlocks.ToList()
+                : existingBlocks.Concat(previewBlocks).ToList();
+
+            mergedPlain = request.Mode == DraftInsertionMode.ReplaceSection
+                ? request.Preview.GeneratedContent.Trim()
+                : hasExistingText
+                    ? $"{sec.PlainTextSnapshot.TrimEnd()}\n\n{request.Preview.GeneratedContent.Trim()}"
+                    : request.Preview.GeneratedContent.Trim();
+        }
 
         var mergedContent = new StructuredSectionContent(1, mergedBlocks);
-        var mergedPlain = request.Mode == DraftInsertionMode.ReplaceSection
-            ? request.Preview.GeneratedContent.Trim()
-            : hasExistingText
-                ? $"{sec.PlainTextSnapshot.TrimEnd()}\n\n{request.Preview.GeneratedContent.Trim()}"
-                : request.Preview.GeneratedContent.Trim();
 
         var utcNow = timeProvider.GetUtcNow().UtcDateTime;
 
@@ -353,6 +421,28 @@ public sealed partial class SectionAiDraftService(
         doc.ConcurrencyVersion++;
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        // Convert validated AI citations into structured DocumentCitationAnchors so they resolve dynamically
+        // under the active citation style and automatically update the project bibliography!
+        if (documentCitationService is not null &&
+            request.Preview.CitationValidation?.ValidCitations is { Count: > 0 } validCites)
+        {
+            try
+            {
+                var distinctSourceIds = validCites.Select(c => c.SourceId).Distinct().ToList();
+                await documentCitationService.InsertCitationGroupAsync(new InsertDocumentCitationRequest(
+                    WorkspaceId: request.WorkspaceId,
+                    SectionId: sec.Id,
+                    ReferenceIds: distinctSourceIds,
+                    EvidenceRefId: validCites[0].EvidenceRefId,
+                    ClaimExcerpt: validCites[0].ClaimExcerpt,
+                    IsAiGenerated: true), cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                logger.LogDebug(ex, "Could not convert validated AI citations into structured document anchors.");
+            }
+        }
 
         if (request.AlsoSaveToSavedDrafts)
         {
@@ -514,9 +604,17 @@ public sealed partial class SectionAiDraftService(
 
     private BuildResearchContextRequest BuildContextRequest(SectionAiDraftRequest request, WriterSectionAiBridgeContext bridge)
     {
-        var includeAcademic = request.SourceScope is not (DraftSourceScope.NoSources or DraftSourceScope.ProjectEvidenceOnly);
+        // Enforce strict SelectedSourcesOnly isolation: if no sources were explicitly selected, never silently search other workspace sources!
+        var selectedSources = request.SourceScope == DraftSourceScope.SelectedSourcesOnly
+            ? (request.SelectedSourceIds ?? [])
+            : null;
+        var includeAcademic = request.SourceScope switch
+        {
+            DraftSourceScope.NoSources or DraftSourceScope.ProjectEvidenceOnly => false,
+            DraftSourceScope.SelectedSourcesOnly => selectedSources is { Count: > 0 },
+            _ => true
+        };
         var includeProjectEvidence = request.IncludeProjectEvidence || request.SourceScope == DraftSourceScope.ProjectEvidenceOnly;
-        var selectedSources = request.SourceScope == DraftSourceScope.SelectedSourcesOnly ? request.SelectedSourceIds : null;
 
         var queryPrompt = string.IsNullOrWhiteSpace(request.TemporaryInstructions)
             ? $"Draft academic research content for section: {bridge.SectionHeading}"

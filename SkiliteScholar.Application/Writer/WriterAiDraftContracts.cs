@@ -134,7 +134,8 @@ public sealed record ApplyDraftPreviewRequest(
     SectionAiDraftPreviewDto Preview,
     DraftInsertionMode Mode,
     bool ConfirmedReplaceOverwrite = false,
-    bool AlsoSaveToSavedDrafts = false);
+    bool AlsoSaveToSavedDrafts = false,
+    string? OriginalSelectedTextToReplace = null);
 
 public sealed record SubsectionDraftItemResult(
     Guid SectionId,

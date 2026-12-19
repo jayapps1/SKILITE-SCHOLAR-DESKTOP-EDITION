@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using SkiliteScholar.Application.AI;
 using SkiliteScholar.Application.Assistant;
 using SkiliteScholar.Application.Auth;
+using SkiliteScholar.Application.Citations;
 using SkiliteScholar.Application.Navigation;
 using SkiliteScholar.Application.ResearchStarter;
 using SkiliteScholar.Application.Templates;
@@ -80,6 +81,8 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
     private readonly ISectionAiDraftService _sectionAiDraftService;
     private readonly IAcademicQuickCommandRegistry _quickCommandRegistry;
     private readonly IAiProviderProfileService _providerProfileService;
+    private readonly IUnifiedReferenceLibraryService _referenceLibraryService;
+    private readonly IDocumentCitationService _documentCitationService;
     private readonly ICurrentUserContext _currentUser;
     private readonly IFeatureAccessPolicy _featureAccess;
     private readonly INavigationService _navigationService;
@@ -103,6 +106,8 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         ISectionAiDraftService sectionAiDraftService,
         IAcademicQuickCommandRegistry quickCommandRegistry,
         IAiProviderProfileService providerProfileService,
+        IUnifiedReferenceLibraryService referenceLibraryService,
+        IDocumentCitationService documentCitationService,
         ICurrentUserContext currentUser,
         IFeatureAccessPolicy featureAccess,
         INavigationService navigationService,
@@ -120,6 +125,8 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         _sectionAiDraftService = sectionAiDraftService;
         _quickCommandRegistry = quickCommandRegistry;
         _providerProfileService = providerProfileService;
+        _referenceLibraryService = referenceLibraryService;
+        _documentCitationService = documentCitationService;
         _currentUser = currentUser;
         _featureAccess = featureAccess;
         _navigationService = navigationService;
@@ -267,6 +274,7 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
             BuildOutlineTree(doc.Sections);
             await LoadProjectContextAsync(active.Id);
             await LoadSavedDraftsAsync(active.Id);
+            await LoadWorkspaceReferencesForWriterAsync();
 
             var recoverySnaps = await _documentService.GetPendingRecoverySnapshotsAsync(active.Id);
             _pendingRecoverySnapshot = recoverySnaps.FirstOrDefault();
@@ -559,6 +567,7 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         UpdateTemplateGuidance(detail.TemplateSectionId);
         SectionContentLoaded?.Invoke(this, detail);
         await LoadAiDraftContextForSectionAsync(workspaceId, sectionId);
+        await RefreshSectionCitationsAndBibliographyAsync(workspaceId);
     }
 
     private void BuildOutlineTree(IReadOnlyList<ResearchDocumentSectionSummaryDto> sections)

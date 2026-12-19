@@ -50,3 +50,17 @@ Only **one** capability area currently lacks a remote cloud contract on the desk
    - This mapping table isolates local SQLite primary keys from remote Java/PostgreSQL identifiers, allowing safe multi-device linking, offline edits, and conflict resolution without migrating local databases.
 3. **Configuration Switching (Zero Code Changes for Endpoints):**
    - `CloudGatewayClientOptions` supports environment-variable overrides (`SKILITE_CLOUD_BASE_URL`, `SKILITE_CLOUD_OIDC_AUTHORITY`, `SKILITE_CLOUD_OIDC_CLIENT_ID`), allowing staging and production builds to target the Java backend cleanly while keeping development isolated.
+
+
+---
+
+## Phase 7B Final — Reference Library, Citation Engine & AI Draft Boundaries
+
+To preserve complete independence during the semester release while remaining ready for future commercialization with the shared Java backend:
+
+| Desktop Application Contract | Local Semester Implementation | Future Java Backend Adapter Path |
+| :--- | :--- | :--- |
+| `IUnifiedReferenceLibraryService` | Local SQLite (`AcademicSources` + `AcademicAuthors`) with BibTeX/RIS/EndNote/JSON import & export | Syncs canonical reference records via workspace sync mappings without altering local `Guid` keys |
+| `IDocumentCitationService` & `ICitationFormattingEngine` | Offline deterministic IEEE, APA 7th, Harvard (Cite Them Right UK), and Vancouver formatting + `DocumentCitationAnchors` | Remains local-first for offline authoring; syncs structured citation anchors with manuscript sections |
+| `IScholarlyMetadataEnrichmentService` | Direct public Crossref & OpenAlex REST lookup (query-only, researcher-reviewed) | Optionally routed through a rate-limited backend metadata proxy in commercial plans |
+| `ISectionAiDraftService` | Local `IResearchContextService` + `IAiGenerationService` (Personal/Local or Managed Cloud) | Routes managed-tier drafting through the Java AI Gateway while preserving personal/local providers for Starter |

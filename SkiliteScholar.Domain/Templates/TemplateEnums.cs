@@ -61,5 +61,6 @@ public enum CitationStyleOption
     Numbered = 0,
     IEEE = 1,
     APA = 2,
-    Harvard = 3
+    Harvard = 3,
+    Vancouver = 4
 }

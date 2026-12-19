@@ -335,6 +335,9 @@ public sealed partial class ResearchWriterViewModel
     private SectionAiDraftRequest BuildCurrentAiDraftRequest(SectionDraftAction action)
     {
         int? targetWords = int.TryParse(TargetWordCountInput?.Trim(), out var parsed) && parsed > 0 ? parsed : null;
+        var selectedIds = SelectedSourceScope == DraftSourceScope.SelectedSourcesOnly
+            ? SelectableSources.Where(s => s.IsSelected && s.IsEligibleForRag).Select(s => s.ReferenceId).ToList()
+            : null;
         return new SectionAiDraftRequest(
             WorkspaceId: _workspaceContext.Current!.Id,
             SectionId: SelectedSectionId!.Value,
@@ -344,6 +347,7 @@ public sealed partial class ResearchWriterViewModel
             TargetWordCount: targetWords,
             SourceScope: SelectedSourceScope,
             RetrievalMode: SelectedRetrievalMode,
+            SelectedSourceIds: selectedIds,
             IncludeProjectEvidence: IncludeProjectEvidenceInDraft,
             IncludeRelatedSections: IncludeRelatedSectionsInDraft,
             RequireCitations: RequireCitationsInDraft,
@@ -351,7 +355,8 @@ public sealed partial class ResearchWriterViewModel
             QuickCommand: SelectedQuickCommand,
             PreferredProviderProfileId: SelectedProviderProfile?.Id,
             ModelOverride: string.IsNullOrWhiteSpace(ModelOverrideInput) ? null : ModelOverrideInput.Trim(),
-            UserAuthorizedExternalTransmission: AuthorizeExternalTransmission);
+            UserAuthorizedExternalTransmission: AuthorizeExternalTransmission,
+            SelectedTextExcerpt: HasCapturedSelectedText ? CapturedSelectedText : null);
     }
 
     private void DisplayPreview(SectionAiDraftPreviewDto preview)

@@ -38,15 +38,18 @@ public partial class ResearchWriterView : UserControl
             _vm.SectionContentLoaded -= OnSectionContentLoaded;
             _vm.FormattingChanged -= OnFormattingChanged;
             _vm.PropertyChanged -= OnViewModelPropertyChanged;
+            _vm.InsertFormattedTextRequested -= OnInsertFormattedTextRequested;
         }
 
         _vm = e.NewValue as ResearchWriterViewModel;
         if (_vm is not null)
         {
             _vm.RegisterEditorContentProvider(CaptureEditorContent);
+            _vm.RegisterSelectedTextProvider(() => EditorRichTextBox.Selection?.Text ?? string.Empty);
             _vm.SectionContentLoaded += OnSectionContentLoaded;
             _vm.FormattingChanged += OnFormattingChanged;
             _vm.PropertyChanged += OnViewModelPropertyChanged;
+            _vm.InsertFormattedTextRequested += OnInsertFormattedTextRequested;
             ApplyPaperAppearance();
             ApplyZoom();
         }
@@ -59,7 +62,16 @@ public partial class ResearchWriterView : UserControl
             _vm.SectionContentLoaded -= OnSectionContentLoaded;
             _vm.FormattingChanged -= OnFormattingChanged;
             _vm.PropertyChanged -= OnViewModelPropertyChanged;
+            _vm.InsertFormattedTextRequested -= OnInsertFormattedTextRequested;
         }
+    }
+
+    private void OnInsertFormattedTextRequested(object? sender, string text)
+    {
+        if (string.IsNullOrEmpty(text) || EditorRichTextBox is null) return;
+        var pos = EditorRichTextBox.CaretPosition ?? EditorRichTextBox.Document.ContentEnd;
+        pos.InsertTextInRun(text);
+        EditorRichTextBox.Focus();
     }
 
     private (StructuredSectionContent Content, string PlainText) CaptureEditorContent()
