@@ -96,11 +96,44 @@ public sealed class DashboardService(
                 .CountAsync(e => ownedIds.Contains(e.WorkspaceId) && e.LifecycleStatus == SourceLifecycleStatus.Active, cancellationToken)
                 .ConfigureAwait(false);
 
+        var documentCount = ownedIds.Count == 0
+            ? 0
+            : await context.ResearchDocuments
+                .AsNoTracking()
+                .CountAsync(d => ownedIds.Contains(d.WorkspaceId), cancellationToken)
+                .ConfigureAwait(false);
+
+        var diagramCount = ownedIds.Count == 0
+            ? 0
+            : await context.DiagramArtifacts
+                .AsNoTracking()
+                .CountAsync(d => ownedIds.Contains(d.WorkspaceId), cancellationToken)
+                .ConfigureAwait(false);
+
+        if (ownedIds.Count > 0)
+        {
+            var recentExports = await context.DocumentExportHistoryRecords
+                .AsNoTracking()
+                .Where(e => ownedIds.Contains(e.WorkspaceId))
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            foreach (var exp in recentExports.OrderByDescending(e => e.CreatedUtc).Take(4))
+            {
+                activity.Add(new ActivityEntry(exp.CreatedUtc.UtcDateTime, $"Exported {exp.Format} \"{exp.FileName}\" ({exp.ScopeDescription})"));
+            }
+
+            recentActivity = activity
+                .OrderByDescending(a => a.TimestampUtc)
+                .Take(8)
+                .ToList();
+        }
+
         return new DashboardSummary(
             WorkspaceCount: owned.Count,
             SourceCount: sources.Count,
-            DocumentCount: 0,
-            DiagramCount: 0,
+            DocumentCount: documentCount,
+            DiagramCount: diagramCount,
             RecentWorkspaces: recentWorkspaces,
             RecentActivity: recentActivity,
             Storage: storage,

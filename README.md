@@ -126,13 +126,13 @@ docker compose -f dev-oidc/docker-compose.yml up -d
 dotnet test SkiliteScholar.sln --verbosity minimal
 ```
 
-All 219 automated tests (`188` Desktop + `31` Cloud) run offline using in-memory/isolated SQLite databases, fake AI providers, and mock Paystack gateways.
+All 222 automated tests (`191` Desktop + `31` Cloud) run offline using in-memory/isolated SQLite databases, fake AI providers, and mock Paystack gateways.
 
 ---
 
 ## Current Implementation Status
 
-- **Completed:** Phases 1 through 9 (9A & 9B):
+- **Completed:** Phases 1 through 10A:
   - Passwordless TOTP authentication, Guest Mode, Starter Default, Centralized Feature Authorization, and ECDSA P-256 Device Proof-of-Possession.
   - Researcher-owned workspaces, Research Starter, Dynamic PDF/DOCX Template Engine, Academic Source & Project Evidence Libraries, Local SQLite RAG, Research Context Engine, Multi-Provider AI Registry, Monthly/Annual Subscriptions & 12-Month Credit Scheduling, Cloud Workspace Sync & Backups.
   - **Phase 7A–7C — Native WPF Research Writer, Unified Reference Library, Citation Engine, Version History & Manuscript Review:**
@@ -150,6 +150,10 @@ All 219 automated tests (`188` Desktop + `31` Cloud) run offline using in-memory
     - Persistent workspace-scoped Academic Cover Page Designer & Institutional Formatting Presets (`DocumentExportProfile`, EF Core migration #19) supporting A4/Letter/Legal, Portrait/Landscape, custom margins, typography, hidden cover page numbers, Roman preliminary numbering (`i`, `ii`, ...), and Arabic main numbering (`1`, `2`, ...).
     - Flexible export scopes (Individual Section, Individual Chapter, Selected Chapters, Complete Project) with explicit partial-export citation numbering policies (Preserve Complete Document Numbering vs Renumber Within Selection) and integrated pre-export Manuscript Review validation distinguishing blocking technical errors from academic warnings.
     - Native editable Microsoft Word `.docx` exporter (`AcademicDocxExporter` via `DocumentFormat.OpenXml 3.5.1` — real heading styles, updatable TOC Word fields, repeated-header native tables, embedded PNG figures, Roman/Arabic Word section breaks) and commercial-safe native PDF 1.4 exporter (`AcademicPdfExporter` — selectable text, FlateDecode embedded RGB diagram images, vector tables, clickable TOC `/GoTo` links, `/Outlines` bookmarks, and optional DRAFT watermarks), with atomic temp-file finalization, native Print dialog, and persistent `DocumentExportHistoryRecord` tracking.
+  - **Phase 10A — Application-Wide Stabilization, Offline Help & About, Security & Installer Readiness Audit:**
+    - Resolved XAML converter resource key mismatches across `LiteratureMatrixView`, `ExportDocumentsView`, and `HelpAboutView` (guarded by automated XAML audit regression test).
+    - Marked all 15 primary navigation modules `IsAvailable = true` in `NavigationCatalog`, wired live persisted `DocumentCount`, `DiagramCount`, and recent export entries into `DashboardService`, and completed offline `Help & About` guidance.
+    - Verified zero hardcoded secrets, zero WebView2/GDI+/Office runtime dependencies, and 100% permissive commercial-safe NuGet licenses (see [docs/INSTALLER_READINESS_AND_AUDIT.md](docs/INSTALLER_READINESS_AND_AUDIT.md)).
 - **Next Planned Milestones:**
-  - **Phase 10:** Final Polish, Packaging, Installer & Release Readiness.
+  - **Phase 10B:** Self-Contained Windows Executable Publication, Installer Packaging & Release Verification.
   - **Deferred Until After Examinations:** Server-side Administration & Commercial Policy Management Portal (Phase 6G) and full commercialization migration to the shared Java backend (see [docs/FUTURE_JAVA_INTEGRATION.md](docs/FUTURE_JAVA_INTEGRATION.md)).

@@ -15,12 +15,14 @@
             <controls:PageHeader Glyph="{Binding Glyph}"
                                  Title="{Binding Title}"
                                  Subtitle="{Binding Summary}">
-                <StackPanel Orientation="Horizontal">
+                <WrapPanel>
                     <Button Style="{StaticResource Button.Secondary}" Content="Open Settings"
                             Command="{Binding OpenSettingsCommand}" Margin="0,0,8,0" />
+                    <Button Style="{StaticResource Button.Secondary}" Content="Open Data Folder"
+                            Command="{Binding OpenDataFolderCommand}" Margin="0,0,8,0" />
                     <Button Style="{StaticResource Button.Secondary}" Content="Open Logs Folder"
                             Command="{Binding OpenLogsFolderCommand}" />
-                </StackPanel>
+                </WrapPanel>
             </controls:PageHeader>
 
             <controls:TwoColumnPanel SecondaryWidth="340" Breakpoint="880" Spacing="24">
@@ -28,17 +30,17 @@
                 <!-- Primary column -->
                 <StackPanel>
 
-                    <!-- Overview topics -->
+                    <!-- Complete Offline User Guide -->
                     <Border Style="{StaticResource Card}" Margin="0,0,0,20">
                         <StackPanel>
-                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="How Skilite Scholar Works" />
+                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="User Guide &amp; Research Workflows" />
                             <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,16"
-                                       Text="Designed exclusively for software development academic research projects." />
+                                       Text="Complete offline reference for software development academic research projects in Skilite Scholar Desktop Edition." />
 
                             <ItemsControl ItemsSource="{Binding Topics}" Focusable="False">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type pages:HelpTopic}">
-                                        <Grid Margin="0,0,0,14">
+                                        <Grid Margin="0,0,0,16">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto" />
                                                 <ColumnDefinition Width="*" />
@@ -47,9 +49,18 @@
                                                 <TextBlock Style="{StaticResource Icon}" Text="{Binding Glyph}" />
                                             </Border>
                                             <StackPanel Grid.Column="1">
-                                                <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding Title}" />
-                                                <TextBlock Style="{StaticResource Text.BodySecondary}" Margin="0,2,0,0"
-                                                           Text="{Binding Description}" />
+                                                <DockPanel>
+                                                    <Button DockPanel.Dock="Right"
+                                                            Content="{Binding QuickActionLabel}"
+                                                            Style="{StaticResource Button.Secondary}"
+                                                            MinHeight="24" Padding="8,2" FontSize="11"
+                                                            Visibility="{Binding QuickRoute, Converter={StaticResource NullToVisibility}}"
+                                                            Command="{Binding DataContext.NavigateToTopicCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CommandParameter="{Binding QuickRoute}" />
+                                                    <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding Title}" VerticalAlignment="Center" />
+                                                </DockPanel>
+                                                <TextBlock Style="{StaticResource Text.BodySecondary}" Margin="0,4,0,0"
+                                                           Text="{Binding Description}" TextWrapping="Wrap" />
                                             </StackPanel>
                                         </Grid>
                                     </DataTemplate>
@@ -106,16 +117,16 @@
 
                             <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Local data directory" />
                             <Border Style="{StaticResource Panel.Inset}">
-                                <TextBlock Style="{StaticResource Text.Mono}" Text="{Binding DataDirectory}" />
+                                <TextBlock Style="{StaticResource Text.Mono}" Text="{Binding DataDirectory}" TextWrapping="Wrap" />
                             </Border>
                         </StackPanel>
                     </Border>
 
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
-                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Single-Researcher Design" />
-                            <TextBlock Style="{StaticResource Text.BodySecondary}" Margin="0,6,0,0"
-                                       Text="Skilite Scholar Desktop Edition runs entirely on your Windows PC. There are no accounts, subscriptions, or local web servers required. All manual research tools operate offline." />
+                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Local-First Academic Privacy" />
+                            <TextBlock Style="{StaticResource Text.BodySecondary}" Margin="0,6,0,0" TextWrapping="Wrap"
+                                       Text="Skilite Scholar Desktop Edition stores your workspaces, manuscripts, citations, matrices, diagrams, and exports locally on your Windows PC. Guest Mode and Starter accounts operate offline for all manual research and DOCX/PDF export workflows, with optional personal, local, or managed cloud AI." />
                         </StackPanel>
                     </Border>
                 </StackPanel>

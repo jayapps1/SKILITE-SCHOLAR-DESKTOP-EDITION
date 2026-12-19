@@ -42,7 +42,7 @@
         <Border Grid.Row="1" Margin="0,0,0,10" Padding="12,8" CornerRadius="8"
                 Background="{DynamicResource Brush.SurfaceAlt}"
                 BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1"
-                Visibility="{Binding CanUseAi, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
+                Visibility="{Binding CanUseAi, Converter={StaticResource InverseBoolToVisibility}}">
             <TextBlock Text="{Binding AiRestrictionBanner}" TextWrapping="Wrap"
                        Foreground="{DynamicResource Brush.Text.Secondary}" FontSize="12" />
         </Border>
@@ -51,7 +51,7 @@
         <Border Grid.Row="2" Padding="24" CornerRadius="10"
                 Background="{DynamicResource Brush.Surface}"
                 BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1"
-                Visibility="{Binding HasActiveWorkspace, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
+                Visibility="{Binding HasActiveWorkspace, Converter={StaticResource InverseBoolToVisibility}}">
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
                 <TextBlock Text="No Active Research Workspace Selected" FontSize="16" FontWeight="SemiBold"
                            Foreground="{DynamicResource Brush.Text.Primary}" HorizontalAlignment="Center" />
@@ -64,7 +64,7 @@
 
         <!-- Main Workspace Content -->
         <TabControl Grid.Row="2"
-                    Visibility="{Binding HasActiveWorkspace, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    Visibility="{Binding HasActiveWorkspace, Converter={StaticResource BoolToVisibility}}">
             <!-- TAB 1: Matrix & Entry Editor -->
             <TabItem Header="Matrix &amp; Entry Editor">
                 <Grid Margin="0,10,0,0">

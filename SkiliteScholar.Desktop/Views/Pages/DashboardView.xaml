@@ -169,7 +169,7 @@
                         <StackPanel>
                             <TextBlock Style="{StaticResource Text.CardTitle}" Text="Quick Actions" />
                             <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,14"
-                                       Text="Jump directly to key modules. Planned modules show their upcoming scope." />
+                                       Text="Jump directly to key research, writing, diagramming and export modules." />
 
                             <ItemsControl ItemsSource="{Binding QuickActions}" Focusable="False">
                                 <ItemsControl.ItemTemplate>
