@@ -284,17 +284,26 @@ public sealed class DocumentTypeAndWorkspaceDeletionTests
     }
 
     [Fact]
-    public void WorkspacesAndWriterViews_UseModalDeletionDialog_AndFriendlyEnumFormatting()
+    public void WorkspacesAndWriterViews_UseResponsiveModalDeletionDialog_AndFriendlyEnumFormatting()
     {
         var wsXamlPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "SkiliteScholar.Desktop", "Views", "Pages", "WorkspacesView.xaml"));
+        var wsCodeBehindPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "SkiliteScholar.Desktop", "Views", "Pages", "WorkspacesView.xaml.cs"));
         var writerXamlPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "SkiliteScholar.Desktop", "Views", "Pages", "ResearchWriterView.xaml"));
 
         var wsXaml = File.ReadAllText(wsXamlPath);
+        var wsCodeBehind = File.ReadAllText(wsCodeBehindPath);
         var writerXaml = File.ReadAllText(writerXamlPath);
 
+        // Responsive 3-row Grid modal (Fixed Header / Scrollable Body / Fixed Footer)
         Assert.Contains("ArchiveInsteadOfDeleteCommand", wsXaml);
         Assert.Contains("ConfirmPermanentDeletionChecked", wsXaml);
+        Assert.Contains("CanConfirmPermanentDelete", wsXaml);
+        Assert.Contains("IsCancel=\"True\"", wsXaml);
+        Assert.Contains("Close deletion dialog", wsXaml);
+        Assert.Contains("DismissPageErrorCommand", wsXaml);
         Assert.Contains("does not create a complete restorable", wsXaml);
+        Assert.DoesNotContain("Title=\"Deletion verification\"", wsXaml);
+        Assert.Contains("Key.Escape", wsCodeBehind);
         Assert.Contains("EditorDocumentType", wsXaml);
         Assert.Contains("EditorTemplateChoice", wsXaml);
         Assert.Contains("EnumDisplayItemTemplate", writerXaml);

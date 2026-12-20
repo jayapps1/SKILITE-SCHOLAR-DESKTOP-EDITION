@@ -42,10 +42,13 @@
                 </StackPanel>
             </controls:InfoBar>
 
-            <!-- Error banner -->
+            <!-- Dismissible Error banner -->
             <controls:InfoBar Severity="Error" Margin="0,0,0,16" Title="Workspaces error"
                               Message="{Binding ErrorMessage}"
-                              Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}" />
+                              Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}">
+                <Button Style="{StaticResource Button.Secondary}" Content="Dismiss" Padding="8,3"
+                        Command="{Binding DismissPageErrorCommand}" />
+            </controls:InfoBar>
 
             <!-- Create / Edit workspace guided workflow -->
             <Border Style="{StaticResource Card}" Margin="0,0,0,20"
@@ -312,61 +315,94 @@
         </StackPanel>
     </ScrollViewer>
 
-    <!-- Centered Modal Dialog for Permanent Workspace Deletion -->
+    <!-- Responsive Modal Dialog for Permanent Workspace Deletion (Fixed Header / Scrollable Body / Fixed Footer) -->
     <Grid Background="#88000000"
           Visibility="{Binding IsDeletePanelOpen, Converter={StaticResource BoolToVisibility}}">
-        <Border Style="{StaticResource Card}" MaxWidth="520" Margin="24"
-                HorizontalAlignment="Center" VerticalAlignment="Center" Padding="24">
-            <StackPanel>
-                <TextBlock Style="{StaticResource Text.CardTitle}"
-                           Text="{Binding DeletingWorkspace.Title, StringFormat='Permanently delete &quot;{0}&quot;?'}"
-                           TextWrapping="Wrap" Margin="0,0,0,6" />
-                <TextBlock Style="{StaticResource Text.Body}" Foreground="{DynamicResource Brush.Danger}"
-                           Text="This action permanently deletes the local workspace, Research Starter, templates, sources, citations, drafts, diagrams, literature matrices, and version history. It cannot be undone."
-                           TextWrapping="Wrap" Margin="0,0,0,12" />
+        <Border Style="{StaticResource Card}" MaxWidth="520" MaxHeight="620" Margin="20" Padding="0"
+                HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
 
-                <!-- Non-destructive alternatives (Archive & Cloud Backup) -->
-                <Border Style="{StaticResource Panel.Inset}" Padding="10" Margin="0,0,0,12">
-                    <StackPanel>
-                        <TextBlock Style="{StaticResource Text.BodyStrong}" Text="Safer alternatives" Margin="0,0,0,4" />
-                        <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,0,0,8"
-                                   Text="Archiving hides the workspace non-destructively so you can restore it anytime. For cloud-linked workspaces, local deletion never deletes remote cloud backups or other devices." />
-                        <WrapPanel>
-                            <Button Style="{StaticResource Button.Secondary}" Content="Archive Instead" Padding="10,4" Margin="0,0,8,2"
-                                    Command="{Binding ArchiveInsteadOfDeleteCommand}" />
-                            <Button Style="{StaticResource Button.Secondary}" Content="Sync / Back Up First" Padding="10,4" Margin="0,0,0,2"
-                                    Command="{Binding BackupBeforeDeleteCommand}"
-                                    Visibility="{Binding DeletingWorkspace.IsCloudSyncEnabled, Converter={StaticResource BoolToVisibility}}" />
-                        </WrapPanel>
-                    </StackPanel>
+                <!-- ROW 0: Fixed Header with Close Button -->
+                <Border Grid.Row="0" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1"
+                        Padding="20,16,14,12">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Style="{StaticResource Text.CardTitle}"
+                                   Text="{Binding DeletingWorkspace.Title, StringFormat='Permanently delete &quot;{0}&quot;?'}"
+                                   TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0" />
+                        <Button Grid.Column="1" Style="{StaticResource Button.Ghost}" Content="&#xE8BB;"
+                                FontFamily="Segoe MDL2 Assets" FontSize="12" Padding="8,6" VerticalAlignment="Top"
+                                ToolTip="Close (Esc)" AutomationProperties.Name="Close deletion dialog"
+                                Command="{Binding CancelDeleteCommand}" />
+                    </Grid>
                 </Border>
 
-                <controls:InfoBar Severity="Error" Margin="0,0,0,12" Title="Deletion verification"
-                                  Message="{Binding DeleteError}"
-                                  Visibility="{Binding DeleteError, Converter={StaticResource NullToVisibility}}" />
+                <!-- ROW 1: Scrollable Body (keeps Footer always visible at any window size or DPI scaling) -->
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                              Padding="20,14,20,14">
+                    <StackPanel>
+                        <!-- Persistent Permanent Data-Loss Warning -->
+                        <TextBlock Style="{StaticResource Text.Body}" Foreground="{DynamicResource Brush.Danger}"
+                                   Text="This action permanently deletes the local workspace, Research Starter, templates, sources, citations, drafts, diagrams, literature matrices, and version history. It cannot be undone."
+                                   TextWrapping="Wrap" Margin="0,0,0,12" />
 
-                <CheckBox Content="Preserve workspace files on disk (delete only the local database record)"
-                          IsChecked="{Binding KeepWorkspaceFilesOnDelete}" Margin="0,0,0,4" />
-                <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="22,0,0,12"
-                           Text="Note: Preserving files on disk alone does not create a complete restorable Skilite Scholar project backup (database metadata, citations, and version history are removed)." />
+                        <!-- Non-destructive alternatives (Archive & Cloud Backup) -->
+                        <Border Style="{StaticResource Panel.Inset}" Padding="10" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.BodyStrong}" Text="Safer alternatives" Margin="0,0,0,4" />
+                                <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,0,0,8"
+                                           Text="Archiving hides the workspace non-destructively so you can restore it anytime. For cloud-linked workspaces, local deletion never deletes remote cloud backups or other devices." />
+                                <WrapPanel>
+                                    <Button Style="{StaticResource Button.Secondary}" Content="Archive Instead" Padding="10,4" Margin="0,0,8,2"
+                                            Command="{Binding ArchiveInsteadOfDeleteCommand}" />
+                                    <Button Style="{StaticResource Button.Secondary}" Content="Sync / Back Up First" Padding="10,4" Margin="0,0,0,2"
+                                            Command="{Binding BackupBeforeDeleteCommand}"
+                                            Visibility="{Binding DeletingWorkspace.IsCloudSyncEnabled, Converter={StaticResource BoolToVisibility}}" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
 
-                <CheckBox Content="I understand permanent local deletion cannot be undone."
-                          IsChecked="{Binding ConfirmPermanentDeletionChecked}" FontWeight="SemiBold" Margin="0,0,0,12" />
+                        <CheckBox Content="Preserve workspace files on disk (delete only the local database record)"
+                                  IsChecked="{Binding KeepWorkspaceFilesOnDelete}" Margin="0,0,0,4" />
+                        <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="22,0,0,12"
+                                   Text="Note: Preserving files on disk alone does not create a complete restorable Skilite Scholar project backup (database metadata, citations, and version history are removed)." />
 
-                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="{Binding DeleteVerificationLabel}" />
-                <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding DeleteVerificationHint}" TextWrapping="Wrap" Margin="0,0,0,6" />
-                <TextBox Text="{Binding DeleteTotpInput, UpdateSourceTrigger=PropertyChanged}" MaxLength="12"
-                         Width="190" FontSize="15" HorizontalAlignment="Left" Margin="0,0,0,18"
-                         AutomationProperties.Name="Deletion verification input" />
+                        <CheckBox Content="I understand permanent local deletion cannot be undone."
+                                  IsChecked="{Binding ConfirmPermanentDeletionChecked}" FontWeight="SemiBold" Margin="0,0,0,12" />
 
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <Button Style="{StaticResource Button.Secondary}" Content="Cancel" Padding="14,6" Margin="0,0,8,0"
-                            Command="{Binding CancelDeleteCommand}" />
-                    <Button Style="{StaticResource Button.Danger}" Content="Permanently Delete" Padding="14,6"
-                            IsEnabled="{Binding ConfirmPermanentDeletionChecked}"
-                            Command="{Binding ConfirmDeleteCommand}" />
-                </StackPanel>
-            </StackPanel>
+                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="{Binding DeleteVerificationLabel}" />
+                        <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding DeleteVerificationHint}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                        <TextBox Text="{Binding DeleteTotpInput, UpdateSourceTrigger=PropertyChanged}" MaxLength="12"
+                                 Width="190" FontSize="15" HorizontalAlignment="Left" Margin="0,0,0,4"
+                                 AutomationProperties.Name="Deletion verification input" />
+
+                        <!-- Compact Inline Validation Feedback (auto-clears when editing input) -->
+                        <TextBlock Style="{StaticResource Text.Caption}" Foreground="{DynamicResource Brush.Danger}"
+                                   Text="{Binding DeleteError}" TextWrapping="Wrap" Margin="0,2,0,4"
+                                   Visibility="{Binding DeleteError, Converter={StaticResource NullToVisibility}}" />
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- ROW 2: Fixed Footer (Cancel & Permanently Delete always visible) -->
+                <Border Grid.Row="2" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,1,0,0"
+                        Padding="20,12,20,14">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Style="{StaticResource Button.Secondary}" Content="Cancel" Padding="14,6" Margin="0,0,8,0"
+                                IsCancel="True" Command="{Binding CancelDeleteCommand}" />
+                        <Button Style="{StaticResource Button.Danger}" Content="Permanently Delete" Padding="14,6"
+                                IsEnabled="{Binding CanConfirmPermanentDelete}"
+                                Command="{Binding ConfirmDeleteCommand}" />
+                    </StackPanel>
+                </Border>
+            </Grid>
         </Border>
     </Grid>
     </Grid>

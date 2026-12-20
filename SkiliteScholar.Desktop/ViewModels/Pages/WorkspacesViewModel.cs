@@ -225,21 +225,60 @@ public sealed partial class WorkspacesViewModel : PageViewModel
     public partial bool IsDeletePanelOpen { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanConfirmPermanentDelete))]
     public partial WorkspaceCardItem? DeletingWorkspace { get; set; }
 
     [ObservableProperty]
     public partial bool KeepWorkspaceFilesOnDelete { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanConfirmPermanentDelete))]
     public partial bool ConfirmPermanentDeletionChecked { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanConfirmPermanentDelete))]
     public partial string DeleteTotpInput { get; set; } = string.Empty;
 
     [ObservableProperty]
     public partial string? DeleteError { get; set; }
 
     public bool IsGuestSession => _currentUser?.IsGuest == true;
+
+    /// <summary>
+    /// Enables the Permanently Delete button only when the confirmation checkbox is checked
+    /// AND the verification input has valid formatting (6 digits for registered users, or "DELETE" for Guest).
+    /// Actual cryptographic TOTP verification is always performed server/service-side in AuthenticationService.
+    /// </summary>
+    public bool CanConfirmPermanentDelete
+    {
+        get
+        {
+            if (DeletingWorkspace is null || IsBusy || !ConfirmPermanentDeletionChecked)
+            {
+                return false;
+            }
+
+            var raw = DeleteTotpInput?.Trim() ?? string.Empty;
+            if (IsGuestSession)
+            {
+                return string.Equals(raw, "DELETE", StringComparison.OrdinalIgnoreCase);
+            }
+
+            var cleaned = raw.Replace(" ", "", StringComparison.Ordinal).Replace("-", "", StringComparison.Ordinal);
+            return cleaned.Length == 6 && cleaned.All(char.IsAsciiDigit);
+        }
+    }
+
+    partial void OnDeleteTotpInputChanged(string value)
+    {
+        if (!string.IsNullOrEmpty(DeleteError))
+        {
+            DeleteError = null;
+        }
+    }
+
+    [RelayCommand]
+    private void DismissPageError() => ErrorMessage = null;
 
     public string DeleteVerificationLabel => IsGuestSession
         ? "Type DELETE to confirm permanent Guest workspace removal *"
@@ -515,6 +554,7 @@ public sealed partial class WorkspacesViewModel : PageViewModel
         OnPropertyChanged(nameof(IsGuestSession));
         OnPropertyChanged(nameof(DeleteVerificationLabel));
         OnPropertyChanged(nameof(DeleteVerificationHint));
+        OnPropertyChanged(nameof(CanConfirmPermanentDelete));
         IsDeletePanelOpen = true;
     }
 
