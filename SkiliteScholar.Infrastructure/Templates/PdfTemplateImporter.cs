@@ -21,7 +21,7 @@ public sealed partial class PdfTemplateImporter(
 {
     private const int MaxPagesToInspect = 250;
 
-    [GeneratedRegex(@"^CHAPTER\s+(?:\d+|[IVXLCDM]+|ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
+    [GeneratedRegex(@"^(?:CHAPTER|PART|SECTION)\s+(?:\d+|[IVXLCDM]+|ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
     private static partial Regex ChapterHeadingRegex();
 
     [GeneratedRegex(@"^(\d+(?:\.\d+){1,4})\.?\s+\S+", RegexOptions.Compiled)]

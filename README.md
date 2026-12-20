@@ -31,11 +31,11 @@ A standalone, offline-first Windows desktop AI research assistant built exclusiv
 ## Technology Stack
 
 - **Desktop:** .NET 10 LTS, C#, WPF, XAML, CommunityToolkit.Mvvm, Microsoft.Extensions.Hosting, Serilog
-- **Persistence:** SQLite, Entity Framework Core 10 (13 Desktop migrations; 6 Cloud migrations), PostgreSQL-ready cloud schema
+- **Persistence:** SQLite, Entity Framework Core 10 (22 Desktop migrations; 6 Cloud migrations), PostgreSQL-ready cloud schema
 - **Documents & Security:** DocumentFormat.OpenXml, PdfPig, Otp.NET, QRCoder, Windows DPAPI, ECDSA P-256 PoP
 - **Cloud Reference Backend:** ASP.NET Core Web API (.NET 10), OpenAI .NET SDK, Paystack REST API + HMAC-SHA512 webhooks
 - **Local Dev Identity:** Keycloak 26.1.0 (Docker Compose) + custom Java 21 passwordless Phone/Cloud-TOTP SPI & branded theme
-- **Testing:** xUnit (185 automated tests across Desktop and Cloud suites)
+- **Testing:** xUnit (244 automated tests across Desktop and Cloud suites)
 
 ---
 
@@ -47,12 +47,12 @@ SkiliteScholar.sln
 ├── SkiliteScholar.Application           # Use cases, service contracts, feature-access policy, DTOs
 ├── SkiliteScholar.Infrastructure        # EF Core SQLite, DPAPI store, AI adapters, RAG, cloud clients
 ├── SkiliteScholar.Desktop               # WPF shell, views, ViewModels, themes, DI host
-├── SkiliteScholar.Tests                 # 154 automated Desktop unit & integration tests
+├── SkiliteScholar.Tests                 # 210 automated Desktop unit & integration tests
 ├── SkiliteScholar.Cloud.Domain          # Cloud identity, billing, credit ledger, storage entities
 ├── SkiliteScholar.Cloud.Application     # Cloud gateway, Paystack, phone/TOTP, sync contracts
 ├── SkiliteScholar.Cloud.Infrastructure  # Cloud EF Core, Paystack gateway, credit ledger, S3/local storage
 ├── SkiliteScholar.Cloud.Api             # ASP.NET Core Web API (v1 endpoints, JWT/Device auth, webhooks)
-├── SkiliteScholar.Cloud.Tests           # 31 automated Cloud unit & HTTP integration tests
+├── SkiliteScholar.Cloud.Tests           # 34 automated Cloud unit & HTTP integration tests
 ├── dev-oidc/                            # Isolated local Keycloak 26 Docker setup, Java SPI & branded theme
 └── docs/                                # Architecture & integration guides (e.g. FUTURE_JAVA_INTEGRATION.md)
 ```

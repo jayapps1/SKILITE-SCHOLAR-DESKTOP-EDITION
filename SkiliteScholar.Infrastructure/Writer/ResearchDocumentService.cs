@@ -316,36 +316,83 @@ public sealed class ResearchDocumentService(
             .ConfigureAwait(false)
             ?? throw new InvalidOperationException("Research document not found.");
 
-        var activeIds = activeTemplate.Sections.Select(s => s.Id).ToHashSet();
+        var utcNow = timeProvider.GetUtcNow().UtcDateTime;
+        var ordered = activeTemplate.Sections.OrderBy(s => s.DisplayOrder).ToList();
+        var activeIds = ordered.Select(s => s.Id).ToHashSet();
+
+        // 1. Direct match by TemplateSectionId (same template edited in-place).
+        var matchedByNewTplId = new Dictionary<Guid, ResearchDocumentSection>();
+        var usedExistingIds = new HashSet<Guid>();
+        foreach (var ts in ordered)
+        {
+            var direct = doc.Sections.FirstOrDefault(s => s.TemplateSectionId == ts.Id);
+            if (direct is not null)
+            {
+                matchedByNewTplId[ts.Id] = direct;
+                usedExistingIds.Add(direct.Id);
+            }
+        }
+
+        // 2. Safe 1-to-1 semantic section mapping when switching between different institutional templates:
+        //    preserves written manuscript prose, citations, and figures without data loss.
+        var isTemplateSwitch = doc.ActiveTemplateId != activeTemplate.Id;
+        if (isTemplateSwitch)
+        {
+            var unmatchedOldWithContent = doc.Sections
+                .Where(s => !usedExistingIds.Contains(s.Id) && !s.IsArchivedByTemplateSync && s.WordCount > 0)
+                .ToList();
+
+            foreach (var oldSec in unmatchedOldWithContent)
+            {
+                var oldNorm = NormalizeSectionTitleForMapping(oldSec.Title);
+                var candidate = ordered.FirstOrDefault(ts =>
+                    !matchedByNewTplId.ContainsKey(ts.Id) &&
+                    NormalizeSectionTitleForMapping(ts.Title) == oldNorm);
+
+                if (candidate is null && oldSec.Classification is not SectionClassification.Custom and not SectionClassification.Chapter and not SectionClassification.PreliminaryPage)
+                {
+                    var sameClassTargets = ordered
+                        .Where(ts => !matchedByNewTplId.ContainsKey(ts.Id) && ts.Classification == oldSec.Classification)
+                        .ToList();
+                    if (sameClassTargets.Count == 1)
+                    {
+                        candidate = sameClassTargets[0];
+                    }
+                }
+
+                if (candidate is not null)
+                {
+                    matchedByNewTplId[candidate.Id] = oldSec;
+                    usedExistingIds.Add(oldSec.Id);
+                }
+            }
+        }
+
+        // 3. Require explicit confirmation before archiving any truly unmapped section that contains written prose.
         var removedWithContent = doc.Sections
-            .Where(s => s.TemplateSectionId.HasValue && !activeIds.Contains(s.TemplateSectionId.Value) && !s.IsArchivedByTemplateSync && s.WordCount > 0)
+            .Where(s => !usedExistingIds.Contains(s.Id) && !s.IsArchivedByTemplateSync && s.WordCount > 0)
             .ToList();
 
         if (removedWithContent.Count > 0 && !confirmArchiveRemovedSections)
         {
             throw new InvalidOperationException(
-                $"Explicit confirmation is required before archiving {removedWithContent.Count} section(s) that contain written content.");
+                $"Explicit confirmation is required before archiving {removedWithContent.Count} unmapped section(s) that contain written content.");
         }
 
-        var utcNow = timeProvider.GetUtcNow().UtcDateTime;
-        var existingByTpl = doc.Sections
-            .Where(s => s.TemplateSectionId.HasValue)
-            .ToDictionary(s => s.TemplateSectionId!.Value);
-
         var idMap = new Dictionary<Guid, Guid>();
-        var ordered = activeTemplate.Sections.OrderBy(s => s.DisplayOrder).ToList();
         foreach (var ts in ordered)
         {
-            idMap[ts.Id] = existingByTpl.TryGetValue(ts.Id, out var ex) ? ex.Id : Guid.NewGuid();
+            idMap[ts.Id] = matchedByNewTplId.TryGetValue(ts.Id, out var ex) ? ex.Id : Guid.NewGuid();
         }
 
         foreach (var ts in ordered)
         {
             Guid? mappedParent = ts.ParentSectionId.HasValue && idMap.TryGetValue(ts.ParentSectionId.Value, out var mp) ? mp : null;
 
-            if (existingByTpl.TryGetValue(ts.Id, out var existing))
+            if (matchedByNewTplId.TryGetValue(ts.Id, out var existing))
             {
-                // Preserve ALL written content while updating heading, numbering, hierarchy, and order!
+                // Preserve ALL written content, citations, figures, and version history while updating to the new template section!
+                existing.TemplateSectionId = ts.Id;
                 existing.Title = ts.Title;
                 existing.DisplayNumber = ts.DisplayNumber;
                 existing.Classification = ts.Classification;
@@ -381,8 +428,8 @@ public sealed class ResearchDocumentService(
             }
         }
 
-        // Archive removed sections rather than silently deleting written content!
-        foreach (var orphan in doc.Sections.Where(s => s.TemplateSectionId.HasValue && !activeIds.Contains(s.TemplateSectionId.Value)))
+        // Archive unmapped sections rather than deleting written content!
+        foreach (var orphan in doc.Sections.Where(s => !usedExistingIds.Contains(s.Id) && (!s.TemplateSectionId.HasValue || !activeIds.Contains(s.TemplateSectionId.Value))))
         {
             orphan.IsArchivedByTemplateSync = true;
             orphan.UpdatedUtc = utcNow;
@@ -394,6 +441,17 @@ public sealed class ResearchDocumentService(
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         return MapDocumentDto(doc, workspace.Status == WorkspaceStatus.Archived, hasTemplateUpdate: false);
+    }
+
+    private static string NormalizeSectionTitleForMapping(string title)
+    {
+        if (string.IsNullOrWhiteSpace(title)) return string.Empty;
+        var stripped = System.Text.RegularExpressions.Regex.Replace(
+            title.Trim(),
+            @"^(?:(?:chapter|part|section)\s+(?:\d+|[ivxlcdm]+|one|two|three|four|five|six|seven|eight|nine|ten)\s*[:.\-]?\s*|\d+(?:\.\d+)*\.?\s+|\(?[a-z]\)|[a-z][\.\)]\s+)",
+            string.Empty,
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        return string.Join(' ', stripped.Split(' ', StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant();
     }
 
     public async Task<ResearchDocumentSectionDetailDto> InsertSavedDraftAsync(
