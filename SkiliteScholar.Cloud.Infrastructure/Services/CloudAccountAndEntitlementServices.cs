@@ -318,12 +318,26 @@ public sealed class CloudEntitlementService(
                 "Managed Cloud AI is disabled on this account. Personal API key access remains available.");
         }
 
-        // Intersect account-allowed models with server-global allowlist so server policy always wins.
+        // Intersect account-allowed models with server-global allowlist so server policy always wins,
+        // and include operator-assigned TaskRoutes models for the subscriber's entitled plan tier.
         var serverAllowlist = new HashSet<string>(
             options.Value.AllowedGenerationModels.Concat(options.Value.AllowedEmbeddingModels),
             StringComparer.OrdinalIgnoreCase);
 
+        var planTaskModels = new List<string>();
+        if (ent.ManagedAiEnabled && account.Status == CloudAccountStatus.Active)
+        {
+            foreach (var rule in options.Value.TaskRoutes.Values)
+            {
+                if (ent.PlanTier is CloudPlanTier.Companion or CloudPlanTier.Platinum && !string.IsNullOrWhiteSpace(rule.CompanionModelId))
+                    planTaskModels.Add(rule.CompanionModelId.Trim());
+                if (ent.PlanTier == CloudPlanTier.Platinum && !string.IsNullOrWhiteSpace(rule.PlatinumModelId))
+                    planTaskModels.Add(rule.PlatinumModelId.Trim());
+            }
+        }
+
         var effectiveModels = ent.GetAllowedModels()
+            .Concat(planTaskModels)
             .Where(m => serverAllowlist.Contains(m))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();

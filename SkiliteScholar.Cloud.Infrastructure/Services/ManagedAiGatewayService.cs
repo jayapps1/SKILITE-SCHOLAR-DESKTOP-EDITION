@@ -35,7 +35,10 @@ public sealed class ManagedAiGatewayService(
         {
             if (ent.ManagedAiEnabled && ent.AllowedModels.Contains(m, StringComparer.OrdinalIgnoreCase))
             {
-                models.Add(new ManagedModelDto(m, "TextGeneration", upstreamProvider.ProviderName));
+                var prov = string.Equals(upstreamProvider.ProviderName, "ManagedMultiProvider", StringComparison.OrdinalIgnoreCase)
+                    ? Providers.CompositeManagedUpstreamAiProvider.InferProviderNameForModel(m)
+                    : upstreamProvider.ProviderName;
+                models.Add(new ManagedModelDto(m, "TextGeneration", prov));
             }
         }
 
@@ -43,11 +46,41 @@ public sealed class ManagedAiGatewayService(
         {
             if (ent.ManagedAiEnabled && ent.AllowedModels.Contains(m, StringComparer.OrdinalIgnoreCase))
             {
-                models.Add(new ManagedModelDto(m, "Embedding", upstreamProvider.ProviderName, m.Contains("small", StringComparison.OrdinalIgnoreCase) ? 1536 : null));
+                var prov = string.Equals(upstreamProvider.ProviderName, "ManagedMultiProvider", StringComparison.OrdinalIgnoreCase)
+                    ? Providers.CompositeManagedUpstreamAiProvider.InferProviderNameForModel(m)
+                    : upstreamProvider.ProviderName;
+                models.Add(new ManagedModelDto(m, "Embedding", prov, m.Contains("small", StringComparison.OrdinalIgnoreCase) ? 1536 : null));
             }
         }
 
         return models;
+    }
+
+    public async Task<IReadOnlyList<ManagedTaskRouteDto>> GetTaskRoutesAsync(Guid cloudAccountId, CancellationToken cancellationToken = default)
+    {
+        var ent = await entitlements.GetEntitlementAsync(cloudAccountId, cancellationToken).ConfigureAwait(false);
+        var opts = options.Value;
+        var routes = BuildEffectiveTaskRoutes(opts);
+        var result = new List<ManagedTaskRouteDto>(routes.Count);
+
+        foreach (var (taskKey, rule) in routes)
+        {
+            var assignedModel = ent.PlanTier == CloudPlanTier.Platinum && !string.IsNullOrWhiteSpace(rule.PlatinumModelId)
+                ? rule.PlatinumModelId
+                : rule.CompanionModelId;
+            var multiplier = opts.ModelCreditMultipliers.TryGetValue(assignedModel, out var customMult)
+                ? customMult
+                : rule.CreditMultiplier;
+            result.Add(new ManagedTaskRouteDto(
+                taskKey,
+                string.IsNullOrWhiteSpace(rule.DisplayName) ? taskKey : rule.DisplayName,
+                rule.Provider,
+                assignedModel,
+                ent.PlanTier,
+                Math.Max(0.1, multiplier)));
+        }
+
+        return result;
     }
 
     public async Task<CloudConnectionTestResponse> TestConnectionAsync(
@@ -134,6 +167,29 @@ public sealed class ManagedAiGatewayService(
         {
             return await RecordDeniedGenerationAsync(cloudAccountId, deviceConnectionId, idempotencyKey, correlationId, request,
                 "REQUEST_SIZE_INVALID", $"Request size must be between 1 and {options.Value.MaxRequestCharacters:N0} characters.", utcNow, cancellationToken).ConfigureAwait(false);
+        }
+
+        // 2b. Resolve operator-configured task-specific model if caller requested "auto" or omitted ModelId.
+        var effectiveModelId = request.ModelId;
+        if (string.IsNullOrWhiteSpace(effectiveModelId) || string.Equals(effectiveModelId, "auto", StringComparison.OrdinalIgnoreCase))
+        {
+            var entForRoute = await entitlements.GetEntitlementAsync(cloudAccountId, cancellationToken).ConfigureAwait(false);
+            var routes = BuildEffectiveTaskRoutes(options.Value);
+            var lookupKey = !string.IsNullOrWhiteSpace(request.TaskKey)
+                ? request.TaskKey.Trim()
+                : request.OperationType.ToString();
+            if (routes.TryGetValue(lookupKey, out var rule) || routes.TryGetValue("ResearchAssistant", out rule))
+            {
+                effectiveModelId = entForRoute.PlanTier == CloudPlanTier.Platinum && !string.IsNullOrWhiteSpace(rule.PlatinumModelId)
+                    ? rule.PlatinumModelId
+                    : rule.CompanionModelId;
+            }
+            else
+            {
+                effectiveModelId = options.Value.AllowedGenerationModels.FirstOrDefault() ?? "gpt-4o-mini";
+            }
+
+            request = request with { ModelId = effectiveModelId };
         }
 
         // 3. Server-authoritative entitlement & model allowlist check.
@@ -342,6 +398,34 @@ public sealed class ManagedAiGatewayService(
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
 
         return new ManagedEmbeddingResponse(false, correlationId, [], 0, request.ModelId, 0, null, 0, false, errorCode, message);
+    }
+
+    private static Dictionary<string, ManagedTaskRouteRule> BuildEffectiveTaskRoutes(CloudGatewayOptions opts)
+    {
+        var defaultCompanion = opts.AllowedGenerationModels.FirstOrDefault() ?? "gpt-4o-mini";
+        var defaultPlatinum = opts.AllowedGenerationModels.Count > 1 ? opts.AllowedGenerationModels[1] : defaultCompanion;
+        var defaultProvider = Providers.CompositeManagedUpstreamAiProvider.InferProviderNameForModel(defaultCompanion);
+
+        var defaults = new Dictionary<string, ManagedTaskRouteRule>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["ResearchAssistant"] = new() { DisplayName = "Research Assistant", Provider = defaultProvider, CompanionModelId = defaultCompanion, PlatinumModelId = defaultPlatinum, CreditMultiplier = 1.0 },
+            ["AcademicWriting"] = new() { DisplayName = "Academic Writing Agent", Provider = defaultProvider, CompanionModelId = defaultCompanion, PlatinumModelId = defaultPlatinum, CreditMultiplier = 1.0 },
+            ["LiteratureReview"] = new() { DisplayName = "Literature Review Agent", Provider = defaultProvider, CompanionModelId = defaultCompanion, PlatinumModelId = defaultPlatinum, CreditMultiplier = 1.0 },
+            ["ResearchMethodology"] = new() { DisplayName = "Research Methodology Agent", Provider = defaultProvider, CompanionModelId = defaultCompanion, PlatinumModelId = defaultPlatinum, CreditMultiplier = 1.0 },
+            ["DiagramDesign"] = new() { DisplayName = "Diagram Design Agent", Provider = defaultProvider, CompanionModelId = defaultCompanion, PlatinumModelId = defaultPlatinum, CreditMultiplier = 1.0 },
+            ["TechnicalDocumentation"] = new() { DisplayName = "Technical Documentation Agent", Provider = defaultProvider, CompanionModelId = defaultCompanion, PlatinumModelId = defaultPlatinum, CreditMultiplier = 1.0 },
+            ["ManuscriptReview"] = new() { DisplayName = "Manuscript Review Agent", Provider = defaultProvider, CompanionModelId = defaultCompanion, PlatinumModelId = defaultPlatinum, CreditMultiplier = 1.0 }
+        };
+
+        foreach (var kv in opts.TaskRoutes)
+        {
+            if (!string.IsNullOrWhiteSpace(kv.Key) && kv.Value is not null)
+            {
+                defaults[kv.Key] = kv.Value;
+            }
+        }
+
+        return defaults;
     }
 
     private async Task<bool> ShouldEnforceCreditLedgerAsync(Guid cloudAccountId, CancellationToken ct)

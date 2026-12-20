@@ -295,7 +295,8 @@ public sealed class DiagramStudioService(
                    $"Project Context:\n{researchContextService.FormatReadablePreview(ctxSnap)}";
 
         var aiResp = await aiGenerationService.GenerateTextAsync(
-            sys, user, request.WorkspaceId, request.ModelOverride, maxOutputTokens: 1400, temperature: 0.25f, expectJsonObject: true, cancellationToken: ct).ConfigureAwait(false);
+            new AiExecutionRouteOverride(null, request.ModelOverride, AiTaskRole.DiagramGeneration),
+            sys, user, request.WorkspaceId, maxOutputTokens: 1400, temperature: 0.25f, expectJsonObject: true, cancellationToken: ct).ConfigureAwait(false);
 
         if (!aiResp.Succeeded)
         {

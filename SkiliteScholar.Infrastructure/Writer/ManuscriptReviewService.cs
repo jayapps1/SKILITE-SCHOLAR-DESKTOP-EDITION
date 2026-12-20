@@ -396,7 +396,8 @@ public sealed partial class ManuscriptReviewService(
                    $"Project Context:\n{researchContextService.FormatReadablePreview(ctxSnap)}\n\nManuscript Excerpt:\n{excerpt}";
 
         var aiResp = await aiGenerationService.GenerateTextAsync(
-            sys, user, request.WorkspaceId, request.ModelOverride, maxOutputTokens: 900, temperature: 0.3f, cancellationToken: cancellationToken).ConfigureAwait(false);
+            new AiExecutionRouteOverride(null, request.ModelOverride, AiTaskRole.ManuscriptReview),
+            sys, user, request.WorkspaceId, maxOutputTokens: 900, temperature: 0.3f, cancellationToken: cancellationToken).ConfigureAwait(false);
 
         if (!aiResp.Succeeded)
         {

@@ -1,266 +1,399 @@
 ﻿<UserControl x:Class="SkiliteScholar.Desktop.Views.Pages.AiAssistantView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             xmlns:controls="clr-namespace:SkiliteScholar.Desktop.Controls"
-             xmlns:pages="clr-namespace:SkiliteScholar.Desktop.ViewModels.Pages"
-             mc:Ignorable="d"
-             d:DataContext="{d:DesignInstance Type=pages:AiAssistantViewModel}"
-             d:DesignWidth="1260" d:DesignHeight="880">
-
-    <Grid Margin="24,20,24,20">
+             xmlns:controls="clr-namespace:SkiliteScholar.Desktop.Controls">
+    <Grid Margin="16,12,16,12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Header -->
-        <DockPanel Grid.Row="0" LastChildFill="True" Margin="0,0,0,12">
+        <!-- Compact Page Header -->
+        <DockPanel Grid.Row="0" LastChildFill="True" Margin="0,0,0,10">
             <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
-                <Button Style="{StaticResource Button.Secondary}" Content="Suggested Actions"
-                        Command="{Binding ToggleSuggestedActionsCommand}" Margin="0,0,8,4" />
-                <Button Style="{StaticResource Button.Secondary}" Content="Toggle Context Panel"
-                        Command="{Binding ToggleContextPanelCommand}" Margin="0,0,8,4" />
-                <Button Style="{StaticResource Button.Secondary}" Content="AI Settings"
-                        Command="{Binding OpenSettingsCommand}" Margin="0,0,0,4" />
+                <Button Style="{StaticResource Button.Secondary}" Content="Chats" Padding="10,5" Margin="0,0,6,2"
+                        ToolTip="Show or hide conversation sidebar"
+                        Command="{Binding ToggleLeftSidebarCommand}" />
+                <Button Style="{StaticResource Button.Secondary}" Content="Prompts" Padding="10,5" Margin="0,0,6,2"
+                        ToolTip="Show or hide suggested research prompts"
+                        Command="{Binding ToggleSuggestedActionsCommand}" />
+                <Button Style="{StaticResource Button.Secondary}" Content="Context Panel" Padding="10,5" Margin="0,0,6,2"
+                        ToolTip="Show or hide research context and drafts panel"
+                        Command="{Binding ToggleContextPanelCommand}" />
+                <Button Style="{StaticResource Button.Secondary}" Content="AI Providers" Padding="10,5" Margin="0,0,0,2"
+                        ToolTip="Manage personal, local, and Skilite Cloud AI providers"
+                        Command="{Binding OpenAiProvidersCommand}" />
             </WrapPanel>
-            <StackPanel>
-                <TextBlock Style="{StaticResource Text.PageTitle}" Text="AI Research Assistant" />
-                <TextBlock Style="{StaticResource Text.Caption}"
-                           Text="{Binding WorkspaceTitle, StringFormat='Workspace: {0} — Grounded in your Research Starter, active template, notes, and indexed academic sources.'}" />
+            <StackPanel VerticalAlignment="Center">
+                <WrapPanel VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource Text.PageTitle}" Text="AI Research Assistant" Margin="0,0,10,0" VerticalAlignment="Center" />
+                    <Border Style="{StaticResource Badge.Info}" Margin="0,2,6,2" VerticalAlignment="Center"
+                            Visibility="{Binding HasWorkspace, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Text="{Binding WorkspaceTitle}" MaxWidth="280" TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding WorkspaceTitle}" />
+                    </Border>
+                    <Border Style="{StaticResource Badge.Warning}" Margin="0,2,0,2" VerticalAlignment="Center"
+                            Visibility="{Binding IsWorkspaceArchived, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Text="Archived — Read-only" />
+                    </Border>
+                </WrapPanel>
             </StackPanel>
         </DockPanel>
 
-        <!-- Error / Archived / Inspected Citation banners -->
-        <StackPanel Grid.Row="1">
-            <controls:InfoBar Severity="Warning" Title="Archived workspace — read-only"
-                              Message="Restore this workspace from Workspaces to start new AI conversations or send messages."
-                              Margin="0,0,0,10"
-                              Visibility="{Binding IsWorkspaceArchived, Converter={StaticResource BoolToVisibility}}" />
-            <controls:InfoBar Severity="Error" Title="Assistant notice" Message="{Binding ErrorMessage}"
-                              Margin="0,0,0,10"
-                              Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}">
-                <Button Style="{StaticResource Button.Secondary}" Content="Dismiss" Command="{Binding ClearErrorCommand}" />
-            </controls:InfoBar>
-            <controls:InfoBar Severity="Info" Title="Provisional Citation Evidence Inspector" Message="{Binding InspectedCitationDetail}"
-                              Margin="0,0,0,10"
-                              Visibility="{Binding HasInspectedCitation, Converter={StaticResource BoolToVisibility}}">
-                <Button Style="{StaticResource Button.Secondary}" Content="Close" Command="{Binding DismissInspectedCitationCommand}" />
-            </controls:InfoBar>
+        <!-- Status / Error / Citation Inspection Banners -->
+        <StackPanel Grid.Row="1" Margin="0,0,0,8">
+            <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,6"
+                    Visibility="{Binding ErrorMessage, Converter={StaticResource NullToVisibility}}">
+                <DockPanel LastChildFill="True">
+                    <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+                        <Button Style="{StaticResource Button.Secondary}" Content="AI Providers" Padding="8,3" Margin="8,0,0,0"
+                                Command="{Binding OpenAiProvidersCommand}" />
+                        <Button Style="{StaticResource Button.Secondary}" Content="Plans &amp; Billing" Padding="8,3" Margin="6,0,0,0"
+                                Command="{Binding OpenPlansAndBillingCommand}" />
+                    </WrapPanel>
+                    <TextBlock Style="{StaticResource Text.Body}" Foreground="{DynamicResource Brush.Danger}"
+                               Text="{Binding ErrorMessage}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                </DockPanel>
+            </Border>
+
+            <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,6"
+                    Visibility="{Binding HasInspectedCitation, Converter={StaticResource BoolToVisibility}}">
+                <DockPanel LastChildFill="True">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource Button.Secondary}" Content="Close"
+                            Padding="8,3" Margin="8,0,0,0" VerticalAlignment="Top"
+                            Command="{Binding DismissInspectedCitationCommand}" />
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Text.Overline}" Text="INSPECTED CITATION PROVENANCE" Margin="0,0,0,4" />
+                        <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding InspectedCitationDetail}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
         </StackPanel>
 
-        <!-- No workspace empty state -->
+        <!-- Empty State: No Active Workspace -->
         <Border Grid.Row="2" Style="{StaticResource Card}" Padding="32"
                 Visibility="{Binding HasWorkspace, Converter={StaticResource InverseBoolToVisibility}}">
-            <controls:EmptyState Glyph="&#xE99A;" Title="No active workspace selected"
-                                 Description="Select or create a workspace to start grounded AI research conversations.">
-                <Button Style="{StaticResource Button.Primary}" Content="Go to Workspaces"
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="460">
+                <TextBlock Style="{StaticResource Text.CardTitle}" Text="Select a Research Workspace" HorizontalAlignment="Center" Margin="0,0,0,8" />
+                <TextBlock Style="{StaticResource Text.Body}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,0,0,16"
+                           Text="The AI Research Assistant is workspace-scoped so every conversation, retrieved source passage, and saved draft stays isolated to your active software engineering project." />
+                <Button Style="{StaticResource Button.Primary}" Content="Open Workspaces" HorizontalAlignment="Center"
                         Command="{Binding OpenWorkspacesCommand}" />
-            </controls:EmptyState>
+            </StackPanel>
         </Border>
 
-        <!-- 3-Panel Research Assistant Shell -->
+        <!-- Responsive 3-Region Workspace Grid -->
         <Grid Grid.Row="2" Visibility="{Binding HasWorkspace, Converter={StaticResource BoolToVisibility}}">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="250" />
-                <ColumnDefinition Width="12" />
-                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" MinWidth="400" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <!-- LEFT PANEL: Conversations -->
-            <Border Grid.Column="0" Style="{StaticResource Card}">
-                <DockPanel LastChildFill="True">
-                    <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-                        <Button Style="{StaticResource Button.Primary}" Content="+ New Conversation"
-                                Command="{Binding NewConversationCommand}" IsEnabled="{Binding IsEditable}" Margin="0,0,0,8" />
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBox Text="{Binding ConversationSearchQuery, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,6,0" />
-                            <Button Grid.Column="1" Style="{StaticResource Button.Secondary}" Content="Find" Padding="8,4"
-                                    Command="{Binding SearchConversationsCommand}" />
-                        </Grid>
-                    </StackPanel>
+            <!-- LEFT SIDEBAR: Collapsible Conversation History -->
+            <Border Grid.Column="0" Width="235" Margin="0,0,10,0" Style="{StaticResource Card}" Padding="10"
+                    Visibility="{Binding IsLeftSidebarExpanded, Converter={StaticResource BoolToVisibility}}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
 
-                    <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0"
-                                Visibility="{Binding HasSelectedConversation, Converter={StaticResource BoolToVisibility}}">
-                        <TextBox Text="{Binding RenameTitleText, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsEditable}" Margin="0,0,0,6" />
-                        <WrapPanel>
-                            <Button Style="{StaticResource Button.Secondary}" Content="Rename" Padding="8,4" Margin="0,0,6,4"
-                                    Command="{Binding RenameConversationCommand}" IsEnabled="{Binding IsEditable}" />
-                            <Button Style="{StaticResource Button.Secondary}" Content="Delete" Padding="8,4" Margin="0,0,0,4"
-                                    Command="{Binding DeleteConversationCommand}" IsEnabled="{Binding IsEditable}" />
-                        </WrapPanel>
-                    </StackPanel>
+                    <DockPanel Grid.Row="0" LastChildFill="True" Margin="0,0,0,8">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Button.Primary}" Content="+ New"
+                                Padding="10,4" Command="{Binding NewConversationCommand}" IsEnabled="{Binding IsEditable}" />
+                        <TextBlock Style="{StaticResource Text.CardTitle}" Text="Conversations" VerticalAlignment="Center" />
+                    </DockPanel>
 
-                    <ListBox ItemsSource="{Binding Conversations}" SelectedItem="{Binding SelectedConversation}"
-                             BorderThickness="1" BorderBrush="{DynamicResource Brush.Border}"
-                             Background="{DynamicResource Brush.Surface}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <Grid Grid.Row="1" Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox Grid.Column="0" Text="{Binding ConversationSearchQuery, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="Search conversations in this workspace" Margin="0,0,4,0" />
+                        <Button Grid.Column="1" Style="{StaticResource Button.Secondary}" Content="Go" Padding="8,4"
+                                Command="{Binding SearchConversationsCommand}" />
+                    </Grid>
+
+                    <ListBox Grid.Row="2" ItemsSource="{Binding Conversations}" SelectedItem="{Binding SelectedConversation}"
+                             BorderThickness="0" Background="Transparent"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="Padding" Value="6,5" />
+                                <Setter Property="Margin" Value="0,0,0,2" />
+                            </Style>
+                        </ListBox.ItemContainerStyle>
                         <ListBox.ItemTemplate>
                             <DataTemplate>
-                                <StackPanel Margin="4,6">
-                                    <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Style="{StaticResource Text.Caption}">
-                                        <Run Text="{Binding DefaultMode, Mode=OneWay}" />
-                                        <Run Text=" · " />
-                                        <Run Text="{Binding MessageCount, Mode=OneWay}" />
-                                        <Run Text=" msgs" />
-                                    </TextBlock>
+                                <StackPanel ToolTip="{Binding Title}">
+                                    <StackPanel.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Rename Selected Conversation"
+                                                      Command="{Binding PlacementTarget.Tag.RenameConversationCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                            <MenuItem Header="Delete Conversation"
+                                                      Command="{Binding PlacementTarget.Tag.DeleteConversationCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                        </ContextMenu>
+                                    </StackPanel.ContextMenu>
+                                    <StackPanel.Tag>
+                                        <Binding Path="DataContext" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                                    </StackPanel.Tag>
+                                    <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding Title}"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Style="{StaticResource Text.Caption}"
+                                               Text="{Binding MessageCount, StringFormat='{}{0} message(s)'}" />
                                 </StackPanel>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
-                </DockPanel>
+
+                    <!-- Compact Rename / Delete Footer for Active Conversation -->
+                    <StackPanel Grid.Row="3" Margin="0,8,0,0"
+                                Visibility="{Binding HasSelectedConversation, Converter={StaticResource BoolToVisibility}}">
+                        <TextBox Text="{Binding RenameTitleText, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="Edit selected conversation title" Margin="0,0,0,6"
+                                 IsEnabled="{Binding IsEditable}" />
+                        <WrapPanel>
+                            <Button Style="{StaticResource Button.Secondary}" Content="Rename" Padding="8,3" Margin="0,0,6,2"
+                                    Command="{Binding RenameConversationCommand}" IsEnabled="{Binding IsEditable}" />
+                            <Button Style="{StaticResource Button.Secondary}" Content="Delete" Padding="8,3" Margin="0,0,0,2"
+                                    Command="{Binding DeleteConversationCommand}" IsEnabled="{Binding IsEditable}" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Grid>
             </Border>
 
-            <!-- CENTRAL PANEL: Suggested Actions, Messages Thread & Prompt Composer -->
-            <Border Grid.Column="2" Style="{StaticResource Card}">
-                <DockPanel LastChildFill="True">
-                    <!-- Top Suggested Research Actions (workspace-aware) -->
-                    <Border DockPanel.Dock="Top" Style="{StaticResource Panel.Inset}" Margin="0,0,0,10"
-                            Visibility="{Binding ShowSuggestedActions, Converter={StaticResource BoolToVisibility}}">
+            <!-- CENTER MAIN CONVERSATION PANEL (Dedicated Grid Rows: Header / Thread / Permanently Pinned Composer) -->
+            <Border Grid.Column="1" Style="{StaticResource Card}" Padding="12">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- ROW 0: Active Provider, Model, Mode & Managed Credits Bar -->
+                    <Border Grid.Row="0" Style="{StaticResource Panel.Inset}" Padding="10,8" Margin="0,0,0,10">
                         <StackPanel>
-                            <TextBlock Style="{StaticResource Text.Overline}" Text="SUGGESTED WORKSPACE RESEARCH ACTIONS" Margin="0,0,0,6" />
-                            <ItemsControl ItemsSource="{Binding SuggestedActions}" Focusable="False">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <WrapPanel />
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
+                            <WrapPanel VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource Text.Caption}" Text="Provider:" VerticalAlignment="Center" Margin="0,0,6,4" />
+                                <ComboBox Width="185" Margin="0,0,10,4"
+                                          ItemsSource="{Binding AvailableProviderProfiles}"
+                                          SelectedItem="{Binding SelectedProviderProfile}"
+                                          DisplayMemberPath="ConnectionName"
+                                          ToolTip="Select active AI provider connection for this prompt" />
+
+                                <TextBlock Style="{StaticResource Text.Caption}" Text="Model:" VerticalAlignment="Center" Margin="0,0,6,4" />
+                                <ComboBox Width="175" Margin="0,0,10,4"
+                                          ItemsSource="{Binding AvailableModelsForSelectedProvider}"
+                                          SelectedItem="{Binding SelectedModelId}"
+                                          ToolTip="Select model for text generation" />
+
+                                <Border Style="{StaticResource Badge.Info}" Margin="0,0,6,4" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding ActiveProviderModeLabel}" />
+                                </Border>
+
+                                <Border Style="{StaticResource Badge.Info}" Margin="0,0,6,4" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding ActiveConnectionStatusLabel}" />
+                                </Border>
+
+                                <Border Style="{StaticResource Badge.Success}" Margin="0,0,6,4" VerticalAlignment="Center"
+                                        Visibility="{Binding ShowManagedCreditsBadge, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Text="{Binding ManagedCreditsBadge}" />
+                                </Border>
+                            </WrapPanel>
+
+                            <DockPanel LastChildFill="True" Margin="0,2,0,0">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource Button.Secondary}" Content="Configure Provider"
+                                        Padding="8,2" Margin="8,0,0,0"
+                                        Visibility="{Binding HasNoConfiguredProvider, Converter={StaticResource BoolToVisibility}}"
+                                        Command="{Binding OpenAiProvidersCommand}" />
+                                <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding ActiveCapabilitiesSummary}"
+                                           TextWrapping="Wrap" VerticalAlignment="Center" />
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- ROW 1: Scrollable Conversation Thread (+ Collapsible Suggested Prompts inside ScrollViewer) -->
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  Padding="0,0,4,0">
+                        <StackPanel>
+                            <!-- Suggested Research Actions (Auto-collapses once messages exist; never hides composer) -->
+                            <Border Style="{StaticResource Panel.Inset}" Padding="10" Margin="0,0,0,10"
+                                    Visibility="{Binding ShowSuggestedActions, Converter={StaticResource BoolToVisibility}}">
+                                <StackPanel>
+                                    <DockPanel LastChildFill="True" Margin="0,0,0,6">
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource Button.Secondary}" Content="Hide"
+                                                Padding="6,2" Command="{Binding ToggleSuggestedActionsCommand}" />
+                                        <TextBlock Style="{StaticResource Text.Overline}" Text="SUGGESTED RESEARCH ACTIONS" VerticalAlignment="Center" />
+                                    </DockPanel>
+                                    <ItemsControl ItemsSource="{Binding SuggestedActions}" Focusable="False">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Style="{StaticResource Button.Secondary}" Content="{Binding Label}"
+                                                        Padding="8,4" Margin="0,0,6,6"
+                                                        Command="{Binding DataContext.ApplySuggestedActionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Messages List -->
+                            <ItemsControl ItemsSource="{Binding Messages}" Focusable="False">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Button Style="{StaticResource Button.Secondary}" Content="{Binding Label}"
-                                                Padding="8,4" Margin="0,0,6,6"
-                                                Command="{Binding DataContext.ApplySuggestedActionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                CommandParameter="{Binding}" />
+                                        <Border Style="{StaticResource Panel.Inset}" Padding="12" Margin="0,0,0,10">
+                                            <StackPanel>
+                                                <DockPanel LastChildFill="True" Margin="0,0,0,8">
+                                                    <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+                                                        <Button Style="{StaticResource Button.Secondary}" Content="Copy" Padding="7,2" Margin="0,0,4,2"
+                                                                Command="{Binding DataContext.CopyMessageContentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                CommandParameter="{Binding}" />
+                                                        <Button Style="{StaticResource Button.Secondary}" Content="Save as Draft" Padding="7,2" Margin="0,0,4,2"
+                                                                Command="{Binding DataContext.SaveAsResearchDraftCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                CommandParameter="{Binding}" />
+                                                        <Button Style="{StaticResource Button.Secondary}" Content="Expand" Padding="7,2" Margin="0,0,4,2"
+                                                                Command="{Binding DataContext.ExpandMessageCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                CommandParameter="{Binding}" />
+                                                        <Button Style="{StaticResource Button.Secondary}" Content="Shorten" Padding="7,2" Margin="0,0,4,2"
+                                                                Command="{Binding DataContext.ShortenMessageCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                CommandParameter="{Binding}" />
+                                                        <Button Style="{StaticResource Button.Secondary}" Content="Improve Tone" Padding="7,2" Margin="0,0,0,2"
+                                                                Command="{Binding DataContext.ImproveToneCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                CommandParameter="{Binding}" />
+                                                    </WrapPanel>
+                                                    <WrapPanel VerticalAlignment="Center">
+                                                        <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding Role}" Margin="0,0,8,2" VerticalAlignment="Center" />
+                                                        <Border Style="{StaticResource Badge.Info}" Margin="0,0,6,2"
+                                                                Visibility="{Binding ModelUsed, Converter={StaticResource NullToVisibility}}">
+                                                            <TextBlock Text="{Binding ModelUsed}" />
+                                                        </Border>
+                                                        <Border Style="{StaticResource Badge.Warning}" Margin="0,0,0,2"
+                                                                Visibility="{Binding IsContextPotentiallyOutdated, Converter={StaticResource BoolToVisibility}}">
+                                                            <TextBlock Text="Context Updated" />
+                                                        </Border>
+                                                    </WrapPanel>
+                                                </DockPanel>
+
+                                                <TextBlock Style="{StaticResource Text.Body}" Text="{Binding Content}"
+                                                           TextWrapping="Wrap" LineHeight="21" Margin="0,0,0,8" />
+
+                                                <!-- Clickable Provisional Citations -->
+                                                <ItemsControl ItemsSource="{Binding Citations}" Focusable="False">
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate>
+                                                            <WrapPanel />
+                                                        </ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Button Style="{StaticResource Button.Secondary}" Padding="8,3" Margin="0,0,6,4"
+                                                                    ToolTip="Click to inspect supporting passage and provenance"
+                                                                    Command="{Binding DataContext.InspectCitationCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                    CommandParameter="{Binding}">
+                                                                <TextBlock TextWrapping="Wrap">
+                                                                    <Run Text="Citation: " FontWeight="SemiBold" />
+                                                                    <Run Text="{Binding SourceTitle, Mode=OneWay}" />
+                                                                    <Run Text=" (" />
+                                                                    <Run Text="{Binding LocationLabel, Mode=OneWay}" />
+                                                                    <Run Text=") · " />
+                                                                    <Run Text="{Binding ReviewStatus, Mode=OneWay}" />
+                                                                </TextBlock>
+                                                            </Button>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+
+                                                <TextBlock Style="{StaticResource Text.Caption}" Margin="0,4,0,0"
+                                                           Text="{Binding MissingInfoWarningsSummary}" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                        </Border>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                         </StackPanel>
-                    </Border>
-
-                    <!-- Bottom Composer -->
-                    <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
-                        <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding LastUsageSummary}" Margin="0,0,0,6" />
-                        <TextBox Text="{Binding PromptInput, UpdateSourceTrigger=PropertyChanged}"
-                                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="70" MaxHeight="140"
-                                 VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"
-                                 IsEnabled="{Binding IsEditable}" Margin="0,0,0,8" />
-                        <WrapPanel>
-                            <Button Style="{StaticResource Button.Primary}" Content="Send Research Prompt"
-                                    Command="{Binding SendMessageCommand}" IsEnabled="{Binding IsEditable}" Margin="0,0,8,4" />
-                            <Button Style="{StaticResource Button.Secondary}" Content="Preview Context"
-                                    Command="{Binding PreviewContextCommand}" Margin="0,0,8,4" />
-                            <Button Style="{StaticResource Button.Secondary}" Content="Regenerate"
-                                    Command="{Binding RegenerateLastResponseCommand}" IsEnabled="{Binding IsEditable}" Margin="0,0,8,4" />
-                            <Button Style="{StaticResource Button.Secondary}" Content="Cancel"
-                                    Command="{Binding CancelGenerationCommand}"
-                                    Visibility="{Binding IsGenerating, Converter={StaticResource BoolToVisibility}}" Margin="0,0,0,4" />
-                        </WrapPanel>
-                    </StackPanel>
-
-                    <!-- Messages Thread -->
-                    <ScrollViewer VerticalScrollBarVisibility="Auto">
-                        <ItemsControl ItemsSource="{Binding Messages}" Focusable="False">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,10">
-                                        <StackPanel>
-                                            <DockPanel LastChildFill="True" Margin="0,0,0,6">
-                                                <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
-                                                    <Button Style="{StaticResource Button.Secondary}" Content="Copy" Padding="7,2" Margin="0,0,4,2"
-                                                            Command="{Binding DataContext.CopyMessageContentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                            CommandParameter="{Binding}" />
-                                                    <Button Style="{StaticResource Button.Secondary}" Content="Save as Draft" Padding="7,2" Margin="0,0,4,2"
-                                                            Command="{Binding DataContext.SaveAsResearchDraftCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                            CommandParameter="{Binding}" />
-                                                    <Button Style="{StaticResource Button.Secondary}" Content="Expand" Padding="7,2" Margin="0,0,4,2"
-                                                            Command="{Binding DataContext.ExpandMessageCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                            CommandParameter="{Binding}" />
-                                                    <Button Style="{StaticResource Button.Secondary}" Content="Shorten" Padding="7,2" Margin="0,0,4,2"
-                                                            Command="{Binding DataContext.ShortenMessageCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                            CommandParameter="{Binding}" />
-                                                    <Button Style="{StaticResource Button.Secondary}" Content="Improve Tone" Padding="7,2" Margin="0,0,0,2"
-                                                            Command="{Binding DataContext.ImproveToneCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                            CommandParameter="{Binding}" />
-                                                </WrapPanel>
-                                                <WrapPanel VerticalAlignment="Center">
-                                                    <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding Role}" Margin="0,0,8,2" VerticalAlignment="Center" />
-                                                    <Border Style="{StaticResource Badge.Info}" Margin="0,0,6,2">
-                                                        <TextBlock Text="{Binding ContextMode}" />
-                                                    </Border>
-                                                    <Border Style="{StaticResource Badge.Warning}" Margin="0,0,0,2"
-                                                            Visibility="{Binding IsContextPotentiallyOutdated, Converter={StaticResource BoolToVisibility}}">
-                                                        <TextBlock Text="Context Updated" />
-                                                    </Border>
-                                                </WrapPanel>
-                                            </DockPanel>
-
-                                            <TextBlock Style="{StaticResource Text.Body}" Text="{Binding Content}" TextWrapping="Wrap" Margin="0,0,0,8" />
-
-                                            <!-- Clickable Provisional Citations -->
-                                            <ItemsControl ItemsSource="{Binding Citations}" Focusable="False">
-                                                <ItemsControl.ItemsPanel>
-                                                    <ItemsPanelTemplate>
-                                                        <WrapPanel />
-                                                    </ItemsPanelTemplate>
-                                                </ItemsControl.ItemsPanel>
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate>
-                                                        <Button Style="{StaticResource Button.Secondary}" Padding="8,3" Margin="0,0,6,4"
-                                                                ToolTip="Click to inspect supporting passage and provenance"
-                                                                Command="{Binding DataContext.InspectCitationCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                                CommandParameter="{Binding}">
-                                                            <TextBlock TextWrapping="Wrap">
-                                                                <Run Text="Citation: " FontWeight="SemiBold" />
-                                                                <Run Text="{Binding SourceTitle, Mode=OneWay}" />
-                                                                <Run Text=" (" />
-                                                                <Run Text="{Binding LocationLabel, Mode=OneWay}" />
-                                                                <Run Text=") · " />
-                                                                <Run Text="{Binding ReviewStatus, Mode=OneWay}" />
-                                                            </TextBlock>
-                                                        </Button>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-
-                                            <TextBlock Style="{StaticResource Text.Caption}" Margin="0,4,0,0"
-                                                       Text="{Binding MissingInfoWarningsSummary}" TextWrapping="Wrap" />
-                                        </StackPanel>
-                                    </Border>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
                     </ScrollViewer>
-                </DockPanel>
+
+                    <!-- ROW 2: Permanently Pinned Bottom Message Composer -->
+                    <Border Grid.Row="2" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,1,0,0"
+                            Padding="0,10,0,0" Margin="0,8,0,0">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding LastUsageSummary}"
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding LastUsageSummary}" Margin="0,0,0,6" />
+                            <TextBox Text="{Binding PromptInput, UpdateSourceTrigger=PropertyChanged}"
+                                     AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" MaxHeight="135"
+                                     VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"
+                                     ToolTip="Ask a research question or draft a section (Ctrl+Enter to send)"
+                                     IsEnabled="{Binding IsEditable}" Margin="0,0,0,8">
+                                <TextBox.InputBindings>
+                                    <KeyBinding Key="Return" Modifiers="Control" Command="{Binding SendMessageCommand}" />
+                                </TextBox.InputBindings>
+                            </TextBox>
+                            <DockPanel LastChildFill="True">
+                                <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+                                    <Button Style="{StaticResource Button.Secondary}" Content="Stop" Padding="10,5" Margin="6,0,0,2"
+                                            Command="{Binding CancelGenerationCommand}"
+                                            Visibility="{Binding IsGenerating, Converter={StaticResource BoolToVisibility}}" />
+                                    <Button Style="{StaticResource Button.Primary}" Content="Send" Padding="16,5" Margin="6,0,0,2"
+                                            ToolTip="Send prompt (Ctrl+Enter)"
+                                            Command="{Binding SendMessageCommand}" IsEnabled="{Binding IsEditable}" />
+                                </WrapPanel>
+                                <WrapPanel VerticalAlignment="Center">
+                                    <Button Style="{StaticResource Button.Secondary}" Content="Preview Context" Padding="10,5" Margin="0,0,6,2"
+                                            Command="{Binding PreviewContextCommand}" />
+                                    <Button Style="{StaticResource Button.Secondary}" Content="Regenerate" Padding="10,5" Margin="0,0,6,2"
+                                            Command="{Binding RegenerateLastResponseCommand}" IsEnabled="{Binding IsEditable}" />
+                                </WrapPanel>
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+                </Grid>
             </Border>
 
-            <!-- RIGHT PANEL: Collapsible Research Context, Evidence & Saved Drafts -->
-            <Border Grid.Column="3" Width="350" Margin="12,0,0,0" Style="{StaticResource Card}"
+            <!-- Resizable Splitter for Context Panel -->
+            <GridSplitter Grid.Column="2" Width="8" HorizontalAlignment="Center" VerticalAlignment="Stretch"
+                          Background="Transparent" ResizeBehavior="PreviousAndNext"
+                          Visibility="{Binding ShowContextPanel, Converter={StaticResource BoolToVisibility}}" />
+
+            <!-- RIGHT PANEL: Collapsible & Resizable Research Context, Evidence & Saved Drafts -->
+            <Border Grid.Column="3" Width="320" MinWidth="240" MaxWidth="460" Style="{StaticResource Card}" Padding="12"
                     Visibility="{Binding ShowContextPanel, Converter={StaticResource BoolToVisibility}}">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel>
                         <TextBlock Style="{StaticResource Text.CardTitle}" Text="Research Context Controls" Margin="0,0,0,8" />
 
                         <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Research mode" />
-                        <ComboBox ItemsSource="{Binding ContextModes}" SelectedItem="{Binding SelectedMode}" Margin="0,0,0,4" />
+                        <ComboBox ItemsSource="{Binding ContextModeOptions}" DisplayMemberPath="Label"
+                                  SelectedItem="{Binding SelectedContextModeOption}" Margin="0,0,0,4" />
                         <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding SelectedModeDescription}" TextWrapping="Wrap" Margin="0,0,0,10" />
 
-                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Operation type" />
-                        <ComboBox ItemsSource="{Binding RequestTypes}" SelectedItem="{Binding SelectedRequestType}" Margin="0,0,0,10" />
+                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Research task" />
+                        <ComboBox ItemsSource="{Binding RequestTypeOptions}" DisplayMemberPath="Label"
+                                  SelectedItem="{Binding SelectedRequestTypeOption}" Margin="0,0,0,10" />
 
                         <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Active template section" />
                         <ComboBox ItemsSource="{Binding ActiveTemplateSections}" DisplayMemberPath="DisplayLabel"
                                   SelectedItem="{Binding SelectedSection}" Margin="0,0,0,10" />
 
                         <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Evidence retrieval mode" />
-                        <ComboBox ItemsSource="{Binding RetrievalModes}" SelectedItem="{Binding SelectedRetrievalMode}" Margin="0,0,0,10" />
+                        <ComboBox ItemsSource="{Binding RetrievalModeOptions}" DisplayMemberPath="Label"
+                                  SelectedItem="{Binding SelectedRetrievalModeOption}" Margin="0,0,0,10" />
 
+                        <TextBlock Style="{StaticResource Text.Overline}" Text="INCLUDED WORKSPACE CONTEXT" Margin="0,2,0,4" />
                         <CheckBox Content="Include Research Starter context" IsChecked="{Binding IncludeResearchStarter}" Margin="0,0,0,4" />
                         <CheckBox Content="Include active template guidance" IsChecked="{Binding IncludeActiveTemplate}" Margin="0,0,0,4" />
                         <CheckBox Content="Retrieve academic source evidence" IsChecked="{Binding IncludeAcademicRetrieval}" Margin="0,0,0,4" />
@@ -268,7 +401,7 @@
                         <CheckBox Content="Include eligible project evidence" IsChecked="{Binding IncludeProjectEvidence}" Margin="0,0,0,10" />
 
                         <TextBlock Style="{StaticResource Text.Overline}" Text="CONTEXT PREVIEW" Margin="0,4,0,4" />
-                        <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,10">
+                        <Border Style="{StaticResource Panel.Inset}" Padding="8" Margin="0,0,0,10">
                             <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding ContextPreviewSummary}" TextWrapping="Wrap" />
                         </Border>
 
@@ -284,7 +417,7 @@
                         <ItemsControl ItemsSource="{Binding PreviewEvidence}" Margin="0,0,0,12" Focusable="False">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,6">
+                                    <Border Style="{StaticResource Panel.Inset}" Padding="8" Margin="0,0,0,6">
                                         <StackPanel>
                                             <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding SourceTitle}" TextWrapping="Wrap" />
                                             <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding LocationLabel}" />
@@ -298,7 +431,7 @@
                         <ItemsControl ItemsSource="{Binding SavedDrafts}" Focusable="False">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,6">
+                                    <Border Style="{StaticResource Panel.Inset}" Padding="8" Margin="0,0,0,6">
                                         <StackPanel>
                                             <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding Title}" TextWrapping="Wrap" />
                                             <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding ContextMode}" Margin="0,0,0,4" />

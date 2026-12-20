@@ -29,7 +29,9 @@ public sealed class ResearchContextEngine(
     IRagPreparationService ragPrepService,
     IAiProviderConfigurationService aiConfigService,
     IContextBudgetService budgetService,
-    TimeProvider timeProvider) : IResearchContextEngine
+    TimeProvider timeProvider,
+    IAiModelRoutingService? routingService = null,
+    IAiProviderProfileService? profileService = null) : IResearchContextEngine
 {
     public async Task<AssembledResearchContext> BuildContextAsync(
         BuildResearchContextRequest request,
@@ -45,7 +47,8 @@ public sealed class ResearchContextEngine(
         var wsDto = await workspaceService.GetByIdAsync(request.WorkspaceId, cancellationToken).ConfigureAwait(false)
             ?? throw new UnauthorizedAccessException("Workspace not found or unauthorized.");
 
-        var aiCfg = await aiConfigService.GetForCurrentResearcherAsync(AiProviderKind.OpenAi, cancellationToken).ConfigureAwait(false);
+        var (configuredProvider, configuredModelId, hasProviderReady, activeProviderName, activeProviderModeLabel, providerReadinessMessage, activeProfileId) =
+            await ResolveGenerationReadinessAsync(request, cancellationToken).ConfigureAwait(false);
         var missingWarnings = new List<string>();
         var excludedNotes = new List<string>();
 
@@ -177,13 +180,118 @@ public sealed class ResearchContextEngine(
             EstimatedInputTokens: estTokens,
             MaxInputTokenBudget: request.MaxInputTokenBudget,
             WasTrimmedForBudget: wasTrimmed,
-            ConfiguredProvider: aiCfg.ProviderKind,
-            ConfiguredModelId: aiCfg.GenerationModelId,
-            HasApiKeyConfigured: aiCfg.HasApiKeyConfigured,
+            ConfiguredProvider: configuredProvider,
+            ConfiguredModelId: configuredModelId,
+            HasApiKeyConfigured: hasProviderReady,
             RetrievalModeExecuted: executedMode,
             UsedKeywordFallback: usedKeywordFallback,
             RetrievalNotice: retrievalNotice,
-            AssembledUtc: timeProvider.GetUtcNow().UtcDateTime);
+            AssembledUtc: timeProvider.GetUtcNow().UtcDateTime,
+            ActiveProviderDisplayName: activeProviderName,
+            ActiveProviderModeLabel: activeProviderModeLabel,
+            ProviderReadinessMessage: providerReadinessMessage,
+            ActiveProviderProfileId: activeProfileId);
+    }
+
+    private async Task<(AiProviderKind Kind, string ModelId, bool IsReady, string ProviderName, string ModeLabel, string? ReadinessMessage, Guid? ProfileId)>
+        ResolveGenerationReadinessAsync(BuildResearchContextRequest request, CancellationToken cancellationToken)
+    {
+        if (profileService is not null && request.ProviderProfileIdOverride.HasValue)
+        {
+            var explicitProfile = await profileService.GetByIdAsync(request.ProviderProfileIdOverride.Value, cancellationToken).ConfigureAwait(false);
+            if (explicitProfile is null)
+            {
+                return (AiProviderKind.OpenAi, string.Empty, false, "Unavailable Provider", "Not Configured",
+                    "The selected AI provider connection could not be found for your account. Choose a valid provider in AI Providers.", null);
+            }
+
+            return EvaluateDynamicProfileReadiness(explicitProfile, request.ModelIdOverride);
+        }
+
+        if (routingService is not null && profileService is not null)
+        {
+            var taskRole = request.Mode switch
+            {
+                ResearchContextMode.ProjectDocumentation => AiTaskRole.TechnicalDocumentation,
+                ResearchContextMode.AcademicWritingImprovement => AiTaskRole.WritingImprovement,
+                ResearchContextMode.AiDraftPreparation => AiTaskRole.AiDraftGeneration,
+                _ when request.RequestType == ResearchRequestType.MethodologyAssistance => AiTaskRole.ResearchMethodology,
+                _ when request.RequestType is ResearchRequestType.SourceSummarization or ResearchRequestType.LiteratureComparison or ResearchRequestType.ResearchGapExploration => AiTaskRole.LiteratureReview,
+                _ when request.RequestType == ResearchRequestType.TechnicalExplanation => AiTaskRole.TechnicalDocumentation,
+                _ => AiTaskRole.ResearchAssistant
+            };
+
+            var route = await routingService.ResolveRouteAsync(taskRole, request.WorkspaceId, cancellationToken).ConfigureAwait(false);
+            if (route is not null)
+            {
+                return EvaluateDynamicProfileReadiness(route.Value.Profile, request.ModelIdOverride ?? route.Value.ModelId);
+            }
+
+            var profiles = await profileService.ListForCurrentResearcherAsync(cancellationToken).ConfigureAwait(false);
+            if (profiles.Count > 0)
+            {
+                return (AiProviderKind.OpenAi, string.Empty, false, "No Default Provider", "Not Configured",
+                    "No enabled default generation AI provider is selected. Open AI Providers and choose a default generation provider.", null);
+            }
+        }
+
+        // Legacy fallback when no dynamic provider profiles exist yet.
+        var activeKind = await aiConfigService.GetActiveProviderKindAsync(cancellationToken).ConfigureAwait(false);
+        var aiCfg = await aiConfigService.GetForCurrentResearcherAsync(activeKind, cancellationToken).ConfigureAwait(false);
+        var legacyMode = activeKind == AiProviderKind.SkiliteCloud ? "Skilite Cloud AI"
+            : activeKind == AiProviderKind.Ollama ? "Local AI"
+            : "Personal API";
+        var legacyReadyMsg = aiCfg.HasApiKeyConfigured
+            ? null
+            : $"No API key or connection is configured for {activeKind}. Open AI Providers to configure a personal, local, or Skilite Cloud provider.";
+        return (aiCfg.ProviderKind, request.ModelIdOverride ?? aiCfg.GenerationModelId, aiCfg.HasApiKeyConfigured, activeKind.ToString(), legacyMode, legacyReadyMsg, null);
+    }
+
+    private static (AiProviderKind Kind, string ModelId, bool IsReady, string ProviderName, string ModeLabel, string? ReadinessMessage, Guid? ProfileId)
+        EvaluateDynamicProfileReadiness(AiProviderProfileDto profile, string? modelOverride)
+    {
+        var kind = profile.AdapterKind switch
+        {
+            AiAdapterKind.GeminiNative => AiProviderKind.GoogleGemini,
+            AiAdapterKind.AnthropicNative => AiProviderKind.AnthropicClaude,
+            AiAdapterKind.OllamaLocal => AiProviderKind.Ollama,
+            AiAdapterKind.SkiliteCloudManaged => AiProviderKind.SkiliteCloud,
+            _ => AiProviderKind.OpenAi
+        };
+
+        var modeLabel = profile.AdapterKind switch
+        {
+            AiAdapterKind.OllamaLocal => "Local AI",
+            AiAdapterKind.SkiliteCloudManaged => "Skilite Cloud AI",
+            _ => "Personal API"
+        };
+
+        var modelId = !string.IsNullOrWhiteSpace(modelOverride)
+            ? modelOverride.Trim()
+            : profile.Models.FirstOrDefault(m => m.SupportsTextGeneration)?.ModelId
+              ?? profile.Models.FirstOrDefault()?.ModelId
+              ?? string.Empty;
+
+        if (!profile.IsEnabled)
+        {
+            return (kind, modelId, false, profile.ConnectionName, modeLabel,
+                $"AI provider \"{profile.ConnectionName}\" is disabled. Enable it in AI Providers or choose another provider.", profile.Id);
+        }
+
+        if (string.IsNullOrWhiteSpace(modelId))
+        {
+            return (kind, string.Empty, false, profile.ConnectionName, modeLabel,
+                $"No generation model is configured for \"{profile.ConnectionName}\". Add or discover a model in AI Providers.", profile.Id);
+        }
+
+        var isReady = profile.AdapterKind == AiAdapterKind.OllamaLocal || profile.HasCredentialConfigured;
+        var msg = isReady
+            ? null
+            : profile.AdapterKind == AiAdapterKind.SkiliteCloudManaged
+                ? "Skilite Cloud AI requires a linked Skilite Cloud account with an active Companion or Platinum plan. Link your account in Plans & Billing or switch to a personal AI provider."
+                : $"No API key is saved for \"{profile.ConnectionName}\" ({profile.ProviderDisplayName}). Open AI Providers to add your key.";
+
+        return (kind, modelId, isReady, profile.ConnectionName, modeLabel, msg, profile.Id);
     }
 
     private static string BuildFocusedRetrievalQuery(

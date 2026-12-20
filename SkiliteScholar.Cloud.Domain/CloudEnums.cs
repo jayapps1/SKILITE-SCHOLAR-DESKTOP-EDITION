@@ -31,7 +31,13 @@ public enum ManagedAiOperationType
     DraftPreparation = 2,
     EmbeddingGeneration = 3,
     ModelCatalog = 4,
-    ConnectionTest = 5
+    ConnectionTest = 5,
+    AcademicWriting = 6,
+    LiteratureReview = 7,
+    ResearchMethodology = 8,
+    DiagramDesign = 9,
+    TechnicalDocumentation = 10,
+    ManuscriptReview = 11
 }
 
 public enum ManagedAiRequestStatus

@@ -27,7 +27,9 @@ public sealed class SemanticRetrievalService(
     IWorkspaceStorageService workspaceStorage,
     IAiProviderConfigurationService aiConfigService,
     IAiEmbeddingService embeddingService,
-    IMemoryCacheService memoryCache) : ISemanticRetrievalService
+    IMemoryCacheService memoryCache,
+    IAiModelRoutingService? routingService = null,
+    IAiProviderProfileService? profileService = null) : ISemanticRetrievalService
 {
     private const int VectorPageSize = 500;
 
@@ -67,8 +69,12 @@ public sealed class SemanticRetrievalService(
         var sw = Stopwatch.StartNew();
         var topK = Math.Clamp(request.TopK, 1, 50);
         var maxPerSource = Math.Clamp(request.MaxPassagesPerSource, 1, topK);
-        var cfg = await aiConfigService.GetForCurrentResearcherAsync(AiProviderKind.OpenAi, cancellationToken).ConfigureAwait(false);
-        var modelIdentity = $"{cfg.ProviderKind}:{cfg.EmbeddingModelId} (rev {cfg.EmbeddingModelRevision})";
+
+        var (embProviderKind, embModelId, embRevision, embDimensions, hasEmbeddingProviderReady, embeddingProviderDisplay) =
+            await ResolveActiveEmbeddingConfigAsync(request.WorkspaceId, cancellationToken).ConfigureAwait(false);
+        var modelIdentity = string.IsNullOrWhiteSpace(embModelId)
+            ? "NoEmbeddingProvider"
+            : $"{embeddingProviderDisplay}:{embModelId} (rev {embRevision})";
 
         // Load eligible active, current-revision chunks for this workspace matching optional metadata filters.
         var eligibleMap = await LoadEligibleChunkMetadataAsync(request, cancellationToken).ConfigureAwait(false);
@@ -100,14 +106,16 @@ public sealed class SemanticRetrievalService(
         }
 
         // Semantic or Hybrid mode: check whether compatible embeddings exist in SQLite first.
-        var compatibleEmbeddings = await LoadCompatibleVectorsBoundedAsync(
-            request.WorkspaceId, cfg.ProviderKind, cfg.EmbeddingModelId, cfg.EmbeddingModelRevision,
-            eligibleMap.Keys, cancellationToken).ConfigureAwait(false);
+        var compatibleEmbeddings = hasEmbeddingProviderReady && !string.IsNullOrWhiteSpace(embModelId)
+            ? await LoadCompatibleVectorsBoundedAsync(
+                request.WorkspaceId, embProviderKind, embModelId, embRevision,
+                eligibleMap.Keys, cancellationToken).ConfigureAwait(false)
+            : [];
 
-        if (!cfg.HasApiKeyConfigured || compatibleEmbeddings.Count == 0)
+        if (!hasEmbeddingProviderReady || compatibleEmbeddings.Count == 0)
         {
-            var reason = !cfg.HasApiKeyConfigured
-                ? "No personal AI API key is configured."
+            var reason = !hasEmbeddingProviderReady
+                ? "No embedding-capable AI provider is configured (generation providers like DeepSeek work normally with Local Keyword Fallback)."
                 : $"No compatible embeddings exist for {modelIdentity}. Index your sources in the Knowledge Base tab.";
 
             if (request.Mode == RetrievalMode.Semantic)
@@ -139,14 +147,14 @@ public sealed class SemanticRetrievalService(
 
         // Obtain query embedding (short-lived bounded memory cache per researcher+workspace+model+query hash; never disk cache).
         var queryHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(request.Query.Trim()))).ToLowerInvariant();
-        var queryCacheKey = $"rag:qvec:{researcherId:N}:{request.WorkspaceId:N}:{cfg.ProviderKind}:{cfg.EmbeddingModelId}:{cfg.EmbeddingModelRevision}:{queryHash}";
+        var queryCacheKey = $"rag:qvec:{researcherId:N}:{request.WorkspaceId:N}:{embProviderKind}:{embModelId}:{embRevision}:{queryHash}";
 
         var queryVector = await memoryCache.GetOrCreateAsync(
             queryCacheKey,
             async ct =>
             {
                 var embResp = await embeddingService.GenerateEmbeddingsAsync(
-                    [request.Query.Trim()], request.WorkspaceId, cfg.EmbeddingModelId, cfg.EmbeddingDimensions, ct).ConfigureAwait(false);
+                    [request.Query.Trim()], request.WorkspaceId, embModelId, embDimensions, ct).ConfigureAwait(false);
                 if (!embResp.Succeeded || embResp.Embeddings.Count == 0)
                 {
                     throw new InvalidOperationException(embResp.ErrorMessage ?? "Could not generate query embedding.");
@@ -462,6 +470,40 @@ public sealed class SemanticRetrievalService(
                 ModelIdentity: modelIdentity,
                 ManagedFileFullPath: managedPath);
         }).ToList();
+    }
+
+    private async Task<(AiProviderKind ProviderKind, string EmbeddingModelId, int EmbeddingRevision, int? Dimensions, bool IsReady, string ProviderDisplay)>
+        ResolveActiveEmbeddingConfigAsync(Guid workspaceId, CancellationToken cancellationToken)
+    {
+        if (routingService is not null && profileService is not null)
+        {
+            var route = await routingService.ResolveRouteAsync(AiTaskRole.RagEmbeddings, workspaceId, cancellationToken).ConfigureAwait(false);
+            if (route is not null)
+            {
+                var (profile, modelId) = route.Value;
+                var kind = profile.AdapterKind switch
+                {
+                    AiAdapterKind.GeminiNative => AiProviderKind.GoogleGemini,
+                    AiAdapterKind.AnthropicNative => AiProviderKind.AnthropicClaude,
+                    AiAdapterKind.OllamaLocal => AiProviderKind.Ollama,
+                    AiAdapterKind.SkiliteCloudManaged => AiProviderKind.SkiliteCloud,
+                    _ => AiProviderKind.OpenAi
+                };
+                var modelMeta = profile.Models.FirstOrDefault(m => string.Equals(m.ModelId, modelId, StringComparison.OrdinalIgnoreCase));
+                var isReady = profile.IsEnabled && (profile.AdapterKind == AiAdapterKind.OllamaLocal || profile.HasCredentialConfigured);
+                return (kind, modelId, profile.ConfigurationRevision, modelMeta?.EmbeddingDimensions, isReady, profile.ConnectionName);
+            }
+
+            var profiles = await profileService.ListForCurrentResearcherAsync(cancellationToken).ConfigureAwait(false);
+            if (profiles.Count > 0)
+            {
+                return (AiProviderKind.OpenAi, string.Empty, 1, null, false, "None");
+            }
+        }
+
+        var activeKind = await aiConfigService.GetActiveProviderKindAsync(cancellationToken).ConfigureAwait(false);
+        var cfg = await aiConfigService.GetForCurrentResearcherAsync(activeKind, cancellationToken).ConfigureAwait(false);
+        return (cfg.ProviderKind, cfg.EmbeddingModelId, cfg.EmbeddingModelRevision, cfg.EmbeddingDimensions, cfg.HasApiKeyConfigured, cfg.ProviderKind.ToString());
     }
 
     private static Guid ComputeStableEvidenceRefId(Guid revisionId, Guid chunkId)

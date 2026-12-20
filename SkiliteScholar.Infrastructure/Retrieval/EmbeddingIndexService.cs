@@ -28,7 +28,9 @@ public sealed class EmbeddingIndexService(
     IAiEmbeddingService embeddingService,
     IMemoryCacheService memoryCache,
     TimeProvider timeProvider,
-    ILogger<EmbeddingIndexService> logger) : IEmbeddingIndexService, IEmbeddingCompatibilityService
+    ILogger<EmbeddingIndexService> logger,
+    IAiModelRoutingService? routingService = null,
+    IAiProviderProfileService? profileService = null) : IEmbeddingIndexService, IEmbeddingCompatibilityService
 {
     private const int MaxChunkCharsForEmbedding = 24_000;
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> WorkspaceIndexGates = new();
@@ -39,7 +41,7 @@ public sealed class EmbeddingIndexService(
         CancellationToken cancellationToken = default)
     {
         var (_, wsTitle, _) = await EnsureAuthorizedWorkspaceAsync(workspaceId, requireEditable: false, cancellationToken).ConfigureAwait(false);
-        var cfg = await aiConfigService.GetForCurrentResearcherAsync(AiProviderKind.OpenAi, cancellationToken).ConfigureAwait(false);
+        var cfg = await ResolveEmbeddingConfigAsync(workspaceId, cancellationToken).ConfigureAwait(false);
         var readyChunks = await ragPrepService.GetReadyAcademicChunksAsync(workspaceId, cancellationToken).ConfigureAwait(false);
 
         if (sourceIds is { Count: > 0 })
@@ -91,10 +93,10 @@ public sealed class EmbeddingIndexService(
         }
 
         var (researcherId, _, _) = await EnsureAuthorizedWorkspaceAsync(request.WorkspaceId, requireEditable: true, cancellationToken).ConfigureAwait(false);
-        var cfg = await aiConfigService.GetForCurrentResearcherAsync(AiProviderKind.OpenAi, cancellationToken).ConfigureAwait(false);
-        if (!cfg.HasApiKeyConfigured)
+        var cfg = await ResolveEmbeddingConfigAsync(request.WorkspaceId, cancellationToken).ConfigureAwait(false);
+        if (!cfg.HasApiKeyConfigured || string.IsNullOrWhiteSpace(cfg.EmbeddingModelId))
         {
-            throw new InvalidOperationException("No personal AI API key is configured. Add your OpenAI API key in Settings before indexing.");
+            throw new InvalidOperationException("No embedding-capable AI provider is configured. Configure an embedding provider (such as OpenAI, Google Gemini, local Ollama, or Skilite Cloud) in AI Providers before indexing.");
         }
 
         var gate = WorkspaceIndexGates.GetOrAdd(request.WorkspaceId, static _ => new SemaphoreSlim(1, 1));
@@ -313,7 +315,7 @@ public sealed class EmbeddingIndexService(
         CancellationToken cancellationToken = default)
     {
         await EnsureAuthorizedWorkspaceAsync(workspaceId, requireEditable: false, cancellationToken).ConfigureAwait(false);
-        var cfg = await aiConfigService.GetForCurrentResearcherAsync(AiProviderKind.OpenAi, cancellationToken).ConfigureAwait(false);
+        var cfg = await ResolveEmbeddingConfigAsync(workspaceId, cancellationToken).ConfigureAwait(false);
 
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
@@ -403,7 +405,7 @@ public sealed class EmbeddingIndexService(
         CancellationToken cancellationToken = default)
     {
         await EnsureAuthorizedWorkspaceAsync(workspaceId, requireEditable: false, cancellationToken).ConfigureAwait(false);
-        var cfg = await aiConfigService.GetForCurrentResearcherAsync(AiProviderKind.OpenAi, cancellationToken).ConfigureAwait(false);
+        var cfg = await ResolveEmbeddingConfigAsync(workspaceId, cancellationToken).ConfigureAwait(false);
 
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var active = await context.DocumentEmbeddings
@@ -556,6 +558,78 @@ public sealed class EmbeddingIndexService(
         }
 
         return (currentUser.ResearcherId.Value, ws.Title, isArchived);
+    }
+
+    private async Task<AiProviderConfigurationDto> ResolveEmbeddingConfigAsync(Guid workspaceId, CancellationToken cancellationToken)
+    {
+        if (routingService is not null && profileService is not null)
+        {
+            var route = await routingService.ResolveRouteAsync(AiTaskRole.RagEmbeddings, workspaceId, cancellationToken).ConfigureAwait(false);
+            if (route is not null)
+            {
+                var (profile, modelId) = route.Value;
+                var kind = profile.AdapterKind switch
+                {
+                    AiAdapterKind.GeminiNative => AiProviderKind.GoogleGemini,
+                    AiAdapterKind.AnthropicNative => AiProviderKind.AnthropicClaude,
+                    AiAdapterKind.OllamaLocal => AiProviderKind.Ollama,
+                    AiAdapterKind.SkiliteCloudManaged => AiProviderKind.SkiliteCloud,
+                    _ => AiProviderKind.OpenAi
+                };
+                var modelMeta = profile.Models.FirstOrDefault(m => string.Equals(m.ModelId, modelId, StringComparison.OrdinalIgnoreCase));
+                var isReady = profile.IsEnabled && (profile.AdapterKind == AiAdapterKind.OllamaLocal || profile.HasCredentialConfigured);
+                return new AiProviderConfigurationDto(
+                    Id: profile.Id,
+                    ResearcherId: profile.ResearcherId,
+                    ProviderKind: kind,
+                    HasApiKeyConfigured: isReady,
+                    MaskedKeyHint: profile.MaskedCredentialHint,
+                    GenerationModelId: string.Empty,
+                    EmbeddingModelId: modelId,
+                    EmbeddingDimensions: modelMeta?.EmbeddingDimensions,
+                    EmbeddingModelRevision: profile.ConfigurationRevision,
+                    LastConnectionStatus: profile.LastConnectionStatus,
+                    LastConnectionMessage: profile.LastConnectionMessage,
+                    LastTestedUtc: profile.LastTestedUtc,
+                    RequestTimeoutSeconds: profile.TimeoutSeconds,
+                    MaxRequestTokens: profile.MaxRequestTokens,
+                    MaxConcurrentRequests: profile.MaxConcurrentRequests,
+                    DailyRequestLimit: profile.DailyRequestLimit,
+                    MonthlyEstimatedSpendLimitUsd: profile.MonthlyEstimatedSpendLimitUsd,
+                    EnforceLocalLimits: profile.EnforceLocalLimits,
+                    ConcurrencyVersion: profile.ConfigurationRevision,
+                    UpdatedUtc: profile.LastTestedUtc ?? timeProvider.GetUtcNow().UtcDateTime);
+            }
+
+            var profiles = await profileService.ListForCurrentResearcherAsync(cancellationToken).ConfigureAwait(false);
+            if (profiles.Count > 0)
+            {
+                return new AiProviderConfigurationDto(
+                    Id: Guid.Empty,
+                    ResearcherId: currentUser.ResearcherId ?? Guid.Empty,
+                    ProviderKind: AiProviderKind.OpenAi,
+                    HasApiKeyConfigured: false,
+                    MaskedKeyHint: null,
+                    GenerationModelId: string.Empty,
+                    EmbeddingModelId: string.Empty,
+                    EmbeddingDimensions: null,
+                    EmbeddingModelRevision: 1,
+                    LastConnectionStatus: AiConnectionStatus.NotConfigured,
+                    LastConnectionMessage: "No embedding provider configured.",
+                    LastTestedUtc: null,
+                    RequestTimeoutSeconds: 60,
+                    MaxRequestTokens: 4096,
+                    MaxConcurrentRequests: 2,
+                    DailyRequestLimit: null,
+                    MonthlyEstimatedSpendLimitUsd: null,
+                    EnforceLocalLimits: true,
+                    ConcurrencyVersion: 1,
+                    UpdatedUtc: timeProvider.GetUtcNow().UtcDateTime);
+            }
+        }
+
+        var activeKind = await aiConfigService.GetActiveProviderKindAsync(cancellationToken).ConfigureAwait(false);
+        return await aiConfigService.GetForCurrentResearcherAsync(activeKind, cancellationToken).ConfigureAwait(false);
     }
 
     private static EmbeddingIndexJobDto MapJobDto(EmbeddingIndexJob j) => new(

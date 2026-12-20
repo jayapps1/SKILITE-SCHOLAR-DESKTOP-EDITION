@@ -3,12 +3,16 @@ using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
+using SkiliteScholar.Application.AI;
 using SkiliteScholar.Application.Assistant;
+using SkiliteScholar.Application.Auth;
+using SkiliteScholar.Application.Cloud;
 using SkiliteScholar.Application.Navigation;
 using SkiliteScholar.Application.Retrieval;
 using SkiliteScholar.Application.Templates;
 using SkiliteScholar.Application.Workspaces;
 using SkiliteScholar.Desktop.Services;
+using SkiliteScholar.Domain.AI;
 using SkiliteScholar.Domain.Assistant;
 using SkiliteScholar.Domain.Retrieval;
 using SkiliteScholar.Domain.Workspaces;
@@ -16,6 +20,8 @@ using SkiliteScholar.Domain.Workspaces;
 namespace SkiliteScholar.Desktop.ViewModels.Pages;
 
 public sealed record TemplateSectionChoice(Guid? SectionId, string DisplayLabel);
+
+public sealed record EnumDisplayOption<TEnum>(TEnum Value, string Label) where TEnum : struct, Enum;
 
 public sealed record SuggestedResearchAction(
     string Label,
@@ -36,6 +42,10 @@ public sealed partial class AiAssistantViewModel : PageViewModel
     private readonly IDialogService _dialogService;
     private readonly INotificationService _notifications;
     private readonly ILogger<AiAssistantViewModel> _logger;
+    private readonly IAiProviderProfileService? _providerProfileService;
+    private readonly IAiModelRoutingService? _routingService;
+    private readonly ICloudConnectionService? _cloudConnectionService;
+    private readonly ICurrentUserContext? _currentUser;
 
     private Guid? _loadedWorkspaceId;
     private CancellationTokenSource? _genCts;
@@ -52,7 +62,11 @@ public sealed partial class AiAssistantViewModel : PageViewModel
         INavigationService navigationService,
         IDialogService dialogService,
         INotificationService notifications,
-        ILogger<AiAssistantViewModel> logger)
+        ILogger<AiAssistantViewModel> logger,
+        IAiProviderProfileService? providerProfileService = null,
+        IAiModelRoutingService? routingService = null,
+        ICloudConnectionService? cloudConnectionService = null,
+        ICurrentUserContext? currentUser = null)
         : base(AppRoutes.AiAssistant)
     {
         _conversationService = conversationService;
@@ -66,21 +80,50 @@ public sealed partial class AiAssistantViewModel : PageViewModel
         _dialogService = dialogService;
         _notifications = notifications;
         _logger = logger;
+        _providerProfileService = providerProfileService;
+        _routingService = routingService;
+        _cloudConnectionService = cloudConnectionService;
+        _currentUser = currentUser;
 
         SuggestedActions = BuildSuggestedActions();
+        ContextModeOptions = BuildContextModeOptions();
+        RequestTypeOptions = BuildRequestTypeOptions();
+        RetrievalModeOptions = BuildRetrievalModeOptions();
+        SelectedContextModeOption = ContextModeOptions.First(x => x.Value == ResearchContextMode.SourceGroundedResearch);
+        SelectedRequestTypeOption = RequestTypeOptions.First(x => x.Value == ResearchRequestType.SourceGroundedQuestion);
+        SelectedRetrievalModeOption = RetrievalModeOptions.First(x => x.Value == RetrievalMode.Hybrid);
     }
 
     public IReadOnlyList<ResearchContextMode> ContextModes { get; } = Enum.GetValues<ResearchContextMode>();
     public IReadOnlyList<ResearchRequestType> RequestTypes { get; } = Enum.GetValues<ResearchRequestType>();
     public IReadOnlyList<RetrievalMode> RetrievalModes { get; } = Enum.GetValues<RetrievalMode>();
+    public IReadOnlyList<EnumDisplayOption<ResearchContextMode>> ContextModeOptions { get; }
+    public IReadOnlyList<EnumDisplayOption<ResearchRequestType>> RequestTypeOptions { get; }
+    public IReadOnlyList<EnumDisplayOption<RetrievalMode>> RetrievalModeOptions { get; }
     public IReadOnlyList<SuggestedResearchAction> SuggestedActions { get; }
 
+    public ObservableCollection<AiProviderProfileDto> AvailableProviderProfiles { get; } = [];
+    public ObservableCollection<string> AvailableModelsForSelectedProvider { get; } = [];
     public ObservableCollection<ResearchConversationSummaryDto> Conversations { get; } = [];
     public ObservableCollection<ResearchMessageDto> Messages { get; } = [];
     public ObservableCollection<TemplateSectionChoice> ActiveTemplateSections { get; } = [];
     public ObservableCollection<EvidenceReferenceDto> PreviewEvidence { get; } = [];
     public ObservableCollection<string> ContextWarnings { get; } = [];
     public ObservableCollection<SavedResearchDraftDto> SavedDrafts { get; } = [];
+
+    [ObservableProperty] public partial bool IsLeftSidebarExpanded { get; set; } = true;
+    [ObservableProperty] public partial AiProviderProfileDto? SelectedProviderProfile { get; set; }
+    [ObservableProperty] public partial string? SelectedModelId { get; set; }
+    [ObservableProperty] public partial string ActiveProviderModeLabel { get; set; } = "Not Configured";
+    [ObservableProperty] public partial string ActiveConnectionStatusLabel { get; set; } = "Not Configured";
+    [ObservableProperty] public partial string ActiveCapabilitiesSummary { get; set; } = string.Empty;
+    [ObservableProperty] public partial string ManagedCreditsBadge { get; set; } = string.Empty;
+    [ObservableProperty] public partial bool ShowManagedCreditsBadge { get; set; }
+    [ObservableProperty] public partial bool HasNoConfiguredProvider { get; set; }
+
+    [ObservableProperty] public partial EnumDisplayOption<ResearchContextMode>? SelectedContextModeOption { get; set; }
+    [ObservableProperty] public partial EnumDisplayOption<ResearchRequestType>? SelectedRequestTypeOption { get; set; }
+    [ObservableProperty] public partial EnumDisplayOption<RetrievalMode>? SelectedRetrievalModeOption { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsEditable))]
@@ -161,6 +204,79 @@ public sealed partial class AiAssistantViewModel : PageViewModel
         _genCts?.Cancel();
     }
 
+    partial void OnSelectedContextModeOptionChanged(EnumDisplayOption<ResearchContextMode>? value)
+    {
+        if (value is not null && SelectedMode != value.Value)
+        {
+            SelectedMode = value.Value;
+        }
+    }
+
+    partial void OnSelectedRequestTypeOptionChanged(EnumDisplayOption<ResearchRequestType>? value)
+    {
+        if (value is not null && SelectedRequestType != value.Value)
+        {
+            SelectedRequestType = value.Value;
+        }
+    }
+
+    partial void OnSelectedRetrievalModeOptionChanged(EnumDisplayOption<RetrievalMode>? value)
+    {
+        if (value is not null && SelectedRetrievalMode != value.Value)
+        {
+            SelectedRetrievalMode = value.Value;
+        }
+    }
+
+    partial void OnSelectedProviderProfileChanged(AiProviderProfileDto? value)
+    {
+        AvailableModelsForSelectedProvider.Clear();
+        if (value is null)
+        {
+            SelectedModelId = null;
+            ActiveProviderModeLabel = "Not Configured";
+            ActiveConnectionStatusLabel = "Not Configured";
+            ActiveCapabilitiesSummary = "Configure a personal, local, or Skilite Cloud provider in AI Providers.";
+            ShowManagedCreditsBadge = false;
+            HasNoConfiguredProvider = AvailableProviderProfiles.Count == 0;
+            return;
+        }
+
+        HasNoConfiguredProvider = false;
+        ActiveProviderModeLabel = value.AdapterKind switch
+        {
+            AiAdapterKind.OllamaLocal => "Local AI",
+            AiAdapterKind.SkiliteCloudManaged => "Skilite Cloud AI",
+            _ => "Personal API"
+        };
+        ActiveConnectionStatusLabel = value.StatusBadgeText;
+
+        var genModels = value.Models.Where(m => m.SupportsTextGeneration || !m.CapabilitiesKnown).Select(m => m.ModelId).ToList();
+        if (genModels.Count == 0)
+        {
+            genModels = value.Models.Select(m => m.ModelId).ToList();
+        }
+        foreach (var m in genModels) AvailableModelsForSelectedProvider.Add(m);
+        if (string.IsNullOrWhiteSpace(SelectedModelId) || !AvailableModelsForSelectedProvider.Contains(SelectedModelId))
+        {
+            SelectedModelId = AvailableModelsForSelectedProvider.FirstOrDefault();
+        }
+
+        var supportsEmb = value.Models.Any(m => m.SupportsEmbeddings);
+        ActiveCapabilitiesSummary = supportsEmb
+            ? "Text Generation · Embeddings"
+            : "Text Generation (uses separate embedding provider or local keyword fallback)";
+
+        ShowManagedCreditsBadge = value.AdapterKind == AiAdapterKind.SkiliteCloudManaged;
+        if (ShowManagedCreditsBadge)
+        {
+            _ = RefreshManagedCreditsBadgeAsync();
+        }
+    }
+
+    [RelayCommand]
+    private void ToggleLeftSidebar() => IsLeftSidebarExpanded = !IsLeftSidebarExpanded;
+
     [RelayCommand]
     private void ToggleContextPanel() => ShowContextPanel = !ShowContextPanel;
 
@@ -174,11 +290,19 @@ public sealed partial class AiAssistantViewModel : PageViewModel
     private void OpenSettings() => _navigationService.NavigateTo(AppRoutes.Settings);
 
     [RelayCommand]
+    private void OpenAiProviders() => _navigationService.NavigateTo(AppRoutes.AiProviders);
+
+    [RelayCommand]
+    private void OpenPlansAndBilling() => _navigationService.NavigateTo(AppRoutes.PlansBilling);
+
+    [RelayCommand]
     private void ApplySuggestedAction(SuggestedResearchAction? action)
     {
         if (action is null) return;
         SelectedMode = action.Mode;
         SelectedRequestType = action.RequestType;
+        SelectedContextModeOption = ContextModeOptions.FirstOrDefault(o => o.Value == action.Mode);
+        SelectedRequestTypeOption = RequestTypeOptions.FirstOrDefault(o => o.Value == action.RequestType);
         var sectionLabel = SelectedSection?.SectionId.HasValue == true ? SelectedSection.DisplayLabel : null;
         PromptInput = action.PromptFactory(
             string.IsNullOrWhiteSpace(WorkspaceTitle) ? "this software project" : WorkspaceTitle,
@@ -286,7 +410,9 @@ public sealed partial class AiAssistantViewModel : PageViewModel
                 IncludeActiveTemplate: IncludeActiveTemplate,
                 IncludeAcademicRetrieval: IncludeAcademicRetrieval,
                 IncludeProjectEvidence: IncludeProjectEvidence,
-                IncludeResearchNotes: IncludeResearchNotes));
+                IncludeResearchNotes: IncludeResearchNotes,
+                ProviderProfileIdOverride: SelectedProviderProfile?.Id,
+                ModelIdOverride: SelectedModelId));
 
             ApplyContextPreview(snapshot.Context, _contextService.FormatReadablePreview(snapshot));
         }, "Assembling local context preview…", "Could not build research context preview.", _logger);
@@ -334,7 +460,9 @@ public sealed partial class AiAssistantViewModel : PageViewModel
                 IncludeResearchStarter: IncludeResearchStarter,
                 IncludeActiveTemplate: IncludeActiveTemplate,
                 IncludeAcademicRetrieval: IncludeAcademicRetrieval,
-                IncludeProjectEvidence: IncludeProjectEvidence), _genCts.Token);
+                IncludeProjectEvidence: IncludeProjectEvidence,
+                ProviderProfileIdOverride: SelectedProviderProfile?.Id,
+                ModelIdOverride: SelectedModelId), _genCts.Token);
 
             if (outcome.ContextUsed is not null)
             {
@@ -606,10 +734,120 @@ public sealed partial class AiAssistantViewModel : PageViewModel
             }
             SelectedSection = ActiveTemplateSections.FirstOrDefault();
 
+            await LoadProviderSelectorAsync(active.Id);
             await SearchConversationsAsync();
             await LoadSavedDraftsAsync();
+            ShowSuggestedActions = Messages.Count == 0;
         }, "Loading AI Research Assistant…", "Could not load AI Research Assistant.", _logger);
     }
+
+    private async Task LoadProviderSelectorAsync(Guid workspaceId)
+    {
+        if (_providerProfileService is null || (_currentUser?.IsGuest == true))
+        {
+            HasNoConfiguredProvider = true;
+            return;
+        }
+
+        try
+        {
+            var profiles = await _providerProfileService.ListForCurrentResearcherAsync();
+            var enabled = profiles.Where(p => p.IsEnabled).ToList();
+            AvailableProviderProfiles.Clear();
+            foreach (var p in enabled) AvailableProviderProfiles.Add(p);
+
+            AiProviderProfileDto? preferred = null;
+            string? preferredModel = null;
+            if (_routingService is not null)
+            {
+                var route = await _routingService.ResolveRouteAsync(AiTaskRole.ResearchAssistant, workspaceId);
+                if (route is not null)
+                {
+                    preferred = AvailableProviderProfiles.FirstOrDefault(p => p.Id == route.Value.Profile.Id);
+                    preferredModel = route.Value.ModelId;
+                }
+            }
+
+            preferred ??= AvailableProviderProfiles.FirstOrDefault(p => p.IsDefaultGeneration)
+                       ?? AvailableProviderProfiles.FirstOrDefault();
+
+            SelectedProviderProfile = preferred;
+            if (!string.IsNullOrWhiteSpace(preferredModel) && AvailableModelsForSelectedProvider.Contains(preferredModel))
+            {
+                SelectedModelId = preferredModel;
+            }
+            HasNoConfiguredProvider = AvailableProviderProfiles.Count == 0;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not load AI provider selector state.");
+        }
+    }
+
+    private async Task RefreshManagedCreditsBadgeAsync()
+    {
+        if (_cloudConnectionService is null)
+        {
+            ManagedCreditsBadge = "Skilite Cloud AI";
+            return;
+        }
+
+        try
+        {
+            var status = await _cloudConnectionService.GetStatusAsync(refreshFromServer: false);
+            if (!status.IsLinked)
+            {
+                ManagedCreditsBadge = "Not Linked — Open Plans & Billing";
+            }
+            else if (!status.ManagedAiEnabled)
+            {
+                ManagedCreditsBadge = $"{status.PlanTier} Plan — Upgrade for Managed AI";
+            }
+            else
+            {
+                ManagedCreditsBadge = $"{status.PlanTier} Plan · Managed AI Active";
+            }
+        }
+        catch
+        {
+            ManagedCreditsBadge = "Skilite Cloud AI";
+        }
+    }
+
+    private static IReadOnlyList<EnumDisplayOption<ResearchContextMode>> BuildContextModeOptions() =>
+    [
+        new(ResearchContextMode.SourceGroundedResearch, "Source-Grounded Research"),
+        new(ResearchContextMode.GeneralResearch, "General Research"),
+        new(ResearchContextMode.SectionAssistance, "Section Assistance"),
+        new(ResearchContextMode.ProjectDocumentation, "Technical Documentation"),
+        new(ResearchContextMode.AcademicWritingImprovement, "Academic Writing Improvement"),
+        new(ResearchContextMode.AiDraftPreparation, "AI Draft Preparation")
+    ];
+
+    private static IReadOnlyList<EnumDisplayOption<ResearchRequestType>> BuildRequestTypeOptions() =>
+    [
+        new(ResearchRequestType.SourceGroundedQuestion, "Source-Grounded Question"),
+        new(ResearchRequestType.GeneralQuestion, "General Research Question"),
+        new(ResearchRequestType.TopicExplanation, "Topic Explanation"),
+        new(ResearchRequestType.BackgroundGeneration, "Background Context"),
+        new(ResearchRequestType.ProblemStatementAssistance, "Problem Statement"),
+        new(ResearchRequestType.ObjectiveRefinement, "Objective Refinement"),
+        new(ResearchRequestType.ResearchQuestionSuggestions, "Research Questions"),
+        new(ResearchRequestType.LiteratureComparison, "Literature Comparison"),
+        new(ResearchRequestType.ResearchGapExploration, "Research Gap Analysis"),
+        new(ResearchRequestType.MethodologyAssistance, "Research Methodology"),
+        new(ResearchRequestType.TechnicalExplanation, "Technical Documentation"),
+        new(ResearchRequestType.SectionDrafting, "Section Drafting"),
+        new(ResearchRequestType.SourceSummarization, "Source Summarization"),
+        new(ResearchRequestType.EvidenceVerificationAssistance, "Evidence Verification")
+    ];
+
+    private static IReadOnlyList<EnumDisplayOption<RetrievalMode>> BuildRetrievalModeOptions() =>
+    [
+        new(RetrievalMode.Hybrid, "Hybrid (Semantic + Keyword)"),
+        new(RetrievalMode.Semantic, "Semantic Vector Search"),
+        new(RetrievalMode.LocalKeyword, "Offline Keyword Search")
+    ];
 
     private async Task LoadSavedDraftsAsync()
     {
@@ -628,6 +866,7 @@ public sealed partial class AiAssistantViewModel : PageViewModel
         if (detail is null) return;
 
         foreach (var m in detail.Messages) Messages.Add(m);
+        ShowSuggestedActions = Messages.Count == 0;
 
         var lastAi = detail.Messages.LastOrDefault(m => m.Role == ResearchMessageRole.Assistant);
         LastUsageSummary = lastAi is null
@@ -637,8 +876,12 @@ public sealed partial class AiAssistantViewModel : PageViewModel
 
     private void ApplyContextPreview(AssembledResearchContext ctx, string? formattedPreview)
     {
+        var providerLabel = !string.IsNullOrWhiteSpace(ctx.ActiveProviderDisplayName)
+            ? $"{ctx.ActiveProviderDisplayName} ({ctx.ActiveProviderModeLabel})"
+            : ctx.ConfiguredProvider.ToString();
+
         ContextPreviewSummary = formattedPreview ??
-            ($"Provider: {ctx.ConfiguredProvider} ({ctx.ConfiguredModelId}) · " +
+            ($"Provider: {providerLabel} · Model: {ctx.ConfiguredModelId} · " +
              $"Est. input: ~{ctx.EstimatedInputTokens:N0}/{ctx.MaxInputTokenBudget:N0} tokens" +
              (ctx.WasTrimmedForBudget ? " (trimmed)" : string.Empty) +
              $" · Evidence: {ctx.RetrievedAcademicEvidence.Count} academic, {ctx.SelectedProjectEvidence.Count} project" +

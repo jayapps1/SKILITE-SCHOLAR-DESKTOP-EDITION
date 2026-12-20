@@ -26,7 +26,11 @@ public enum AiTaskRole
     WritingImprovement = 2,
     RagEmbeddings = 3,
     DiagramGeneration = 4,
-    MultimodalAnalysis = 5
+    MultimodalAnalysis = 5,
+    LiteratureReview = 6,
+    ResearchMethodology = 7,
+    TechnicalDocumentation = 8,
+    ManuscriptReview = 9
 }
 
 /// <summary>

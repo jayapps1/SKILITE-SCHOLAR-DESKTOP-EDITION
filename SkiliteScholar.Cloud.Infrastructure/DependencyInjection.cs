@@ -26,12 +26,40 @@ public static class DependencyInjection
             var sec = configuration.GetSection(CloudGatewayOptions.SectionName);
             if (sec["UpstreamProvider"] is { Length: > 0 } prov) opts.UpstreamProvider = prov;
             if (sec["OpenAiApiKey"] is { } key) opts.OpenAiApiKey = key;
+            if (sec["DeepSeekApiKey"] is { } dsKey) opts.DeepSeekApiKey = dsKey;
+            if (sec["DeepSeekEndpoint"] is { Length: > 0 } dsEp) opts.DeepSeekEndpoint = dsEp;
             if (sec["GeminiApiKey"] is { } gkey) opts.GeminiApiKey = gkey;
             if (sec["AnthropicApiKey"] is { } akey) opts.AnthropicApiKey = akey;
+            if (bool.TryParse(sec["AllowFakeUpstreamInProduction"], out var allowFakeProd)) opts.AllowFakeUpstreamInProduction = allowFakeProd;
+            var envName = configuration["ASPNETCORE_ENVIRONMENT"] ?? configuration["DOTNET_ENVIRONMENT"];
+            opts.IsProductionEnvironment = string.Equals(envName, "Production", StringComparison.OrdinalIgnoreCase);
+
             var genModels = sec.GetSection("AllowedGenerationModels").GetChildren().Select(c => c.Value).Where(v => !string.IsNullOrWhiteSpace(v)).Cast<string>().ToList();
             if (genModels.Count > 0) opts.AllowedGenerationModels = genModels;
             var embModels = sec.GetSection("AllowedEmbeddingModels").GetChildren().Select(c => c.Value).Where(v => !string.IsNullOrWhiteSpace(v)).Cast<string>().ToList();
             if (embModels.Count > 0) opts.AllowedEmbeddingModels = embModels;
+
+            foreach (var tr in sec.GetSection("TaskRoutes").GetChildren())
+            {
+                var rule = new ManagedTaskRouteRule
+                {
+                    DisplayName = tr["DisplayName"] ?? tr.Key,
+                    Provider = tr["Provider"] ?? "OpenAI",
+                    CompanionModelId = tr["CompanionModelId"] ?? "gpt-4o-mini",
+                    PlatinumModelId = tr["PlatinumModelId"] ?? "gpt-4.1-mini",
+                    CreditMultiplier = double.TryParse(tr["CreditMultiplier"], out var cm) ? cm : 1.0
+                };
+                opts.TaskRoutes[tr.Key] = rule;
+            }
+
+            foreach (var mult in sec.GetSection("ModelCreditMultipliers").GetChildren())
+            {
+                if (double.TryParse(mult.Value, out var mVal))
+                {
+                    opts.ModelCreditMultipliers[mult.Key] = mVal;
+                }
+            }
+
             if (int.TryParse(sec["MaxRequestCharacters"], out var maxChars)) opts.MaxRequestCharacters = maxChars;
             if (int.TryParse(sec["MaxEmbeddingBatchSize"], out var maxBatch)) opts.MaxEmbeddingBatchSize = maxBatch;
             if (int.TryParse(sec["UpstreamTimeoutSeconds"], out var timeout)) opts.UpstreamTimeoutSeconds = timeout;
@@ -171,15 +199,24 @@ public static class DependencyInjection
 
         services.AddSingleton<FakeManagedUpstreamAiProvider>();
         services.AddSingleton<ManagedOpenAiUpstreamProvider>();
+        services.AddSingleton<ManagedDeepSeekUpstreamProvider>();
         services.AddSingleton<ManagedGeminiUpstreamProvider>();
         services.AddSingleton<ManagedAnthropicUpstreamProvider>();
         services.AddSingleton<CompositeManagedUpstreamAiProvider>();
         services.AddSingleton<IManagedUpstreamAiProvider>(sp =>
         {
             var opts = sp.GetRequiredService<IOptions<CloudGatewayOptions>>().Value;
-            return opts.UpstreamProvider.ToLowerInvariant() switch
+            var mode = opts.UpstreamProvider.ToLowerInvariant();
+            if (mode == "fake" && opts.IsProductionEnvironment && !opts.AllowFakeUpstreamInProduction)
+            {
+                // Production safety guard: never accidentally serve Fake AI responses in production.
+                return sp.GetRequiredService<CompositeManagedUpstreamAiProvider>();
+            }
+
+            return mode switch
             {
                 "openai" => sp.GetRequiredService<ManagedOpenAiUpstreamProvider>(),
+                "deepseek" => sp.GetRequiredService<ManagedDeepSeekUpstreamProvider>(),
                 "gemini" => sp.GetRequiredService<ManagedGeminiUpstreamProvider>(),
                 "anthropic" => sp.GetRequiredService<ManagedAnthropicUpstreamProvider>(),
                 "multi" or "auto" => sp.GetRequiredService<CompositeManagedUpstreamAiProvider>(),

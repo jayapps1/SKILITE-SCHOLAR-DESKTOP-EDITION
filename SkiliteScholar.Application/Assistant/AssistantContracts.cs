@@ -26,7 +26,9 @@ public sealed record BuildResearchContextRequest(
     IReadOnlyList<Guid>? SelectedSourceIds = null,
     IReadOnlyList<Guid>? SelectedProjectEvidenceIds = null,
     int MaxInputTokenBudget = 6000,
-    bool IncludeResearchNotes = true);
+    bool IncludeResearchNotes = true,
+    Guid? ProviderProfileIdOverride = null,
+    string? ModelIdOverride = null);
 
 public sealed record AssembledResearchContext(
     Guid WorkspaceId,
@@ -51,7 +53,11 @@ public sealed record AssembledResearchContext(
     RetrievalMode? RetrievalModeExecuted,
     bool UsedKeywordFallback,
     string? RetrievalNotice,
-    DateTime AssembledUtc);
+    DateTime AssembledUtc,
+    string? ActiveProviderDisplayName = null,
+    string? ActiveProviderModeLabel = null,
+    string? ProviderReadinessMessage = null,
+    Guid? ActiveProviderProfileId = null);
 
 public sealed record ResearchPromptBundle(
     string SystemPrompt,
@@ -162,7 +168,9 @@ public sealed record SendResearchMessageRequest(
     bool IncludeAcademicRetrieval = true,
     bool IncludeProjectEvidence = false,
     IReadOnlyList<Guid>? SelectedSourceIds = null,
-    IReadOnlyList<Guid>? SelectedProjectEvidenceIds = null);
+    IReadOnlyList<Guid>? SelectedProjectEvidenceIds = null,
+    Guid? ProviderProfileIdOverride = null,
+    string? ModelIdOverride = null);
 
 public sealed record ResearchGenerationOutcome(
     bool Succeeded,

@@ -168,12 +168,18 @@ public sealed partial class SectionAiDraftService(
         var maxTokens = ComputeMaxOutputTokens(request);
         var temperature = request.WritingStyle == AcademicWritingStyle.TechnicalDocumentation ? 0.25f : 0.45f;
 
-        // 6. Execute through existing IAiGenerationService (reuses request policies, concurrency limits, usage & cost tracking)
+        // 6. Execute through authoritative IAiGenerationService with task-specific agent routing
+        var taskRole = request.WritingStyle == AcademicWritingStyle.TechnicalDocumentation
+            ? AiTaskRole.TechnicalDocumentation
+            : request.Action is SectionDraftAction.ImproveAcademicTone or SectionDraftAction.ImproveClarity or SectionDraftAction.ImproveParagraphTransitions or SectionDraftAction.Rewrite
+                ? AiTaskRole.WritingImprovement
+                : AiTaskRole.AiDraftGeneration;
+
         var aiResponse = await aiGenerationService.GenerateTextAsync(
+            new AiExecutionRouteOverride(null, effectiveModelId, taskRole),
             systemPrompt,
             userPrompt,
             workspaceId: workspace.Id,
-            modelOverride: effectiveModelId,
             maxOutputTokens: maxTokens,
             temperature: temperature,
             expectJsonObject: false,

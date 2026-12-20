@@ -7,9 +7,12 @@ using SkiliteScholar.Domain.AI;
 namespace SkiliteScholar.Infrastructure.AI;
 
 /// <summary>
-/// Orchestrates researcher-authorized AI text generation, embedding generation, and explicit
-/// connectivity tests: enforces session/workspace ownership, local limits, concurrency slots,
-/// usage accounting, and stale-response rejection on logout or researcher switch.
+/// Authoritative AI execution pipeline for researcher-authorized text generation, embedding generation,
+/// and connectivity tests. Routes dynamically through <see cref="IAiModelRoutingService"/>,
+/// <see cref="IAiProviderProfileService"/>, and <see cref="IAiProviderFactory"/> so every AI feature
+/// (Research Assistant, Research Writer, Section Drafts, Manuscript Review, Diagram Studio,
+/// Literature Matrix, and Semantic Retrieval) honors explicit overrides, workspace assignments,
+/// researcher task assignments, and default provider profiles without hardcoded OpenAI assumptions.
 /// </summary>
 public sealed class AiExecutionService(
     IEnumerable<IAiProvider> providers,
@@ -20,13 +23,37 @@ public sealed class AiExecutionService(
     IAiUsageService usageService,
     ICurrentUserContext currentUser,
     TimeProvider timeProvider,
-    ILogger<AiExecutionService> logger) : IAiGenerationService, IAiEmbeddingService, IAiConnectionTestService
+    ILogger<AiExecutionService> logger,
+    IAiModelRoutingService? routingService = null,
+    IAiProviderProfileService? profileService = null,
+    IAiProviderFactory? providerFactory = null) : IAiGenerationService, IAiEmbeddingService, IAiConnectionTestService
 {
-    public async Task<AiGenerationResponse> GenerateTextAsync(
+    public Task<AiGenerationResponse> GenerateTextAsync(
         string systemInstruction,
         string userPrompt,
         Guid? workspaceId = null,
         string? modelOverride = null,
+        int? maxOutputTokens = null,
+        float? temperature = null,
+        bool expectJsonObject = false,
+        CancellationToken cancellationToken = default) =>
+        GenerateTextAsync(
+            routeOverride: string.IsNullOrWhiteSpace(modelOverride)
+                ? null
+                : new AiExecutionRouteOverride(null, modelOverride.Trim(), AiTaskRole.ResearchAssistant),
+            systemInstruction,
+            userPrompt,
+            workspaceId,
+            maxOutputTokens,
+            temperature,
+            expectJsonObject,
+            cancellationToken);
+
+    public async Task<AiGenerationResponse> GenerateTextAsync(
+        AiExecutionRouteOverride? routeOverride,
+        string systemInstruction,
+        string userPrompt,
+        Guid? workspaceId = null,
         int? maxOutputTokens = null,
         float? temperature = null,
         bool expectJsonObject = false,
@@ -38,7 +65,7 @@ public sealed class AiExecutionService(
                 false,
                 Guid.NewGuid(),
                 string.Empty,
-                modelOverride,
+                routeOverride?.ModelId,
                 null,
                 0,
                 0,
@@ -51,6 +78,25 @@ public sealed class AiExecutionService(
                 timeProvider.GetUtcNow().UtcDateTime);
         }
 
+        if (routingService is not null && profileService is not null && providerFactory is not null)
+        {
+            var dynamicResult = await TryExecuteDynamicGenerationAsync(
+                routeOverride,
+                AiOperationType.TextGeneration,
+                systemInstruction,
+                userPrompt,
+                workspaceId,
+                maxOutputTokens,
+                temperature,
+                expectJsonObject,
+                cancellationToken).ConfigureAwait(false);
+
+            if (dynamicResult is not null)
+            {
+                return dynamicResult;
+            }
+        }
+
         var activeProvider = await configService.GetActiveProviderKindAsync(cancellationToken).ConfigureAwait(false);
         return await ExecuteGenerationCoreAsync(
             activeProvider,
@@ -58,7 +104,7 @@ public sealed class AiExecutionService(
             systemInstruction,
             userPrompt,
             workspaceId,
-            modelOverride,
+            routeOverride?.ModelId,
             maxOutputTokens,
             temperature,
             expectJsonObject,
@@ -89,6 +135,22 @@ public sealed class AiExecutionService(
                 AiErrorCategory.UnauthorizedSession,
                 FeatureAccessPolicy.GuestAiRestrictionMessage,
                 timeProvider.GetUtcNow().UtcDateTime);
+        }
+
+        if (routingService is not null && profileService is not null && providerFactory is not null)
+        {
+            var dynamicResult = await TryExecuteDynamicEmbeddingAsync(
+                AiOperationType.EmbeddingGeneration,
+                inputs,
+                workspaceId,
+                modelOverride,
+                dimensionsOverride,
+                cancellationToken).ConfigureAwait(false);
+
+            if (dynamicResult is not null)
+            {
+                return dynamicResult;
+            }
         }
 
         var activeProvider = await configService.GetActiveProviderKindAsync(cancellationToken).ConfigureAwait(false);
@@ -368,6 +430,290 @@ public sealed class AiExecutionService(
 
         return response;
     }
+
+    private async Task<AiGenerationResponse?> TryExecuteDynamicGenerationAsync(
+        AiExecutionRouteOverride? routeOverride,
+        AiOperationType operationType,
+        string systemInstruction,
+        string userPrompt,
+        Guid? workspaceId,
+        int? maxOutputTokens,
+        float? temperature,
+        bool expectJsonObject,
+        CancellationToken cancellationToken)
+    {
+        var originatingResearcherId = EnsureAuthenticatedResearcher();
+        var requestId = Guid.NewGuid();
+        var utcNow = timeProvider.GetUtcNow().UtcDateTime;
+
+        AiProviderProfileDto? profile = null;
+        string? resolvedModelId = null;
+
+        // 1. Explicit operation-level provider selection: invalid selection returns a clear error (never silently switches).
+        if (routeOverride?.ProviderProfileId is { } explicitProfileId)
+        {
+            profile = await profileService!.GetByIdAsync(explicitProfileId, cancellationToken).ConfigureAwait(false);
+            if (profile is null)
+            {
+                return new AiGenerationResponse(false, requestId, string.Empty, null, null, 0, 0,
+                    AiUsageMeasurementKind.Unavailable, null, null, 0, AiErrorCategory.InvalidParameters,
+                    "The selected AI provider connection could not be found for your account. Choose a valid provider in AI Providers.",
+                    utcNow);
+            }
+
+            if (!profile.IsEnabled)
+            {
+                return new AiGenerationResponse(false, requestId, string.Empty, null, null, 0, 0,
+                    AiUsageMeasurementKind.Unavailable, null, null, 0, AiErrorCategory.NotConfigured,
+                    $"AI provider \"{profile.ConnectionName}\" is currently disabled. Enable it in AI Providers or choose another provider.",
+                    utcNow);
+            }
+
+            resolvedModelId = !string.IsNullOrWhiteSpace(routeOverride.ModelId)
+                ? routeOverride.ModelId.Trim()
+                : profile.Models.FirstOrDefault(m => m.SupportsTextGeneration)?.ModelId
+                  ?? profile.Models.FirstOrDefault()?.ModelId;
+
+            if (string.IsNullOrWhiteSpace(resolvedModelId))
+            {
+                return new AiGenerationResponse(false, requestId, string.Empty, null, null, 0, 0,
+                    AiUsageMeasurementKind.Unavailable, null, null, 0, AiErrorCategory.InvalidParameters,
+                    $"No text generation model is configured for \"{profile.ConnectionName}\". Add or discover a model in AI Providers.",
+                    utcNow);
+            }
+        }
+        else
+        {
+            // 2–4. Workspace assignment -> Researcher task assignment -> Default generation provider.
+            var taskRole = routeOverride?.TaskRole ?? AiTaskRole.ResearchAssistant;
+            var route = await routingService!.ResolveRouteAsync(taskRole, workspaceId, cancellationToken).ConfigureAwait(false);
+            if (route is null)
+            {
+                var allProfiles = await profileService!.ListForCurrentResearcherAsync(cancellationToken).ConfigureAwait(false);
+                if (allProfiles.Count == 0)
+                {
+                    // No dynamic profiles exist yet (e.g. legacy tests without profile seeding) -> allow legacy fallback.
+                    return null;
+                }
+
+                return new AiGenerationResponse(false, requestId, string.Empty, null, null, 0, 0,
+                    AiUsageMeasurementKind.Unavailable, null, null, 0, AiErrorCategory.NotConfigured,
+                    "No enabled default generation AI provider is selected. Open AI Providers and set a default generation provider.",
+                    utcNow);
+            }
+
+            profile = route.Value.Profile;
+            resolvedModelId = !string.IsNullOrWhiteSpace(routeOverride?.ModelId)
+                ? routeOverride.ModelId.Trim()
+                : route.Value.ModelId;
+        }
+
+        // Enforce local policy caps using the resolved profile's own limits.
+        var mappedKind = MapAdapterToProviderKind(profile.AdapterKind);
+        var syntheticCfg = ProjectProfileToPolicyConfig(profile, resolvedModelId, string.Empty);
+        var requestedTokens = maxOutputTokens ?? profile.MaxRequestTokens;
+        var policy = await requestPolicy.EvaluateBeforeDispatchAsync(originatingResearcherId, workspaceId, syntheticCfg, requestedTokens, cancellationToken).ConfigureAwait(false);
+        if (!policy.Allowed)
+        {
+            return new AiGenerationResponse(false, requestId, string.Empty, null, null, 0, 0,
+                AiUsageMeasurementKind.Unavailable, null, null, 0, policy.ErrorCategory, policy.Reason, utcNow);
+        }
+
+        // Read credentials scoped strictly to (ResearcherId, ProfileId) — never requires an OpenAI key for DeepSeek/Ollama/etc.
+        var credential = await profileService!.TryReadProfileCredentialAsync(originatingResearcherId, profile.Id, profile.AdapterKind, cancellationToken).ConfigureAwait(false);
+        if (profile.AdapterKind == AiAdapterKind.SkiliteCloudManaged && string.IsNullOrWhiteSpace(credential))
+        {
+            return new AiGenerationResponse(false, requestId, string.Empty, null, null, 0, 0,
+                AiUsageMeasurementKind.Unavailable, null, null, 0, AiErrorCategory.AuthenticationFailed,
+                "Skilite Cloud AI requires a linked Skilite Cloud account with an active Companion or Platinum plan. Link your account in Plans & Billing or switch to a personal AI provider.",
+                utcNow);
+        }
+
+        if (profile.AdapterKind is not AiAdapterKind.OllamaLocal and not AiAdapterKind.SkiliteCloudManaged && string.IsNullOrWhiteSpace(credential))
+        {
+            return new AiGenerationResponse(false, requestId, string.Empty, null, null, 0, 0,
+                AiUsageMeasurementKind.Unavailable, null, null, 0, AiErrorCategory.NotConfigured,
+                $"No API key is saved for \"{profile.ConnectionName}\" ({profile.ProviderDisplayName}). Open AI Providers to add your key.",
+                utcNow);
+        }
+
+        var adapter = providerFactory!.GetAdapter(profile.AdapterKind);
+        var req = new AiGenerationRequest(originatingResearcherId, workspaceId, requestId, operationType, resolvedModelId, systemInstruction, userPrompt, requestedTokens, temperature, expectJsonObject);
+        var timeout = TimeSpan.FromSeconds(Math.Clamp(profile.TimeoutSeconds, AiProviderConfiguration.MinTimeoutSeconds, AiProviderConfiguration.MaxTimeoutSeconds));
+
+        using var lease = await requestPolicy.AcquireConcurrencySlotAsync(originatingResearcherId, profile.MaxConcurrentRequests, cancellationToken).ConfigureAwait(false);
+        var response = await adapter.GenerateTextAsync(profile, credential, req, timeout, cancellationToken).ConfigureAwait(false);
+
+        await usageService.RecordUsageAsync(new AiUsageRecord
+        {
+            Id = Guid.NewGuid(),
+            ResearcherId = originatingResearcherId,
+            WorkspaceId = workspaceId,
+            RequestId = requestId,
+            ProviderKind = mappedKind,
+            OperationType = operationType,
+            RequestedModelId = resolvedModelId,
+            ReturnedModelId = response.ReturnedModelId,
+            ProviderRequestId = response.ProviderRequestId,
+            InputTokens = response.InputTokens,
+            OutputTokens = response.OutputTokens,
+            EmbeddingTokens = 0,
+            MeasurementKind = response.MeasurementKind,
+            EstimatedCostUsd = response.EstimatedCostUsd,
+            PricingNote = response.PricingNote,
+            DurationMs = response.DurationMs,
+            Succeeded = response.Succeeded,
+            ErrorCategory = response.ErrorCategory,
+            ErrorSummary = response.ErrorMessage,
+            CreatedUtc = response.CompletedUtc
+        }, CancellationToken.None).ConfigureAwait(false);
+
+        if (!currentUser.IsAuthenticated || currentUser.IsLocked || currentUser.ResearcherId != originatingResearcherId)
+        {
+            logger.LogWarning("Rejected stale dynamic AI generation response for researcher {OriginatingId} because active session changed.", originatingResearcherId);
+            throw new UnauthorizedAccessException("The active researcher session changed while the AI request was in progress; the response was discarded.");
+        }
+
+        return response;
+    }
+
+    private async Task<AiEmbeddingResponse?> TryExecuteDynamicEmbeddingAsync(
+        AiOperationType operationType,
+        IReadOnlyList<string> inputs,
+        Guid? workspaceId,
+        string? modelOverride,
+        int? dimensionsOverride,
+        CancellationToken cancellationToken)
+    {
+        if (inputs is null || inputs.Count == 0)
+        {
+            throw new ArgumentException("At least one input text is required for embeddings.", nameof(inputs));
+        }
+
+        var originatingResearcherId = EnsureAuthenticatedResearcher();
+        var requestId = Guid.NewGuid();
+        var utcNow = timeProvider.GetUtcNow().UtcDateTime;
+
+        var route = await routingService!.ResolveRouteAsync(AiTaskRole.RagEmbeddings, workspaceId, cancellationToken).ConfigureAwait(false);
+        if (route is null)
+        {
+            var allProfiles = await profileService!.ListForCurrentResearcherAsync(cancellationToken).ConfigureAwait(false);
+            if (allProfiles.Count == 0)
+            {
+                return null; // Allow legacy fallback only when no dynamic profiles exist.
+            }
+
+            return new AiEmbeddingResponse(false, requestId, [], 0, null, null, 0,
+                AiUsageMeasurementKind.Unavailable, null, null, 0, AiErrorCategory.NotConfigured,
+                "No embedding-capable AI provider is configured. Configure an embedding provider (such as OpenAI, Google Gemini, local Ollama, or Skilite Cloud) in AI Providers, or use local keyword search.",
+                utcNow);
+        }
+
+        var (profile, routeModelId) = route.Value;
+        var modelId = string.IsNullOrWhiteSpace(modelOverride) ? routeModelId : modelOverride.Trim();
+        var mappedKind = MapAdapterToProviderKind(profile.AdapterKind);
+        var syntheticCfg = ProjectProfileToPolicyConfig(profile, string.Empty, modelId);
+        var estTokens = Math.Max(1, inputs.Sum(s => (s?.Length ?? 0) / 4));
+
+        var policy = await requestPolicy.EvaluateBeforeDispatchAsync(originatingResearcherId, workspaceId, syntheticCfg, estTokens, cancellationToken).ConfigureAwait(false);
+        if (!policy.Allowed)
+        {
+            return new AiEmbeddingResponse(false, requestId, [], 0, null, null, 0,
+                AiUsageMeasurementKind.Unavailable, null, null, 0, policy.ErrorCategory, policy.Reason, utcNow);
+        }
+
+        var credential = await profileService!.TryReadProfileCredentialAsync(originatingResearcherId, profile.Id, profile.AdapterKind, cancellationToken).ConfigureAwait(false);
+        if (profile.AdapterKind == AiAdapterKind.SkiliteCloudManaged && string.IsNullOrWhiteSpace(credential))
+        {
+            return new AiEmbeddingResponse(false, requestId, [], 0, null, null, 0,
+                AiUsageMeasurementKind.Unavailable, null, null, 0, AiErrorCategory.AuthenticationFailed,
+                "Skilite Cloud embeddings require a linked Skilite Cloud account with an active paid plan.",
+                utcNow);
+        }
+
+        if (profile.AdapterKind is not AiAdapterKind.OllamaLocal and not AiAdapterKind.SkiliteCloudManaged && string.IsNullOrWhiteSpace(credential))
+        {
+            return new AiEmbeddingResponse(false, requestId, [], 0, null, null, 0,
+                AiUsageMeasurementKind.Unavailable, null, null, 0, AiErrorCategory.NotConfigured,
+                $"No API key is saved for embedding provider \"{profile.ConnectionName}\". Open AI Providers to add your key.",
+                utcNow);
+        }
+
+        var modelMeta = profile.Models.FirstOrDefault(m => string.Equals(m.ModelId, modelId, StringComparison.OrdinalIgnoreCase));
+        var dims = dimensionsOverride ?? modelMeta?.EmbeddingDimensions;
+        var adapter = providerFactory!.GetAdapter(profile.AdapterKind);
+        var req = new AiEmbeddingRequest(originatingResearcherId, workspaceId, requestId, operationType, modelId, inputs, dims);
+        var timeout = TimeSpan.FromSeconds(Math.Clamp(profile.TimeoutSeconds, AiProviderConfiguration.MinTimeoutSeconds, AiProviderConfiguration.MaxTimeoutSeconds));
+
+        using var lease = await requestPolicy.AcquireConcurrencySlotAsync(originatingResearcherId, profile.MaxConcurrentRequests, cancellationToken).ConfigureAwait(false);
+        var response = await adapter.GenerateEmbeddingsAsync(profile, credential, req, timeout, cancellationToken).ConfigureAwait(false);
+
+        await usageService.RecordUsageAsync(new AiUsageRecord
+        {
+            Id = Guid.NewGuid(),
+            ResearcherId = originatingResearcherId,
+            WorkspaceId = workspaceId,
+            RequestId = requestId,
+            ProviderKind = mappedKind,
+            OperationType = operationType,
+            RequestedModelId = modelId,
+            ReturnedModelId = response.ReturnedModelId,
+            ProviderRequestId = response.ProviderRequestId,
+            InputTokens = 0,
+            OutputTokens = 0,
+            EmbeddingTokens = response.EmbeddingTokens,
+            MeasurementKind = response.MeasurementKind,
+            EstimatedCostUsd = response.EstimatedCostUsd,
+            PricingNote = response.PricingNote,
+            DurationMs = response.DurationMs,
+            Succeeded = response.Succeeded,
+            ErrorCategory = response.ErrorCategory,
+            ErrorSummary = response.ErrorMessage,
+            CreatedUtc = response.CompletedUtc
+        }, CancellationToken.None).ConfigureAwait(false);
+
+        if (!currentUser.IsAuthenticated || currentUser.IsLocked || currentUser.ResearcherId != originatingResearcherId)
+        {
+            logger.LogWarning("Rejected stale dynamic AI embedding response for researcher {OriginatingId} because active session changed.", originatingResearcherId);
+            throw new UnauthorizedAccessException("The active researcher session changed while the AI embedding request was in progress; the response was discarded.");
+        }
+
+        return response;
+    }
+
+    private static AiProviderKind MapAdapterToProviderKind(AiAdapterKind adapterKind) => adapterKind switch
+    {
+        AiAdapterKind.GeminiNative => AiProviderKind.GoogleGemini,
+        AiAdapterKind.AnthropicNative => AiProviderKind.AnthropicClaude,
+        AiAdapterKind.OllamaLocal => AiProviderKind.Ollama,
+        AiAdapterKind.SkiliteCloudManaged => AiProviderKind.SkiliteCloud,
+        _ => AiProviderKind.OpenAi
+    };
+
+    private static AiProviderConfigurationDto ProjectProfileToPolicyConfig(
+        AiProviderProfileDto profile,
+        string generationModelId,
+        string embeddingModelId) => new(
+        Id: profile.Id,
+        ResearcherId: profile.ResearcherId,
+        ProviderKind: MapAdapterToProviderKind(profile.AdapterKind),
+        HasApiKeyConfigured: profile.HasCredentialConfigured || profile.AdapterKind == AiAdapterKind.OllamaLocal,
+        MaskedKeyHint: profile.MaskedCredentialHint,
+        GenerationModelId: generationModelId,
+        EmbeddingModelId: embeddingModelId,
+        EmbeddingDimensions: null,
+        EmbeddingModelRevision: profile.ConfigurationRevision,
+        LastConnectionStatus: profile.LastConnectionStatus,
+        LastConnectionMessage: profile.LastConnectionMessage,
+        LastTestedUtc: profile.LastTestedUtc,
+        RequestTimeoutSeconds: profile.TimeoutSeconds,
+        MaxRequestTokens: profile.MaxRequestTokens,
+        MaxConcurrentRequests: profile.MaxConcurrentRequests,
+        DailyRequestLimit: profile.DailyRequestLimit,
+        MonthlyEstimatedSpendLimitUsd: profile.MonthlyEstimatedSpendLimitUsd,
+        EnforceLocalLimits: profile.EnforceLocalLimits,
+        ConcurrencyVersion: profile.ConfigurationRevision,
+        UpdatedUtc: profile.LastTestedUtc ?? DateTime.UtcNow);
 
     private IAiProvider ResolveProvider(AiProviderKind kind) =>
         providers.FirstOrDefault(p => p.ProviderKind == kind)

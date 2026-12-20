@@ -357,35 +357,149 @@ public sealed class ManagedAnthropicUpstreamProvider(IOptions<CloudGatewayOption
 }
 
 /// <summary>
-/// Routes managed AI requests to the appropriate configured server-side provider (OpenAI, Gemini, or Anthropic)
-/// based on the allowlisted model identifier. Reports honest availability when unconfigured.
+/// Server-side DeepSeek managed upstream provider (OpenAI-compatible chat completions protocol).
+/// Credentials are loaded exclusively from protected server configuration and never sent to desktop clients.
+/// </summary>
+public sealed class ManagedDeepSeekUpstreamProvider(IOptions<CloudGatewayOptions> options) : IManagedUpstreamAiProvider
+{
+    private static readonly HttpClient SharedHttp = new() { Timeout = TimeSpan.FromSeconds(60) };
+    public string ProviderName => "DeepSeek";
+    public bool IsConfigured => !string.IsNullOrWhiteSpace(options.Value.DeepSeekApiKey);
+
+    public async Task<ManagedGenerationResponse> GenerateTextAsync(
+        ManagedGenerationRequest request, string correlationId, TimeSpan timeout, CancellationToken cancellationToken = default)
+    {
+        var apiKey = options.Value.DeepSeekApiKey;
+        if (string.IsNullOrWhiteSpace(apiKey))
+        {
+            return new ManagedGenerationResponse(false, correlationId, string.Empty, request.ModelId, 0, 0, 0, null, 0, false,
+                "UPSTREAM_NOT_CONFIGURED", "Managed DeepSeek provider is not configured on this server.");
+        }
+
+        var sw = Stopwatch.StartNew();
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cts.CancelAfter(timeout);
+
+        try
+        {
+            var baseUrl = (string.IsNullOrWhiteSpace(options.Value.DeepSeekEndpoint) ? "https://api.deepseek.com/v1" : options.Value.DeepSeekEndpoint).TrimEnd('/');
+            var messages = new List<object>();
+            if (!string.IsNullOrWhiteSpace(request.SystemInstruction))
+                messages.Add(new { role = "system", content = request.SystemInstruction });
+            messages.Add(new { role = "user", content = request.UserPrompt });
+
+            var payload = new Dictionary<string, object?>
+            {
+                ["model"] = request.ModelId,
+                ["messages"] = messages
+            };
+            if (request.MaxOutputTokens is > 0) payload["max_tokens"] = request.MaxOutputTokens.Value;
+            if (request.Temperature.HasValue) payload["temperature"] = request.Temperature.Value;
+            if (request.ExpectJsonObject) payload["response_format"] = new { type = "json_object" };
+
+            using var req = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/chat/completions");
+            req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", apiKey);
+            req.Content = JsonContent.Create(payload);
+
+            using var resp = await SharedHttp.SendAsync(req, cts.Token).ConfigureAwait(false);
+            sw.Stop();
+            if (!resp.IsSuccessStatusCode)
+            {
+                return new ManagedGenerationResponse(false, correlationId, string.Empty, request.ModelId, 0, 0, 0, null, sw.ElapsedMilliseconds, false,
+                    "UPSTREAM_ERROR", $"Managed DeepSeek provider returned HTTP {(int)resp.StatusCode}.");
+            }
+
+            using var doc = await resp.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: cts.Token).ConfigureAwait(false);
+            var root = doc!.RootElement;
+            var content = root.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString() ?? string.Empty;
+            var executedModel = root.TryGetProperty("model", out var m) ? m.GetString() ?? request.ModelId : request.ModelId;
+            var inTok = root.TryGetProperty("usage", out var u) && u.TryGetProperty("prompt_tokens", out var pt) ? pt.GetInt32() : 0;
+            var outTok = root.TryGetProperty("usage", out var u2) && u2.TryGetProperty("completion_tokens", out var ctEl) ? ctEl.GetInt32() : 0;
+
+            return new ManagedGenerationResponse(true, correlationId, content, executedModel, inTok, outTok, inTok + outTok, null, sw.ElapsedMilliseconds, false, null, null);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            sw.Stop();
+            return new ManagedGenerationResponse(false, correlationId, string.Empty, request.ModelId, 0, 0, 0, null, sw.ElapsedMilliseconds, false, "UPSTREAM_TIMEOUT", "Managed DeepSeek request timed out.");
+        }
+        catch (Exception)
+        {
+            sw.Stop();
+            return new ManagedGenerationResponse(false, correlationId, string.Empty, request.ModelId, 0, 0, 0, null, sw.ElapsedMilliseconds, false, "UPSTREAM_ERROR", "Managed DeepSeek provider failed.");
+        }
+    }
+
+    public Task<ManagedEmbeddingResponse> GenerateEmbeddingsAsync(
+        ManagedEmbeddingRequest request, string correlationId, TimeSpan timeout, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new ManagedEmbeddingResponse(false, correlationId, [], 0, request.ModelId, 0, null, 0, false,
+            "UNSUPPORTED_OPERATION", "DeepSeek does not provide a managed embeddings endpoint on this server."));
+}
+
+/// <summary>
+/// Routes managed AI requests to the appropriate configured server-side provider (OpenAI, DeepSeek, Gemini, or Anthropic)
+/// based on explicit server-authoritative model routing. Never silently routes unrecognized model IDs to OpenAI.
 /// </summary>
 public sealed class CompositeManagedUpstreamAiProvider(
     ManagedOpenAiUpstreamProvider openAi,
     ManagedGeminiUpstreamProvider gemini,
-    ManagedAnthropicUpstreamProvider anthropic) : IManagedUpstreamAiProvider
+    ManagedAnthropicUpstreamProvider anthropic,
+    ManagedDeepSeekUpstreamProvider? deepSeek = null) : IManagedUpstreamAiProvider
 {
     public string ProviderName => "ManagedMultiProvider";
-    public bool IsConfigured => openAi.IsConfigured || gemini.IsConfigured || anthropic.IsConfigured;
+    public bool IsConfigured => openAi.IsConfigured || (deepSeek?.IsConfigured == true) || gemini.IsConfigured || anthropic.IsConfigured;
+
+    public static string InferProviderNameForModel(string modelId)
+    {
+        if (string.IsNullOrWhiteSpace(modelId)) return "Unrecognized";
+        if (modelId.StartsWith("deepseek", StringComparison.OrdinalIgnoreCase)) return "DeepSeek";
+        if (modelId.StartsWith("gemini", StringComparison.OrdinalIgnoreCase)) return "GoogleGemini";
+        if (modelId.StartsWith("claude", StringComparison.OrdinalIgnoreCase)) return "AnthropicClaude";
+        if (modelId.StartsWith("gpt-", StringComparison.OrdinalIgnoreCase) ||
+            modelId.StartsWith("o1", StringComparison.OrdinalIgnoreCase) ||
+            modelId.StartsWith("o3", StringComparison.OrdinalIgnoreCase) ||
+            modelId.StartsWith("o4", StringComparison.OrdinalIgnoreCase) ||
+            modelId.StartsWith("text-embedding-", StringComparison.OrdinalIgnoreCase))
+        {
+            return "OpenAI";
+        }
+        return "Unrecognized";
+    }
 
     public Task<ManagedGenerationResponse> GenerateTextAsync(
         ManagedGenerationRequest request, string correlationId, TimeSpan timeout, CancellationToken cancellationToken = default)
     {
-        var adapter = ResolveAdapter(request.ModelId);
+        var adapter = ResolveAdapterOrNull(request.ModelId);
+        if (adapter is null)
+        {
+            return Task.FromResult(new ManagedGenerationResponse(
+                false, correlationId, string.Empty, request.ModelId, 0, 0, 0, null, 0, false,
+                "UNSUPPORTED_MODEL", $"Model \"{request.ModelId}\" is not mapped to any configured managed upstream provider."));
+        }
+
         return adapter.GenerateTextAsync(request, correlationId, timeout, cancellationToken);
     }
 
     public Task<ManagedEmbeddingResponse> GenerateEmbeddingsAsync(
         ManagedEmbeddingRequest request, string correlationId, TimeSpan timeout, CancellationToken cancellationToken = default)
     {
-        var adapter = ResolveAdapter(request.ModelId);
+        var adapter = ResolveAdapterOrNull(request.ModelId);
+        if (adapter is null)
+        {
+            return Task.FromResult(new ManagedEmbeddingResponse(
+                false, correlationId, [], 0, request.ModelId, 0, null, 0, false,
+                "UNSUPPORTED_MODEL", $"Embedding model \"{request.ModelId}\" is not mapped to any configured managed upstream provider."));
+        }
+
         return adapter.GenerateEmbeddingsAsync(request, correlationId, timeout, cancellationToken);
     }
 
-    private IManagedUpstreamAiProvider ResolveAdapter(string modelId)
+    private IManagedUpstreamAiProvider? ResolveAdapterOrNull(string modelId) => InferProviderNameForModel(modelId) switch
     {
-        if (modelId.StartsWith("gemini", StringComparison.OrdinalIgnoreCase)) return gemini;
-        if (modelId.StartsWith("claude", StringComparison.OrdinalIgnoreCase)) return anthropic;
-        return openAi;
-    }
+        "DeepSeek" => deepSeek,
+        "GoogleGemini" => gemini,
+        "AnthropicClaude" => anthropic,
+        "OpenAI" => openAi,
+        _ => null
+    };
 }

@@ -5,6 +5,7 @@ using SkiliteScholar.Application.AI;
 using SkiliteScholar.Application.Assistant;
 using SkiliteScholar.Application.Auth;
 using SkiliteScholar.Application.Workspaces;
+using SkiliteScholar.Domain.AI;
 using SkiliteScholar.Domain.Assistant;
 using SkiliteScholar.Domain.Templates;
 using SkiliteScholar.Domain.Workspaces;
@@ -246,12 +247,14 @@ public sealed class ResearchConversationAndGenerationService(
             IncludeAcademicRetrieval: request.IncludeAcademicRetrieval,
             IncludeProjectEvidence: request.IncludeProjectEvidence,
             SelectedSourceIds: request.SelectedSourceIds,
-            SelectedProjectEvidenceIds: request.SelectedProjectEvidenceIds), cancellationToken).ConfigureAwait(false);
+            SelectedProjectEvidenceIds: request.SelectedProjectEvidenceIds,
+            ProviderProfileIdOverride: request.ProviderProfileIdOverride,
+            ModelIdOverride: request.ModelIdOverride), cancellationToken).ConfigureAwait(false);
 
         if (!assembled.HasApiKeyConfigured)
         {
             return new ResearchGenerationOutcome(false, null, null, assembled, null,
-                "No personal AI API key is configured. Add your OpenAI API key in Settings → AI Configuration.");
+                assembled.ProviderReadinessMessage ?? "No AI provider is configured for text generation. Open AI Providers to configure a personal, local, or Skilite Cloud provider.");
         }
 
         // 2. Build strictly delimited prompt bundle.
@@ -287,12 +290,28 @@ public sealed class ResearchConversationAndGenerationService(
             await saveUserCtx.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        // 4. Invoke provider-independent IAiGenerationService (which handles policy, limits, usage & session checks).
+        // 4. Invoke provider-independent IAiGenerationService through the authoritative dynamic task-agent router.
+        var resolvedTaskRole = request.Mode switch
+        {
+            ResearchContextMode.ProjectDocumentation => AiTaskRole.TechnicalDocumentation,
+            ResearchContextMode.AcademicWritingImprovement => AiTaskRole.WritingImprovement,
+            ResearchContextMode.AiDraftPreparation => AiTaskRole.AiDraftGeneration,
+            _ when request.RequestType == ResearchRequestType.MethodologyAssistance => AiTaskRole.ResearchMethodology,
+            _ when request.RequestType is ResearchRequestType.SourceSummarization or ResearchRequestType.LiteratureComparison or ResearchRequestType.ResearchGapExploration => AiTaskRole.LiteratureReview,
+            _ when request.RequestType == ResearchRequestType.TechnicalExplanation => AiTaskRole.TechnicalDocumentation,
+            _ => AiTaskRole.ResearchAssistant
+        };
+
+        var routeOverride = new AiExecutionRouteOverride(
+            ProviderProfileId: request.ProviderProfileIdOverride ?? assembled.ActiveProviderProfileId,
+            ModelId: request.ModelIdOverride ?? assembled.ConfiguredModelId,
+            TaskRole: resolvedTaskRole);
+
         var aiResp = await aiGenerationService.GenerateTextAsync(
+            routeOverride: routeOverride,
             systemInstruction: prompt.SystemPrompt,
             userPrompt: prompt.UserPrompt,
             workspaceId: request.WorkspaceId,
-            modelOverride: assembled.ConfiguredModelId,
             maxOutputTokens: null,
             temperature: 0.3f,
             expectJsonObject: true,

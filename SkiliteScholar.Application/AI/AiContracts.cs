@@ -220,6 +220,11 @@ public interface IAiUsageService
     Task<IReadOnlyList<AiUsageRecordDto>> GetRecentRecordsAsync(int take = 50, DateTime? fromUtc = null, DateTime? toUtc = null, Guid? workspaceId = null, CancellationToken cancellationToken = default);
 }
 
+public sealed record AiExecutionRouteOverride(
+    Guid? ProviderProfileId = null,
+    string? ModelId = null,
+    AiTaskRole TaskRole = AiTaskRole.ResearchAssistant);
+
 public interface IAiGenerationService
 {
     Task<AiGenerationResponse> GenerateTextAsync(
@@ -231,6 +236,25 @@ public interface IAiGenerationService
         float? temperature = null,
         bool expectJsonObject = false,
         CancellationToken cancellationToken = default);
+
+    Task<AiGenerationResponse> GenerateTextAsync(
+        AiExecutionRouteOverride? routeOverride,
+        string systemInstruction,
+        string userPrompt,
+        Guid? workspaceId = null,
+        int? maxOutputTokens = null,
+        float? temperature = null,
+        bool expectJsonObject = false,
+        CancellationToken cancellationToken = default) =>
+        GenerateTextAsync(
+            systemInstruction,
+            userPrompt,
+            workspaceId,
+            routeOverride?.ModelId,
+            maxOutputTokens,
+            temperature,
+            expectJsonObject,
+            cancellationToken);
 }
 
 public interface IAiEmbeddingService

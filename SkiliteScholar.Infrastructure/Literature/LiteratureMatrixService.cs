@@ -6,6 +6,7 @@ using DocumentFormat.OpenXml.Spreadsheet;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using SkiliteScholar.Application.AI;
+using SkiliteScholar.Domain.AI;
 using SkiliteScholar.Application.Assistant;
 using SkiliteScholar.Application.Auth;
 using SkiliteScholar.Application.Literature;
@@ -652,7 +653,8 @@ public sealed class LiteratureMatrixService(
             $"Extracted Source Passages:\n{evidenceText}";
 
         var aiResponse = await aiGenerationService.GenerateTextAsync(
-            systemPrompt, userPrompt, workspaceId, modelOverride: null, maxOutputTokens: 1400, temperature: 0.1f, cancellationToken: ct)
+            new AiExecutionRouteOverride(null, null, AiTaskRole.LiteratureReview),
+            systemPrompt, userPrompt, workspaceId, maxOutputTokens: 1400, temperature: 0.1f, cancellationToken: ct)
             .ConfigureAwait(false);
 
         if (!aiResponse.Succeeded || string.IsNullOrWhiteSpace(aiResponse.Content))
@@ -828,7 +830,8 @@ public sealed class LiteratureMatrixService(
             "Return strictly valid JSON array: [ { \"title\": \"...\", \"category\": \"Technological|Methodological|Geographic|Functional|Accessibility|Security|Knowledge|Implementation\", \"description\": \"...\", \"evidenceNotes\": \"...\" } ].";
 
         var aiResp = await aiGenerationService.GenerateTextAsync(
-            sys, sb.ToString(), workspaceId, modelOverride: null, maxOutputTokens: 1000, temperature: 0.25f, cancellationToken: ct)
+            new AiExecutionRouteOverride(null, null, AiTaskRole.LiteratureReview),
+            sys, sb.ToString(), workspaceId, maxOutputTokens: 1000, temperature: 0.25f, cancellationToken: ct)
             .ConfigureAwait(false);
 
         if (!aiResp.Succeeded || string.IsNullOrWhiteSpace(aiResp.Content))
@@ -1015,7 +1018,8 @@ public sealed class LiteratureMatrixService(
             $"Selected Matrix Entries:\n{matrixDigest}";
 
         var aiResp = await aiGenerationService.GenerateTextAsync(
-            systemPrompt, userPrompt, request.WorkspaceId, modelOverride: null, maxOutputTokens: 1600, temperature: 0.35f, cancellationToken: ct)
+            new AiExecutionRouteOverride(null, null, AiTaskRole.LiteratureReview),
+            systemPrompt, userPrompt, request.WorkspaceId, maxOutputTokens: 1600, temperature: 0.35f, cancellationToken: ct)
             .ConfigureAwait(false);
 
         if (!aiResp.Succeeded || string.IsNullOrWhiteSpace(aiResp.Content))

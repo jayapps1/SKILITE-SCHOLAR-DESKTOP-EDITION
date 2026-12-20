@@ -341,6 +341,20 @@ v1.MapGet("/ai/models", async (
     return Results.Ok(models);
 }).RequireAuthorization(CloudAuthSchemes.PolicyAuthenticatedCloud);
 
+// Server-configured task-specific research agent routes (plan-aware)
+v1.MapGet("/ai/task-routes", async (
+    HttpContext http,
+    ICloudIdentityService identityService,
+    IManagedAiGatewayService gateway,
+    CancellationToken ct) =>
+{
+    var accountId = await ResolveCloudAccountIdAsync(http.User, identityService, ct);
+    if (!accountId.HasValue) return ErrorResult(http, StatusCodes.Status401Unauthorized, "UNAUTHORIZED", "Valid cloud authentication required.");
+
+    var routes = await gateway.GetTaskRoutesAsync(accountId.Value, ct);
+    return Results.Ok(routes);
+}).RequireAuthorization(CloudAuthSchemes.PolicyAuthenticatedCloud);
+
 // Gateway connectivity & entitlement test
 v1.MapPost("/ai/connection-test", async (
     HttpContext http,

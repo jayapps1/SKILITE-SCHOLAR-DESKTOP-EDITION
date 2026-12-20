@@ -85,14 +85,36 @@ dotnet run --project SkiliteScholar.Desktop
 
 The desktop SQLite database (`%LOCALAPPDATA%\SkiliteScholar\Database\skilite_scholar.db`) and cache directories are created and migrated automatically on startup.
 
-### 3. Run Optional Local Cloud Backend & Paystack Test Mode
+### 3. Run Optional Local Cloud Backend, Managed Multi-Provider AI & Paystack Test Mode
 
-Configure your personal Paystack **test** secret key using `.NET User Secrets` (never commit secrets to Git):
+Configure your Paystack **test** secret key and optional operator-owned Managed AI upstream keys using `.NET User Secrets` (never commit secrets to Git or embed them in the desktop client):
 
 ```powershell
+# Paystack test mode (preserved across provider updates)
 dotnet user-secrets --project SkiliteScholar.Cloud.Api set "Paystack:SecretKey" "<YOUR_PAYSTACK_TEST_SECRET_KEY>"
 dotnet user-secrets --project SkiliteScholar.Cloud.Api set "Paystack:UseMockGateway" "false"
+
+# Managed multi-provider upstream routing (set only the providers you want enabled)
+dotnet user-secrets --project SkiliteScholar.Cloud.Api set "CloudGateway:UpstreamProvider" "Multi"
+dotnet user-secrets --project SkiliteScholar.Cloud.Api set "CloudGateway:OpenAiApiKey" "<YOUR_MANAGED_OPENAI_KEY>"
+dotnet user-secrets --project SkiliteScholar.Cloud.Api set "CloudGateway:DeepSeekApiKey" "<YOUR_MANAGED_DEEPSEEK_KEY>"
+dotnet user-secrets --project SkiliteScholar.Cloud.Api set "CloudGateway:GeminiApiKey" "<YOUR_MANAGED_GEMINI_KEY>"
+dotnet user-secrets --project SkiliteScholar.Cloud.Api set "CloudGateway:AnthropicApiKey" "<YOUR_MANAGED_ANTHROPIC_KEY>"
+
+# Optional: configure task-specific managed research agents per plan tier
+dotnet user-secrets --project SkiliteScholar.Cloud.Api set "CloudGateway:AllowedGenerationModels:0" "deepseek-chat"
+dotnet user-secrets --project SkiliteScholar.Cloud.Api set "CloudGateway:AllowedGenerationModels:1" "gpt-4o-mini"
+dotnet user-secrets --project SkiliteScholar.Cloud.Api set "CloudGateway:AllowedGenerationModels:2" "gpt-4.1-mini"
+dotnet user-secrets --project SkiliteScholar.Cloud.Api set "CloudGateway:AllowedGenerationModels:3" "claude-sonnet-4-5"
+dotnet user-secrets --project SkiliteScholar.Cloud.Api set "CloudGateway:TaskRoutes:LiteratureReview:Provider" "DeepSeek"
+dotnet user-secrets --project SkiliteScholar.Cloud.Api set "CloudGateway:TaskRoutes:LiteratureReview:CompanionModelId" "deepseek-chat"
+dotnet user-secrets --project SkiliteScholar.Cloud.Api set "CloudGateway:TaskRoutes:LiteratureReview:PlatinumModelId" "claude-sonnet-4-5"
+dotnet user-secrets --project SkiliteScholar.Cloud.Api set "CloudGateway:TaskRoutes:DiagramDesign:Provider" "OpenAI"
+dotnet user-secrets --project SkiliteScholar.Cloud.Api set "CloudGateway:TaskRoutes:DiagramDesign:CompanionModelId" "gpt-4o-mini"
+dotnet user-secrets --project SkiliteScholar.Cloud.Api set "CloudGateway:TaskRoutes:DiagramDesign:PlatinumModelId" "gpt-4.1-mini"
 ```
+
+In production, supply the same keys via protected environment variables (`CloudGateway__OpenAiApiKey`, `CloudGateway__DeepSeekApiKey`, `CloudGateway__GeminiApiKey`, `CloudGateway__AnthropicApiKey`) or a secret manager (Azure Key Vault / AWS Secrets Manager). Production automatically prevents accidental `Fake` upstream responses.
 
 Start the local Cloud API:
 
@@ -126,7 +148,7 @@ docker compose -f dev-oidc/docker-compose.yml up -d
 dotnet test SkiliteScholar.sln --verbosity minimal
 ```
 
-All 227 automated tests (`196` Desktop + `31` Cloud) run offline using in-memory/isolated SQLite databases, fake AI providers, and mock Paystack gateways.
+All 236 automated tests (`202` Desktop + `34` Cloud) run offline using in-memory/isolated SQLite databases, deterministic fake AI providers/adapters, and mock Paystack gateways.
 
 ---
 
@@ -158,6 +180,10 @@ All 227 automated tests (`196` Desktop + `31` Cloud) run offline using in-memory
       - `BibliographicMetadataExtractor` extracts multi-line academic titles, multiple authors, publication years from front matter (never PDF `CreationDate`), and section-classified DOI candidates (front matter vs References/Bibliography), rejecting contaminated OS/app author names (`Windows`, `Microsoft Word`, `Administrator`, printer names).
       - `BibliographicIdentityAndQualityService` & `ReferenceReconciliationService` enforce provenance-ranked metadata protection, `RejectedDoisJson` persistence, concurrency-guarded metadata review proposals, and bidirectional reconciliation (Metadata-first paper attachment & Paper-first citation import).
       - `UnifiedReferenceLibraryService.MergeReferencesAsync` performs transactional safe merging with physical paper relocation (`Sources\{PrimaryId:D}\`), revision-number conflict resolution, and complete reassignment across citations, RAG chunks/embeddings, Literature Matrix rows, figures, and tables.
+    - **Authoritative Multi-Provider AI Routing, Configurable Task-Specific Research Agents, Managed Multi-Provider Cloud AI & Assistant UI Redesign:**
+      - Unified `AiExecutionService`, `ResearchContextEngine`, `ResearchConversationAndGenerationService`, `SemanticRetrievalService`, and `EmbeddingIndexService` onto the single dynamic `IAiModelRoutingService` + `IAiProviderProfileService` + `IAiProviderFactory` pipeline, eliminating hardcoded OpenAI dependencies so DeepSeek, Gemini, Anthropic, OpenRouter, Ollama, and Skilite Cloud execute through the exact same adapters used for connection testing.
+      - Connected specialized research agents (`AiTaskRole`: Research Assistant, Academic Writing, Writing Improvement, Literature Review, Research Methodology, Diagram Design, Technical Documentation, Manuscript Review, and RAG Embeddings) across both personal Starter configurations and server-managed `CloudGateway:TaskRoutes` (`GET /api/v1/ai/task-routes`) with `ManagedDeepSeekUpstreamProvider`, explicit multi-provider routing, and a Production fake-upstream guard.
+      - Redesigned `AiAssistantView` with a collapsible searchable conversation sidebar, top Provider/Model/Mode/Credits selector bar, dedicated WPF `Grid` row permanently pinned bottom composer (`Ctrl+Enter`), auto-collapsing suggested prompts, and a collapsible/resizable (`GridSplitter`) right Context Panel using user-friendly display names.
       - Refined `ReferencesCitationsView` as a clean metadata & citation workspace (Sources & Evidence is the single paper-upload module), replaced duplicate-creating BibTeX/RIS/EndNote import with selected-reference metadata updates + multi-entry picker + side-by-side field review, exposed `OriginalFileName` on source & reference cards/inspectors, added EndNote Tagged (`.enw`) parsing, and updated `Open Original Paper` to launch the actual PDF/DOCX file directly.
 - **Next Planned Milestones:**
   - **Phase 10B:** Self-Contained Windows Executable Publication, Installer Packaging & Release Verification.

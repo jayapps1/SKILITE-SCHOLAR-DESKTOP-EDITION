@@ -7,7 +7,8 @@ public sealed class CloudGatewayOptions
     public const string SectionName = "CloudGateway";
 
     /// <summary>
-    /// Upstream provider mode: "Fake" (default for Development/Test) or "OpenAi".
+    /// Upstream provider mode: "Fake" (Development/Test only), "Multi"/"Auto", "OpenAi", "DeepSeek", "Gemini", or "Anthropic".
+    /// Production environments automatically prevent accidental Fake upstream usage unless explicitly overridden.
     /// </summary>
     public string UpstreamProvider { get; set; } = "Fake";
 
@@ -16,8 +17,25 @@ public sealed class CloudGatewayOptions
     /// Never exposed to desktop clients or logged.
     /// </summary>
     public string? OpenAiApiKey { get; set; }
+    public string? DeepSeekApiKey { get; set; }
+    public string DeepSeekEndpoint { get; set; } = "https://api.deepseek.com/v1";
     public string? GeminiApiKey { get; set; }
     public string? AnthropicApiKey { get; set; }
+
+    public bool IsProductionEnvironment { get; set; }
+    public bool AllowFakeUpstreamInProduction { get; set; }
+
+    /// <summary>
+    /// Operator-configurable task-specific research agent routing policy.
+    /// Maps a task key (e.g. AcademicWriting, LiteratureReview, ResearchMethodology, DiagramDesign,
+    /// TechnicalDocumentation, ManuscriptReview, ResearchAssistant) to plan-specific models and credit multipliers.
+    /// </summary>
+    public Dictionary<string, ManagedTaskRouteRule> TaskRoutes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Optional per-model credit rate multipliers (e.g. deepseek-chat = 0.5, gpt-4o-mini = 1.0, claude-sonnet-4-5 = 2.0).
+    /// </summary>
+    public Dictionary<string, double> ModelCreditMultipliers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Server-controlled allowlist of generation and embedding models.
@@ -99,6 +117,23 @@ public sealed record ManagedModelDto(
     string Provider,
     int? DefaultEmbeddingDimensions = null);
 
+public sealed class ManagedTaskRouteRule
+{
+    public string DisplayName { get; set; } = string.Empty;
+    public string Provider { get; set; } = "OpenAI";
+    public string CompanionModelId { get; set; } = "gpt-4o-mini";
+    public string PlatinumModelId { get; set; } = "gpt-4.1-mini";
+    public double CreditMultiplier { get; set; } = 1.0;
+}
+
+public sealed record ManagedTaskRouteDto(
+    string TaskKey,
+    string DisplayName,
+    string Provider,
+    string AssignedModelId,
+    CloudPlanTier PlanTier,
+    double CreditMultiplier);
+
 public sealed record ManagedGenerationRequest(
     string IdempotencyKey,
     string ModelId,
@@ -107,7 +142,8 @@ public sealed record ManagedGenerationRequest(
     string UserPrompt,
     int? MaxOutputTokens = null,
     float? Temperature = null,
-    bool ExpectJsonObject = false);
+    bool ExpectJsonObject = false,
+    string? TaskKey = null);
 
 public sealed record ManagedGenerationResponse(
     bool Succeeded,
@@ -247,6 +283,7 @@ public interface ICloudUsageLedgerService
 public interface IManagedAiGatewayService
 {
     Task<IReadOnlyList<ManagedModelDto>> GetAllowedModelsAsync(Guid cloudAccountId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<ManagedTaskRouteDto>> GetTaskRoutesAsync(Guid cloudAccountId, CancellationToken cancellationToken = default);
     Task<CloudConnectionTestResponse> TestConnectionAsync(Guid cloudAccountId, Guid? deviceConnectionId, string correlationId, CancellationToken cancellationToken = default);
     Task<ManagedGenerationResponse> GenerateTextAsync(Guid cloudAccountId, Guid? deviceConnectionId, ManagedGenerationRequest request, string correlationId, CancellationToken cancellationToken = default);
     Task<ManagedEmbeddingResponse> GenerateEmbeddingsAsync(Guid cloudAccountId, Guid? deviceConnectionId, ManagedEmbeddingRequest request, string correlationId, CancellationToken cancellationToken = default);
