@@ -54,8 +54,10 @@ public sealed class ResearchContextService(
         var sb = new StringBuilder();
         sb.AppendLine($"SKILITE SCHOLAR — RESEARCH CONTEXT PREVIEW (Rev {snapshot.ContextRevisionHash})");
         sb.AppendLine($"Workspace: {c.WorkspaceTitle}");
+        sb.AppendLine($"Document Type: {ResearchDocumentTypeMetadata.GetDisplayName(c.DocumentType)} ({(ResearchDocumentTypeMetadata.IsProposal(c.DocumentType) ? "Planned Research / Proposal" : "Evidence-Based Report")})");
+        sb.AppendLine($"Document Purpose Guidance: {ResearchDocumentTypeMetadata.GetAiWritingDirective(c.DocumentType)}");
         sb.AppendLine($"Mode: {c.Mode} | Operation: {c.RequestType}");
-        sb.AppendLine($"AI Provider: {c.ConfiguredProvider} ({c.ConfiguredModelId})");
+        sb.AppendLine($"AI Provider: {c.ActiveProviderDisplayName ?? c.ConfiguredProvider.ToString()} ({c.ConfiguredModelId})");
         sb.AppendLine($"Estimated Input Size: ~{c.EstimatedInputTokens:N0} / {c.MaxInputTokenBudget:N0} tokens" + (c.WasTrimmedForBudget ? " [budget trimmed]" : string.Empty));
         sb.AppendLine("Privacy: Phone numbers, email addresses, student index numbers, API keys, and excluded evidence are never transmitted.");
         sb.AppendLine();

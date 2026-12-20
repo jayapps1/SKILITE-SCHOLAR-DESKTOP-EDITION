@@ -3,8 +3,10 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 using SkiliteScholar.Application.Abstractions.Platform;
+using SkiliteScholar.Application.Auth;
 using SkiliteScholar.Application.Cloud;
 using SkiliteScholar.Application.Navigation;
+using SkiliteScholar.Application.Templates;
 using SkiliteScholar.Application.Workspaces;
 using SkiliteScholar.Desktop.Services;
 using SkiliteScholar.Domain.Sync;
@@ -15,6 +17,14 @@ namespace SkiliteScholar.Desktop.ViewModels.Pages;
 public sealed record WorkspaceFilterOption<T>(T? Value, string Label) where T : struct;
 public sealed record WorkspaceSortOption(WorkspaceSortBy Value, string Label);
 public sealed record ResearchModeOption(ResearchMode Value, string Label);
+public sealed record DocumentTypeOption(ResearchDocumentType Value, string Label, string Description);
+public enum WorkspaceTemplateChoice
+{
+    BuiltIn = 0,
+    UploadInstitutional = 1,
+    Manual = 2
+}
+public sealed record TemplateChoiceOption(WorkspaceTemplateChoice Value, string Label, string Description);
 
 public sealed record WorkspaceCardItem(
     WorkspaceDto Workspace,
@@ -32,6 +42,7 @@ public sealed record WorkspaceCardItem(
         ResearchMode.AiAssisted => "AI-Assisted",
         _ => "Hybrid"
     };
+    public string DocumentTypeLabel => ResearchDocumentTypeMetadata.GetDisplayName(Workspace.DocumentType);
     public string StatusLabel => Workspace.Status == WorkspaceStatus.Active ? "Active" : "Archived";
     public bool IsActiveStatus => Workspace.Status == WorkspaceStatus.Active;
     public bool IsArchivedStatus => Workspace.Status == WorkspaceStatus.Archived;
@@ -53,6 +64,8 @@ public sealed partial class WorkspacesViewModel : PageViewModel
     private readonly IDialogService _dialogService;
     private readonly INotificationService _notifications;
     private readonly ILogger<WorkspacesViewModel> _logger;
+    private readonly IResearchTemplateService? _templateService;
+    private readonly ICurrentUserContext? _currentUser;
 
     private bool _isRefreshing;
 
@@ -64,7 +77,9 @@ public sealed partial class WorkspacesViewModel : PageViewModel
         IFolderLauncher folderLauncher,
         IDialogService dialogService,
         INotificationService notifications,
-        ILogger<WorkspacesViewModel> logger)
+        ILogger<WorkspacesViewModel> logger,
+        IResearchTemplateService? templateService = null,
+        ICurrentUserContext? currentUser = null)
         : base(AppRoutes.Workspaces)
     {
         _workspaceService = workspaceService;
@@ -75,6 +90,8 @@ public sealed partial class WorkspacesViewModel : PageViewModel
         _dialogService = dialogService;
         _notifications = notifications;
         _logger = logger;
+        _templateService = templateService;
+        _currentUser = currentUser;
 
         StatusFilters =
         [
@@ -109,6 +126,19 @@ public sealed partial class WorkspacesViewModel : PageViewModel
             new(ResearchMode.AiAssisted, "AI-Assisted")
         ];
         EditorResearchMode = ResearchModes[0];
+
+        DocumentTypes = Enum.GetValues<ResearchDocumentType>()
+            .Select(dt => new DocumentTypeOption(dt, ResearchDocumentTypeMetadata.GetDisplayName(dt), ResearchDocumentTypeMetadata.GetShortDescription(dt)))
+            .ToList();
+        EditorDocumentType = DocumentTypes.First(d => d.Value == ResearchDocumentType.FinalYearProjectReport);
+
+        TemplateChoices =
+        [
+            new(WorkspaceTemplateChoice.BuiltIn, "Skilite Built-In Template", "Creates an editable built-in template tailored to your selected document type (works 100% offline)."),
+            new(WorkspaceTemplateChoice.UploadInstitutional, "Upload Institutional Template (PDF or DOCX)", "Opens Research Templates immediately after creation so you can import and review your institution's structure without adding default chapters."),
+            new(WorkspaceTemplateChoice.Manual, "Create Manual Template", "Starts a blank manual template draft that you structure section-by-section.")
+        ];
+        EditorTemplateChoice = TemplateChoices[0];
     }
 
     public ObservableCollection<WorkspaceCardItem> Workspaces { get; } = [];
@@ -117,6 +147,8 @@ public sealed partial class WorkspacesViewModel : PageViewModel
     public IReadOnlyList<WorkspaceFilterOption<ResearchMode>> ModeFilters { get; }
     public IReadOnlyList<WorkspaceSortOption> SortOptions { get; }
     public IReadOnlyList<ResearchModeOption> ResearchModes { get; }
+    public IReadOnlyList<DocumentTypeOption> DocumentTypes { get; }
+    public IReadOnlyList<TemplateChoiceOption> TemplateChoices { get; }
 
     [ObservableProperty]
     public partial string SearchText { get; set; } = string.Empty;
@@ -157,13 +189,29 @@ public sealed partial class WorkspacesViewModel : PageViewModel
     public partial string EditorHeading { get; set; } = "Create Workspace";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(EditorReviewSummary))]
     public partial string EditorTitle { get; set; } = string.Empty;
 
     [ObservableProperty]
     public partial string? EditorDescription { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(EditorReviewSummary))]
     public partial ResearchModeOption EditorResearchMode { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(EditorReviewSummary))]
+    public partial DocumentTypeOption EditorDocumentType { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(EditorReviewSummary))]
+    public partial TemplateChoiceOption EditorTemplateChoice { get; set; }
+
+    public bool IsCreatingNewWorkspace => EditingWorkspaceId is null;
+
+    public string EditorReviewSummary =>
+        $"{(string.IsNullOrWhiteSpace(EditorTitle) ? "Untitled Workspace" : EditorTitle.Trim())} · {EditorDocumentType?.Label} · {EditorResearchMode?.Label}" +
+        (IsCreatingNewWorkspace ? $" · Template: {EditorTemplateChoice?.Label}" : string.Empty);
 
     [ObservableProperty]
     public partial string? EditorError { get; set; }
@@ -172,7 +220,7 @@ public sealed partial class WorkspacesViewModel : PageViewModel
     [ObservableProperty]
     public partial string? RecentlyCreatedTitle { get; set; }
 
-    // Permanent delete panel (fresh TOTP required)
+    // Permanent delete modal (fresh TOTP for registered users, explicit DELETE confirmation for Guest)
     [ObservableProperty]
     public partial bool IsDeletePanelOpen { get; set; }
 
@@ -183,10 +231,23 @@ public sealed partial class WorkspacesViewModel : PageViewModel
     public partial bool KeepWorkspaceFilesOnDelete { get; set; }
 
     [ObservableProperty]
+    public partial bool ConfirmPermanentDeletionChecked { get; set; }
+
+    [ObservableProperty]
     public partial string DeleteTotpInput { get; set; } = string.Empty;
 
     [ObservableProperty]
     public partial string? DeleteError { get; set; }
+
+    public bool IsGuestSession => _currentUser?.IsGuest == true;
+
+    public string DeleteVerificationLabel => IsGuestSession
+        ? "Type DELETE to confirm permanent Guest workspace removal *"
+        : "Fresh 6-digit authenticator code *";
+
+    public string DeleteVerificationHint => IsGuestSession
+        ? "Guest workspaces have no registered authenticator account. Type DELETE to confirm."
+        : "Enter the current 6-digit code from your local Skilite Scholar authenticator entry (no SMS or cloud sign-in required).";
 
     protected override async Task OnNavigatedToAsync()
     {
@@ -218,10 +279,13 @@ public sealed partial class WorkspacesViewModel : PageViewModel
     {
         IsDeletePanelOpen = false;
         EditingWorkspaceId = null;
+        OnPropertyChanged(nameof(IsCreatingNewWorkspace));
         EditorHeading = "Create New Workspace";
         EditorTitle = string.Empty;
         EditorDescription = string.Empty;
         EditorResearchMode = ResearchModes[0];
+        EditorDocumentType = DocumentTypes.First(d => d.Value == ResearchDocumentType.FinalYearProjectReport);
+        EditorTemplateChoice = TemplateChoices[0];
         EditorError = null;
         IsEditorOpen = true;
     }
@@ -242,10 +306,12 @@ public sealed partial class WorkspacesViewModel : PageViewModel
 
         IsDeletePanelOpen = false;
         EditingWorkspaceId = item.Id;
+        OnPropertyChanged(nameof(IsCreatingNewWorkspace));
         EditorHeading = "Edit Workspace";
         EditorTitle = item.Title;
         EditorDescription = item.Workspace.ShortDescription;
         EditorResearchMode = ResearchModes.FirstOrDefault(m => m.Value == item.Workspace.ResearchMode) ?? ResearchModes[0];
+        EditorDocumentType = DocumentTypes.FirstOrDefault(d => d.Value == item.Workspace.DocumentType) ?? DocumentTypes[0];
         EditorError = null;
         IsEditorOpen = true;
     }
@@ -268,18 +334,48 @@ public sealed partial class WorkspacesViewModel : PageViewModel
                 var created = await _workspaceService.CreateAsync(new CreateWorkspaceRequest(
                     EditorTitle,
                     EditorDescription,
-                    EditorResearchMode.Value));
+                    EditorResearchMode.Value,
+                    EditorDocumentType.Value));
+
+                var openTemplatesAfter = false;
+                if (_templateService is not null)
+                {
+                    if (EditorTemplateChoice.Value == WorkspaceTemplateChoice.BuiltIn)
+                    {
+                        await _templateService.CreateFromBuiltInAsync(created.Id, activateImmediately: true);
+                    }
+                    else if (EditorTemplateChoice.Value == WorkspaceTemplateChoice.Manual)
+                    {
+                        await _templateService.CreateManualDraftAsync(
+                            created.Id,
+                            $"{EditorDocumentType.Label} Manual Template",
+                            $"Manually structured {EditorDocumentType.Label} template.");
+                        openTemplatesAfter = true;
+                    }
+                    else if (EditorTemplateChoice.Value == WorkspaceTemplateChoice.UploadInstitutional)
+                    {
+                        openTemplatesAfter = true;
+                    }
+                }
 
                 IsEditorOpen = false;
                 RecentlyCreatedTitle = created.Title;
-                _notifications.ShowSuccess("Workspace created", $"\"{created.Title}\" is now your active workspace.");
+                _notifications.ShowSuccess("Workspace created", $"\"{created.Title}\" ({EditorDocumentType.Label}) is now your active workspace.");
+
+                await LoadAsync();
+                if (openTemplatesAfter)
+                {
+                    _navigationService.NavigateTo(AppRoutes.ResearchTemplates);
+                }
+                return;
             }
             else
             {
                 var updated = await _workspaceService.UpdateAsync(EditingWorkspaceId.Value, new UpdateWorkspaceRequest(
                     EditorTitle,
                     EditorDescription,
-                    EditorResearchMode.Value));
+                    EditorResearchMode.Value,
+                    EditorDocumentType.Value));
 
                 IsEditorOpen = false;
                 _notifications.ShowSuccess("Workspace updated", $"Saved changes to \"{updated.Title}\".");
@@ -413,8 +509,12 @@ public sealed partial class WorkspacesViewModel : PageViewModel
         IsEditorOpen = false;
         DeletingWorkspace = item;
         KeepWorkspaceFilesOnDelete = false;
+        ConfirmPermanentDeletionChecked = false;
         DeleteTotpInput = string.Empty;
         DeleteError = null;
+        OnPropertyChanged(nameof(IsGuestSession));
+        OnPropertyChanged(nameof(DeleteVerificationLabel));
+        OnPropertyChanged(nameof(DeleteVerificationHint));
         IsDeletePanelOpen = true;
     }
 
@@ -423,8 +523,27 @@ public sealed partial class WorkspacesViewModel : PageViewModel
     {
         IsDeletePanelOpen = false;
         DeletingWorkspace = null;
+        ConfirmPermanentDeletionChecked = false;
         DeleteTotpInput = string.Empty;
         DeleteError = null;
+    }
+
+    [RelayCommand]
+    private async Task ArchiveInsteadOfDeleteAsync()
+    {
+        var target = DeletingWorkspace;
+        CancelDelete();
+        if (target is not null && target.IsActiveStatus)
+        {
+            await ArchiveWorkspaceAsync(target);
+        }
+    }
+
+    [RelayCommand]
+    private async Task BackupBeforeDeleteAsync()
+    {
+        if (DeletingWorkspace is null) return;
+        await SyncWorkspaceNowAsync(DeletingWorkspace);
     }
 
     [RelayCommand]
@@ -436,12 +555,37 @@ public sealed partial class WorkspacesViewModel : PageViewModel
         }
 
         DeleteError = null;
+        if (!ConfirmPermanentDeletionChecked)
+        {
+            DeleteError = "Confirm that you understand permanent local deletion cannot be undone.";
+            return;
+        }
+
+        var rawInput = DeleteTotpInput?.Trim() ?? string.Empty;
+        if (IsGuestSession)
+        {
+            if (!string.Equals(rawInput, "DELETE", StringComparison.OrdinalIgnoreCase))
+            {
+                DeleteError = "Type DELETE to confirm permanent removal of this Guest workspace.";
+                return;
+            }
+        }
+        else
+        {
+            var cleaned = rawInput.Replace(" ", "", StringComparison.Ordinal).Replace("-", "", StringComparison.Ordinal);
+            if (cleaned.Length != 6 || !cleaned.All(char.IsAsciiDigit))
+            {
+                DeleteError = "Enter a valid 6-digit code from your authenticator app.";
+                return;
+            }
+        }
+
         WorkspaceDeletionResult? result = null;
         var target = DeletingWorkspace;
 
         await RunBusyAsync(async () =>
         {
-            result = await _workspaceService.DeletePermanentlyAsync(target.Id, DeleteTotpInput, KeepWorkspaceFilesOnDelete);
+            result = await _workspaceService.DeletePermanentlyAsync(target.Id, rawInput, KeepWorkspaceFilesOnDelete);
         }, "Deleting workspace…", "Could not delete the workspace.", _logger);
 
         DeleteTotpInput = string.Empty;
@@ -458,6 +602,7 @@ public sealed partial class WorkspacesViewModel : PageViewModel
 
         IsDeletePanelOpen = false;
         DeletingWorkspace = null;
+        ConfirmPermanentDeletionChecked = false;
 
         if (result.FilesPreservedByUser)
         {

@@ -681,6 +681,7 @@ public sealed partial class SectionAiDraftService(
         sys.AppendLine($"6. Writing Style Directive: {GetStyleDirective(request.WritingStyle)}");
         sys.AppendLine($"7. Writing Depth Directive: {GetDepthDirective(request.WritingDepth, request.TargetWordCount)}");
         sys.AppendLine($"8. Action Directive: {GetActionDirective(request.Action)}");
+        sys.AppendLine($"9. {ResearchDocumentTypeMetadata.GetAiWritingDirective(snapshot.Context.DocumentType)}");
 
         if (request.RequireCitations && request.SourceScope != DraftSourceScope.NoSources)
         {

@@ -4,6 +4,7 @@ using SkiliteScholar.Application.Assistant;
 using SkiliteScholar.Application.Retrieval;
 using SkiliteScholar.Application.Sources;
 using SkiliteScholar.Domain.Assistant;
+using SkiliteScholar.Domain.Workspaces;
 
 namespace SkiliteScholar.Infrastructure.Assistant;
 
@@ -118,6 +119,7 @@ public sealed class ResearchPromptBuilder(IContextBudgetService budgetService) :
         sys.AppendLine("7. Never claim AI-detector evasion; write with clear, natural, coherent academic prose respecting the researcher's writing preferences.");
         sys.AppendLine();
         sys.AppendLine($"ACTIVE MODE: {context.Mode} | OPERATION: {context.RequestType}");
+        sys.AppendLine(ResearchDocumentTypeMetadata.GetAiWritingDirective(context.DocumentType));
 
         if (context.StarterContext?.WritingPreferences is { } wp)
         {

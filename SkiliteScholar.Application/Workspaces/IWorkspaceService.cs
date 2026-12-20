@@ -14,17 +14,20 @@ public sealed record WorkspaceQuery(
     string? SearchText = null,
     WorkspaceStatus? StatusFilter = null,
     ResearchMode? ModeFilter = null,
-    WorkspaceSortBy SortBy = WorkspaceSortBy.LastOpenedDesc);
+    WorkspaceSortBy SortBy = WorkspaceSortBy.LastOpenedDesc,
+    ResearchDocumentType? DocumentTypeFilter = null);
 
 public sealed record CreateWorkspaceRequest(
     string Title,
     string? ShortDescription,
-    ResearchMode ResearchMode);
+    ResearchMode ResearchMode,
+    ResearchDocumentType DocumentType = ResearchDocumentType.FinalYearProjectReport);
 
 public sealed record UpdateWorkspaceRequest(
     string Title,
     string? ShortDescription,
-    ResearchMode ResearchMode);
+    ResearchMode ResearchMode,
+    ResearchDocumentType? DocumentType = null);
 
 public sealed record WorkspaceDto(
     Guid Id,
@@ -39,7 +42,8 @@ public sealed record WorkspaceDto(
     DateTime? LastOpenedUtc,
     DateTime? ArchivedUtc,
     string StorageDirectoryPath,
-    long StorageBytes);
+    long StorageBytes,
+    ResearchDocumentType DocumentType = ResearchDocumentType.FinalYearProjectReport);
 
 public sealed record WorkspaceDirectoryCleanupResult(
     bool Succeeded,

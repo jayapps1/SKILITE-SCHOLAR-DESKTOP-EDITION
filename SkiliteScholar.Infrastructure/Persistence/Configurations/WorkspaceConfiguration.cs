@@ -15,6 +15,11 @@ public sealed class WorkspaceConfiguration : IEntityTypeConfiguration<Workspace>
         builder.Property(w => w.ShortDescription).HasMaxLength(Workspace.MaxDescriptionLength);
         builder.Property(w => w.ResearchDiscipline).HasConversion<string>().HasMaxLength(32).IsRequired();
         builder.Property(w => w.ResearchMode).HasConversion<string>().HasMaxLength(24).IsRequired();
+        builder.Property(w => w.DocumentType)
+            .HasConversion<string>()
+            .HasMaxLength(32)
+            .HasDefaultValue(ResearchDocumentType.FinalYearProjectReport)
+            .IsRequired();
         builder.Property(w => w.Status).HasConversion<string>().HasMaxLength(16).IsRequired();
         builder.Property(w => w.CreatedUtc).IsRequired();
         builder.Property(w => w.UpdatedUtc).IsRequired();

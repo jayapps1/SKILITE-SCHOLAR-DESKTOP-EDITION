@@ -3179,6 +3179,13 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("DocumentType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("FinalYearProjectReport");
+
                     b.Property<DateTime?>("LastOpenedUtc")
                         .HasColumnType("TEXT");
 

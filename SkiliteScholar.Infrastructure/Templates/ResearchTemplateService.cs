@@ -109,9 +109,16 @@ public sealed class ResearchTemplateService(
         try
         {
             var utcNow = timeProvider.GetUtcNow().UtcDateTime;
-            var template = BuiltInSoftwareTemplateFactory.CreateWorkspaceCopy(workspaceId, utcNow);
 
             await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+            var docType = await context.Workspaces
+                .AsNoTracking()
+                .Where(w => w.Id == workspaceId)
+                .Select(w => w.DocumentType)
+                .FirstOrDefaultAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            var template = BuiltInSoftwareTemplateFactory.CreateWorkspaceCopy(workspaceId, utcNow, docType);
             await using var tx = await context.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
 
             if (activateImmediately)

@@ -31,10 +31,24 @@ public sealed class WorkspaceService(
         var ownerId = RequireAuthorizedResearcherId();
         var utcNow = timeProvider.GetUtcNow().UtcDateTime;
 
-        var workspace = Workspace.Create(ownerId, request.Title, request.ShortDescription, request.ResearchMode, utcNow);
+        var workspace = Workspace.Create(ownerId, request.Title, request.ShortDescription, request.ResearchMode, utcNow, request.DocumentType);
 
         await using (var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false))
         {
+            if (currentUser.IsGuest && !await context.ResearcherAccounts.AnyAsync(a => a.Id == ownerId, cancellationToken).ConfigureAwait(false))
+            {
+                context.ResearcherAccounts.Add(new Domain.Auth.ResearcherAccount
+                {
+                    Id = ownerId,
+                    NormalizedPhoneNumber = "GUEST-LOCAL",
+                    CountryIsoCode = "GH",
+                    CountryDialCode = "+233",
+                    Status = Domain.Auth.AccountStatus.Active,
+                    CreatedUtc = utcNow,
+                    UpdatedUtc = utcNow
+                });
+            }
+
             context.Workspaces.Add(workspace);
             await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
@@ -135,6 +149,11 @@ public sealed class WorkspaceService(
             filtered = filtered.Where(w => w.ResearchMode == mode);
         }
 
+        if (effectiveQuery.DocumentTypeFilter is { } docType)
+        {
+            filtered = filtered.Where(w => w.DocumentType == docType);
+        }
+
         if (!string.IsNullOrWhiteSpace(effectiveQuery.SearchText))
         {
             var term = effectiveQuery.SearchText.Trim();
@@ -166,7 +185,7 @@ public sealed class WorkspaceService(
             .ConfigureAwait(false)
             ?? throw new UnauthorizedAccessException("Workspace not found or not owned by the active researcher.");
 
-        entity.UpdateDetails(request.Title, request.ShortDescription, request.ResearchMode, utcNow);
+        entity.UpdateDetails(request.Title, request.ShortDescription, request.ResearchMode, utcNow, request.DocumentType);
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         EnsureStillSameAuthorizedResearcher(ownerId);
@@ -273,27 +292,74 @@ public sealed class WorkspaceService(
     {
         var ownerId = RequireAuthorizedResearcherId();
 
-        // Require fresh TOTP verification before permanent deletion.
-        var reauth = await authenticationService.VerifyCurrentUserTotpAsync(freshTotpCode, cancellationToken).ConfigureAwait(false);
-        if (!reauth.Succeeded)
+        // Guest workspaces do not have a registered TOTP credential; require explicit text confirmation instead.
+        if (currentUser.IsGuest)
         {
-            return new WorkspaceDeletionResult(false, false, keepWorkspaceFiles, false, 0,
-                reauth.ErrorMessage ?? "Fresh 6-digit authenticator verification is required to delete a workspace.");
+            var confirm = freshTotpCode?.Trim() ?? string.Empty;
+            if (!string.Equals(confirm, "DELETE", StringComparison.OrdinalIgnoreCase))
+            {
+                return new WorkspaceDeletionResult(false, false, keepWorkspaceFiles, false, 0,
+                    "Type DELETE to confirm permanent removal of this Guest workspace.");
+            }
+        }
+        else
+        {
+            var cleanedCode = (freshTotpCode ?? string.Empty).Replace(" ", "", StringComparison.Ordinal).Replace("-", "", StringComparison.Ordinal).Trim();
+            if (cleanedCode.Length != 6 || !cleanedCode.All(char.IsAsciiDigit))
+            {
+                return new WorkspaceDeletionResult(false, false, keepWorkspaceFiles, false, 0,
+                    "Enter a valid 6-digit code from your authenticator app.");
+            }
+
+            // Require fresh local TOTP verification before permanent deletion (preserving replay protection & lockout).
+            var reauth = await authenticationService.VerifyCurrentUserTotpAsync(cleanedCode, cancellationToken).ConfigureAwait(false);
+            if (!reauth.Succeeded)
+            {
+                return new WorkspaceDeletionResult(false, false, keepWorkspaceFiles, false, 0,
+                    reauth.ErrorMessage ?? "Fresh 6-digit authenticator verification is required to delete a workspace.");
+            }
         }
 
-        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        var entity = await context.Workspaces
-            .SingleOrDefaultAsync(w => w.Id == workspaceId && w.OwnerResearcherId == ownerId, cancellationToken)
-            .ConfigureAwait(false);
-
-        if (entity is null)
+        bool wasCloudLinked;
+        await using (var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false))
+        await using (var tx = await context.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false))
         {
-            return new WorkspaceDeletionResult(false, false, keepWorkspaceFiles, false, 0,
-                "Workspace not found or not owned by the active researcher.");
-        }
+            var entity = await context.Workspaces
+                .SingleOrDefaultAsync(w => w.Id == workspaceId && w.OwnerResearcherId == ownerId, cancellationToken)
+                .ConfigureAwait(false);
 
-        context.Workspaces.Remove(entity);
-        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            if (entity is null)
+            {
+                await tx.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                return new WorkspaceDeletionResult(false, false, keepWorkspaceFiles, false, 0,
+                    "Workspace not found or not owned by the active researcher.");
+            }
+
+            // Clean up local workspace-scoped records that do not carry a cascading FK to Workspaces.
+            // Never deletes remote cloud backups or another device's synced data.
+            var syncStates = await context.WorkspaceSyncMappings
+                .Where(s => s.WorkspaceId == workspaceId)
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+            wasCloudLinked = syncStates.Any(s => s.IsSyncEnabled);
+            if (syncStates.Count > 0) context.WorkspaceSyncMappings.RemoveRange(syncStates);
+
+            var syncItems = await context.LocalSyncedItemStates
+                .Where(s => s.WorkspaceId == workspaceId)
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+            if (syncItems.Count > 0) context.LocalSyncedItemStates.RemoveRange(syncItems);
+
+            var taskAssignments = await context.AiModelAssignments
+                .Where(a => a.ResearcherId == ownerId && a.WorkspaceId == workspaceId)
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+            if (taskAssignments.Count > 0) context.AiModelAssignments.RemoveRange(taskAssignments);
+
+            context.Workspaces.Remove(entity);
+            await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
+        }
 
         if (workspaceContext.Current?.Id == workspaceId)
         {
@@ -304,15 +370,24 @@ public sealed class WorkspaceService(
         await diskCache.InvalidateWorkspaceAsync(workspaceId, cancellationToken).ConfigureAwait(false);
         await SyncWorkspaceContextAsync(restoreLastOpened: false, cancellationToken).ConfigureAwait(false);
 
+        var cloudNote = wasCloudLinked
+            ? " Local cloud sync tracking was disconnected; remote cloud backups and other devices were not deleted."
+            : string.Empty;
+
         if (keepWorkspaceFiles)
         {
             logger.LogInformation("Permanently deleted workspace {WorkspaceId} record (files preserved by user)", workspaceId);
-            return new WorkspaceDeletionResult(true, true, FilesPreservedByUser: true, FilesDeletedCompletely: false, 0, null);
+            return new WorkspaceDeletionResult(true, true, FilesPreservedByUser: true, FilesDeletedCompletely: false, 0,
+                string.IsNullOrEmpty(cloudNote) ? null : cloudNote.Trim());
         }
 
         var cleanup = await storageService.DeleteWorkspaceDirectoryAsync(ownerId, workspaceId, cancellationToken).ConfigureAwait(false);
         logger.LogInformation("Permanently deleted workspace {WorkspaceId} (files removed completely: {Complete}, locked: {Locked})",
             workspaceId, cleanup.Succeeded, cleanup.RemainingLockedFiles);
+
+        var combinedMsg = !cleanup.Succeeded
+            ? $"{cleanup.ErrorMessage}{cloudNote}"
+            : (string.IsNullOrEmpty(cloudNote) ? null : cloudNote.Trim());
 
         return new WorkspaceDeletionResult(
             Succeeded: true,
@@ -320,7 +395,7 @@ public sealed class WorkspaceService(
             FilesPreservedByUser: false,
             FilesDeletedCompletely: cleanup.Succeeded,
             RemainingLockedFiles: cleanup.RemainingLockedFiles,
-            ErrorMessage: cleanup.ErrorMessage);
+            ErrorMessage: combinedMsg);
     }
 
     public async Task SyncWorkspaceContextAsync(bool restoreLastOpened = false, CancellationToken cancellationToken = default)
@@ -427,5 +502,6 @@ public sealed class WorkspaceService(
         entity.LastOpenedUtc,
         entity.ArchivedUtc,
         storagePath,
-        storageBytes);
+        storageBytes,
+        entity.DocumentType);
 }

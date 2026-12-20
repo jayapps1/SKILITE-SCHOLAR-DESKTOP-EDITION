@@ -24,6 +24,10 @@
             <converters:NullToVisibilityConverter x:Key="NullToVisibility" />
             <converters:NullToVisibilityConverter x:Key="InverseNullToVisibility" Invert="True" />
             <converters:EnumEqualsConverter x:Key="EnumEquals" />
+            <converters:EnumDisplayConverter x:Key="EnumDisplay" />
+            <DataTemplate x:Key="EnumDisplayItemTemplate">
+                <TextBlock Text="{Binding Converter={StaticResource EnumDisplay}}" />
+            </DataTemplate>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

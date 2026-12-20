@@ -21,3 +21,64 @@ public enum WorkspaceStatus
     Active = 0,
     Archived = 1
 }
+
+/// <summary>
+/// Explicit academic document purpose for a Software Development research workspace.
+/// Kept distinct from ResearchMode, ResearchDiscipline, and TemplateOrigin.
+/// Default value (0) preserves existing Final-Year Project Report workspaces without silent restructuring.
+/// </summary>
+public enum ResearchDocumentType
+{
+    FinalYearProjectReport = 0,
+    ProjectProposal = 1,
+    ResearchProposal = 2,
+    ResearchReport = 3,
+    Thesis = 4,
+    Dissertation = 5,
+    CourseworkReport = 6,
+    TechnicalReport = 7,
+    CustomDocument = 8
+}
+
+public static class ResearchDocumentTypeMetadata
+{
+    public static string GetDisplayName(ResearchDocumentType type) => type switch
+    {
+        ResearchDocumentType.ProjectProposal => "Project Proposal",
+        ResearchDocumentType.ResearchProposal => "Research Proposal",
+        ResearchDocumentType.FinalYearProjectReport => "Final-Year Project Report",
+        ResearchDocumentType.ResearchReport => "Research Report",
+        ResearchDocumentType.Thesis => "Thesis",
+        ResearchDocumentType.Dissertation => "Dissertation",
+        ResearchDocumentType.CourseworkReport => "Coursework Report",
+        ResearchDocumentType.TechnicalReport => "Technical Report",
+        ResearchDocumentType.CustomDocument => "Custom Document",
+        _ => "Final-Year Project Report"
+    };
+
+    public static string GetShortDescription(ResearchDocumentType type) => type switch
+    {
+        ResearchDocumentType.ProjectProposal => "Proposed software solution, planned methodology, expected outcomes, work plan, and budget.",
+        ResearchDocumentType.ResearchProposal => "Planned research problem, literature synthesis, proposed methodology, ethics, and schedule.",
+        ResearchDocumentType.FinalYearProjectReport => "Completed software engineering project report covering design, implementation, testing, and findings.",
+        ResearchDocumentType.ResearchReport => "Structured empirical or engineering research report with methodology, results, and discussion.",
+        ResearchDocumentType.Thesis => "Graduate-level thesis with rigorous literature review, theoretical framework, and empirical evaluation.",
+        ResearchDocumentType.Dissertation => "Doctoral/extended dissertation with original research contribution, validation, and implications.",
+        ResearchDocumentType.CourseworkReport => "Focused academic coursework or lab assignment report with requirements, design, and evaluation.",
+        ResearchDocumentType.TechnicalReport => "Engineering technical report emphasizing architecture, specifications, benchmarks, and operational trade-offs.",
+        ResearchDocumentType.CustomDocument => "Flexible structure driven entirely by your uploaded institutional or manually authored template.",
+        _ => "Software development academic research report."
+    };
+
+    public static bool IsProposal(ResearchDocumentType type) =>
+        type is ResearchDocumentType.ProjectProposal or ResearchDocumentType.ResearchProposal;
+
+    public static string GetAiWritingDirective(ResearchDocumentType type) => IsProposal(type)
+        ? $"DOCUMENT PURPOSE: {GetDisplayName(type)} (PLANNED RESEARCH / PROPOSAL). " +
+          "Write in prospective/planned framing (e.g., 'will design', 'is proposed to', 'expected outcomes'). " +
+          "Focus on problem motivation, proposed architecture/solution, planned methodology, expected deliverables, work plan, and resource/budget justification. " +
+          "CRITICAL: NEVER fabricate completed implementation details, fake test metrics, invented evaluation results, or completed findings."
+        : $"DOCUMENT PURPOSE: {GetDisplayName(type)} (COMPLETED / EVIDENCE-BASED ACADEMIC DOCUMENT). " +
+          "Ground all claims about implementation, architecture, testing, and evaluation strictly in confirmed workspace facts and project evidence. " +
+          "If implementation or evaluation evidence is not yet present in the workspace, state honestly that the activity is planned or in progress rather than fabricating completed results or citations.";
+}

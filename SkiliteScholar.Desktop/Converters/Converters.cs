@@ -68,3 +68,57 @@ public sealed class EnumEqualsConverter : IValueConverter
         return Binding.DoNothing;
     }
 }
+
+/// <summary>
+/// Converts PascalCase enum identifiers into natural, user-friendly labels
+/// (e.g., <c>NaturalAcademic</c> → "Natural Academic", <c>GeneratePreview</c> → "Generate Preview",
+/// <c>SelectedSourcesOnly</c> → "Selected Sources Only") while preserving underlying enum values.
+/// </summary>
+public sealed class EnumDisplayConverter : IValueConverter
+{
+    public static string Humanize(object? value)
+    {
+        if (value is null) return string.Empty;
+        var raw = value.ToString() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+
+        return raw switch
+        {
+            "FinalYearProjectReport" => "Final-Year Project Report",
+            "AiAssisted" => "AI-Assisted",
+            "AiDraftGeneration" => "AI Draft Generation",
+            "AiDraftPreparation" => "AI Draft Preparation",
+            "RagEmbeddings" => "RAG Embeddings",
+            "LocalKeyword" => "Offline Keyword",
+            "Ieee" => "IEEE",
+            "Apa7" => "APA 7th",
+            "HarvardUk" => "Harvard (UK)",
+            _ => SplitPascalCase(raw)
+        };
+    }
+
+    private static string SplitPascalCase(string raw)
+    {
+        var sb = new System.Text.StringBuilder(raw.Length + 8);
+        for (var i = 0; i < raw.Length; i++)
+        {
+            var c = raw[i];
+            if (i > 0 && char.IsUpper(c) && (char.IsLower(raw[i - 1]) || (i + 1 < raw.Length && char.IsLower(raw[i + 1]))))
+            {
+                sb.Append(' ');
+            }
+            sb.Append(c);
+        }
+
+        return sb.ToString()
+            .Replace("Ai ", "AI ", StringComparison.Ordinal)
+            .Replace(" Ai", " AI", StringComparison.Ordinal)
+            .Replace("Pdf", "PDF", StringComparison.Ordinal)
+            .Replace("Docx", "DOCX", StringComparison.Ordinal);
+    }
+
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => Humanize(value);
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        Binding.DoNothing;
+}

@@ -5,6 +5,7 @@ using SkiliteScholar.Application.Templates;
 using SkiliteScholar.Domain.AI;
 using SkiliteScholar.Domain.Assistant;
 using SkiliteScholar.Domain.Retrieval;
+using SkiliteScholar.Domain.Workspaces;
 
 namespace SkiliteScholar.Application.Assistant;
 
@@ -57,7 +58,8 @@ public sealed record AssembledResearchContext(
     string? ActiveProviderDisplayName = null,
     string? ActiveProviderModeLabel = null,
     string? ProviderReadinessMessage = null,
-    Guid? ActiveProviderProfileId = null);
+    Guid? ActiveProviderProfileId = null,
+    ResearchDocumentType DocumentType = ResearchDocumentType.FinalYearProjectReport);
 
 public sealed record ResearchPromptBundle(
     string SystemPrompt,

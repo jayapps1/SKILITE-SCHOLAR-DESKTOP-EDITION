@@ -282,7 +282,7 @@ public sealed class AuthenticationService(
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return await VerifyAccountTotpCoreAsync(researcherId, totpCode, cancellationToken).ConfigureAwait(false);
+            return await VerifyAccountTotpCoreAsync(researcherId, totpCode, cancellationToken, isAlreadyAuthenticatedSession: true).ConfigureAwait(false);
         }
         finally
         {
@@ -794,8 +794,23 @@ public sealed class AuthenticationService(
         currentUser.Clear();
     }
 
-    private async Task<AuthActionResult> VerifyAccountTotpCoreAsync(Guid accountId, string totpCode, CancellationToken cancellationToken)
+    private async Task<AuthActionResult> VerifyAccountTotpCoreAsync(
+        Guid accountId,
+        string totpCode,
+        CancellationToken cancellationToken,
+        bool isAlreadyAuthenticatedSession = false)
     {
+        if (string.IsNullOrWhiteSpace(totpCode))
+        {
+            return new AuthActionResult(false, "Enter the 6-digit code from your authenticator app.");
+        }
+
+        var cleanedInput = totpCode.Replace(" ", "", StringComparison.Ordinal).Replace("-", "", StringComparison.Ordinal).Trim();
+        if (cleanedInput.Length != 6 || !cleanedInput.All(char.IsAsciiDigit))
+        {
+            return new AuthActionResult(false, "Authenticator code must be exactly 6 digits.");
+        }
+
         var utcNow = timeProvider.GetUtcNow().UtcDateTime;
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
@@ -876,7 +891,7 @@ public sealed class AuthenticationService(
                 verification.WasReplayed ? "Replayed TOTP code rejected." : "Invalid TOTP code submitted.", cancellationToken).ConfigureAwait(false);
 
             return new AuthActionResult(false,
-                verification.WasReplayed
+                (verification.WasReplayed || isAlreadyAuthenticatedSession) && !string.IsNullOrWhiteSpace(verification.ErrorMessage)
                     ? verification.ErrorMessage
                     : "Authentication failed. Check your phone number and 6-digit authenticator code (ensure your device clock is accurate).");
         }

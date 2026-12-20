@@ -110,11 +110,22 @@ public sealed class TotpService : ITotpService
         var utc = DateTime.SpecifyKind(utcNow, DateTimeKind.Utc);
         if (!totp.VerifyTotp(utc, cleaned, out var matchedStep, window))
         {
+            // Diagnostic-only check for recently expired codes (2-4 steps ago, never accepted).
+            var recentPastWindow = new VerificationWindow(previous: 4, future: 0);
+            if (totp.VerifyTotp(utc, cleaned, out _, recentPastWindow))
+            {
+                return new TotpVerificationResult(
+                    false,
+                    -1,
+                    false,
+                    "This authenticator code has expired. Wait for the newest 6-digit code in your authenticator app and try again.");
+            }
+
             return new TotpVerificationResult(
                 false,
                 -1,
                 false,
-                "The authenticator code is invalid or expired. Check that your computer and phone clocks are set to automatic time.");
+                "The authenticator code is invalid. Verify you are reading the Skilite Scholar entry and that your device clock is set to automatic time.");
         }
 
         if (matchedStep <= lastAcceptedTimeStep)

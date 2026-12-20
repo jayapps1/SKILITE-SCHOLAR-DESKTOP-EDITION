@@ -9,6 +9,7 @@
              d:DataContext="{d:DesignInstance Type=pages:WorkspacesViewModel}"
              d:DesignWidth="1080" d:DesignHeight="840">
 
+    <Grid>
     <ScrollViewer Style="{StaticResource ScrollViewer.Page}">
         <StackPanel Margin="32,28,32,32" MaxWidth="1180">
 
@@ -46,73 +47,75 @@
                               Message="{Binding ErrorMessage}"
                               Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}" />
 
-            <!-- Create / Edit panel -->
+            <!-- Create / Edit workspace guided workflow -->
             <Border Style="{StaticResource Card}" Margin="0,0,0,20"
                     Visibility="{Binding IsEditorOpen, Converter={StaticResource BoolToVisibility}}">
                 <StackPanel>
                     <TextBlock Style="{StaticResource Text.CardTitle}" Text="{Binding EditorHeading}" />
                     <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,14"
-                               Text="Workspaces operate fully offline and belong exclusively to your local researcher account." />
+                               Text="Workspaces operate 100% offline without AI connectivity and belong exclusively to your local researcher account." />
 
                     <controls:InfoBar Severity="Error" Margin="0,0,0,12" Title="Validation"
                                       Message="{Binding EditorError}"
                                       Visibility="{Binding EditorError, Converter={StaticResource NullToVisibility}}" />
 
-                    <controls:ResponsiveUniformGrid MinItemWidth="260" MaxColumns="2" Spacing="16" Margin="0,0,0,12">
+                    <!-- 1. Project Information -->
+                    <TextBlock Style="{StaticResource Text.Overline}" Text="1. PROJECT INFORMATION" Margin="0,0,0,6" />
+                    <controls:ResponsiveUniformGrid MinItemWidth="260" MaxColumns="2" Spacing="16" Margin="0,0,0,10">
                         <StackPanel>
                             <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Workspace title *" />
                             <TextBox Text="{Binding EditorTitle, UpdateSourceTrigger=PropertyChanged}" MaxLength="120"
                                      AutomationProperties.Name="Workspace title" />
                         </StackPanel>
                         <StackPanel>
-                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Research mode *" />
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Research discipline" />
+                            <TextBox Text="Software Development (fixed)" IsReadOnly="True" />
+                        </StackPanel>
+                    </controls:ResponsiveUniformGrid>
+
+                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Short project description (optional)" />
+                    <TextBox Text="{Binding EditorDescription, UpdateSourceTrigger=PropertyChanged}"
+                             AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" VerticalContentAlignment="Top"
+                             MaxLength="600" Margin="0,0,0,14" />
+
+                    <!-- 2. Document Type & 3. Research Mode -->
+                    <controls:ResponsiveUniformGrid MinItemWidth="260" MaxColumns="2" Spacing="16" Margin="0,0,0,14">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.Overline}" Text="2. DOCUMENT TYPE *" Margin="0,0,0,6" />
+                            <ComboBox ItemsSource="{Binding DocumentTypes}" SelectedItem="{Binding EditorDocumentType}"
+                                      DisplayMemberPath="Label" AutomationProperties.Name="Document type" />
+                            <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding EditorDocumentType.Description}"
+                                       TextWrapping="Wrap" Margin="0,4,0,0" />
+                        </StackPanel>
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.Overline}" Text="3. RESEARCH MODE *" Margin="0,0,0,6" />
                             <ComboBox ItemsSource="{Binding ResearchModes}" SelectedItem="{Binding EditorResearchMode}"
                                       DisplayMemberPath="Label" AutomationProperties.Name="Research mode" />
                         </StackPanel>
                     </controls:ResponsiveUniformGrid>
 
-                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Research discipline" />
-                    <TextBox Text="Software Development (fixed for Skilite Scholar Desktop Edition)" IsReadOnly="True" Margin="0,0,0,12" />
+                    <!-- 4. Template Selection (when creating a new workspace) -->
+                    <StackPanel Margin="0,0,0,14" Visibility="{Binding IsCreatingNewWorkspace, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Style="{StaticResource Text.Overline}" Text="4. TEMPLATE SELECTION *" Margin="0,0,0,6" />
+                        <ComboBox ItemsSource="{Binding TemplateChoices}" SelectedItem="{Binding EditorTemplateChoice}"
+                                  DisplayMemberPath="Label" AutomationProperties.Name="Template selection" />
+                        <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding EditorTemplateChoice.Description}"
+                                   TextWrapping="Wrap" Margin="0,4,0,0" />
+                    </StackPanel>
 
-                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Short project description (optional)" />
-                    <TextBox Text="{Binding EditorDescription, UpdateSourceTrigger=PropertyChanged}"
-                             AcceptsReturn="True" TextWrapping="Wrap" MinHeight="68" VerticalContentAlignment="Top"
-                             MaxLength="600" Margin="0,0,0,16" />
+                    <!-- 5. Review Summary -->
+                    <Border Style="{StaticResource Panel.Inset}" Padding="10" Margin="0,0,0,16">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.Overline}" Text="5. REVIEW SUMMARY" Margin="0,0,0,4" />
+                            <TextBlock Style="{StaticResource Text.Body}" Text="{Binding EditorReviewSummary}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
 
                     <StackPanel Orientation="Horizontal">
                         <Button Style="{StaticResource Button.Primary}" Content="Save Workspace"
                                 Command="{Binding SaveEditorCommand}" Margin="0,0,8,0" />
                         <Button Style="{StaticResource Button.Secondary}" Content="Cancel"
                                 Command="{Binding CancelEditorCommand}" />
-                    </StackPanel>
-                </StackPanel>
-            </Border>
-
-            <!-- Permanent delete panel (fresh TOTP required) -->
-            <Border Style="{StaticResource Card}" Margin="0,0,0,20"
-                    Visibility="{Binding IsDeletePanelOpen, Converter={StaticResource BoolToVisibility}}">
-                <StackPanel>
-                    <TextBlock Style="{StaticResource Text.CardTitle}"
-                               Text="{Binding DeletingWorkspace.Title, StringFormat='Permanently delete &quot;{0}&quot;?'}" />
-                    <TextBlock Style="{StaticResource Text.BodySecondary}" Margin="0,4,0,12"
-                               Text="Archiving is recommended for non-destructive removal. Permanent deletion removes the workspace record and requires fresh 6-digit TOTP verification. Create a cloud backup before deleting if you want a restorable copy." />
-
-                    <controls:InfoBar Severity="Error" Margin="0,0,0,12" Title="Deletion blocked"
-                                      Message="{Binding DeleteError}"
-                                      Visibility="{Binding DeleteError, Converter={StaticResource NullToVisibility}}" />
-
-                    <CheckBox Content="Preserve workspace files on disk (delete only the workspace database record)"
-                              IsChecked="{Binding KeepWorkspaceFilesOnDelete}" Margin="0,0,0,12" />
-
-                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Fresh 6-digit authenticator code *" />
-                    <TextBox Text="{Binding DeleteTotpInput, UpdateSourceTrigger=PropertyChanged}" MaxLength="8"
-                             MaxWidth="220" HorizontalAlignment="Left" Margin="0,0,0,14" />
-
-                    <StackPanel Orientation="Horizontal">
-                        <Button Style="{StaticResource Button.Danger}" Content="Permanently Delete Workspace"
-                                Command="{Binding ConfirmDeleteCommand}" Margin="0,0,8,0" />
-                        <Button Style="{StaticResource Button.Secondary}" Content="Cancel"
-                                Command="{Binding CancelDeleteCommand}" />
                     </StackPanel>
                 </StackPanel>
             </Border>
@@ -214,6 +217,9 @@
 
                                 <WrapPanel Grid.Row="2" Margin="0,0,0,14">
                                     <Border Style="{StaticResource Badge.Info}" Margin="0,0,6,4">
+                                        <TextBlock Text="{Binding DocumentTypeLabel}" />
+                                    </Border>
+                                    <Border Style="{StaticResource Badge.Info}" Margin="0,0,6,4">
                                         <TextBlock Text="{Binding ModeLabel}" />
                                     </Border>
                                     <Border Style="{StaticResource Badge}" Margin="0,0,6,4">
@@ -270,7 +276,8 @@
                       Visibility="{Binding IsListView, Converter={StaticResource BoolToVisibility}}">
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="2*" />
-                    <DataGridTextColumn Header="Mode" Binding="{Binding ModeLabel}" Width="110" />
+                    <DataGridTextColumn Header="Document Type" Binding="{Binding DocumentTypeLabel}" Width="160" />
+                    <DataGridTextColumn Header="Mode" Binding="{Binding ModeLabel}" Width="100" />
                     <DataGridTextColumn Header="Status" Binding="{Binding StatusLabel}" Width="90" />
                     <DataGridTextColumn Header="Storage" Binding="{Binding StorageText}" Width="100" />
                     <DataGridTextColumn Header="Last Opened" Binding="{Binding LastOpenedText}" Width="140" />
@@ -304,4 +311,63 @@
             </DataGrid>
         </StackPanel>
     </ScrollViewer>
+
+    <!-- Centered Modal Dialog for Permanent Workspace Deletion -->
+    <Grid Background="#88000000"
+          Visibility="{Binding IsDeletePanelOpen, Converter={StaticResource BoolToVisibility}}">
+        <Border Style="{StaticResource Card}" MaxWidth="520" Margin="24"
+                HorizontalAlignment="Center" VerticalAlignment="Center" Padding="24">
+            <StackPanel>
+                <TextBlock Style="{StaticResource Text.CardTitle}"
+                           Text="{Binding DeletingWorkspace.Title, StringFormat='Permanently delete &quot;{0}&quot;?'}"
+                           TextWrapping="Wrap" Margin="0,0,0,6" />
+                <TextBlock Style="{StaticResource Text.Body}" Foreground="{DynamicResource Brush.Danger}"
+                           Text="This action permanently deletes the local workspace, Research Starter, templates, sources, citations, drafts, diagrams, literature matrices, and version history. It cannot be undone."
+                           TextWrapping="Wrap" Margin="0,0,0,12" />
+
+                <!-- Non-destructive alternatives (Archive & Cloud Backup) -->
+                <Border Style="{StaticResource Panel.Inset}" Padding="10" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Text.BodyStrong}" Text="Safer alternatives" Margin="0,0,0,4" />
+                        <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,0,0,8"
+                                   Text="Archiving hides the workspace non-destructively so you can restore it anytime. For cloud-linked workspaces, local deletion never deletes remote cloud backups or other devices." />
+                        <WrapPanel>
+                            <Button Style="{StaticResource Button.Secondary}" Content="Archive Instead" Padding="10,4" Margin="0,0,8,2"
+                                    Command="{Binding ArchiveInsteadOfDeleteCommand}" />
+                            <Button Style="{StaticResource Button.Secondary}" Content="Sync / Back Up First" Padding="10,4" Margin="0,0,0,2"
+                                    Command="{Binding BackupBeforeDeleteCommand}"
+                                    Visibility="{Binding DeletingWorkspace.IsCloudSyncEnabled, Converter={StaticResource BoolToVisibility}}" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+
+                <controls:InfoBar Severity="Error" Margin="0,0,0,12" Title="Deletion verification"
+                                  Message="{Binding DeleteError}"
+                                  Visibility="{Binding DeleteError, Converter={StaticResource NullToVisibility}}" />
+
+                <CheckBox Content="Preserve workspace files on disk (delete only the local database record)"
+                          IsChecked="{Binding KeepWorkspaceFilesOnDelete}" Margin="0,0,0,4" />
+                <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="22,0,0,12"
+                           Text="Note: Preserving files on disk alone does not create a complete restorable Skilite Scholar project backup (database metadata, citations, and version history are removed)." />
+
+                <CheckBox Content="I understand permanent local deletion cannot be undone."
+                          IsChecked="{Binding ConfirmPermanentDeletionChecked}" FontWeight="SemiBold" Margin="0,0,0,12" />
+
+                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="{Binding DeleteVerificationLabel}" />
+                <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding DeleteVerificationHint}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                <TextBox Text="{Binding DeleteTotpInput, UpdateSourceTrigger=PropertyChanged}" MaxLength="12"
+                         Width="190" FontSize="15" HorizontalAlignment="Left" Margin="0,0,0,18"
+                         AutomationProperties.Name="Deletion verification input" />
+
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Style="{StaticResource Button.Secondary}" Content="Cancel" Padding="14,6" Margin="0,0,8,0"
+                            Command="{Binding CancelDeleteCommand}" />
+                    <Button Style="{StaticResource Button.Danger}" Content="Permanently Delete" Padding="14,6"
+                            IsEnabled="{Binding ConfirmPermanentDeletionChecked}"
+                            Command="{Binding ConfirmDeleteCommand}" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </Grid>
+    </Grid>
 </UserControl>

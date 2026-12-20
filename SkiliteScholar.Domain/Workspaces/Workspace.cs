@@ -23,6 +23,8 @@ public class Workspace
 
     public ResearchMode ResearchMode { get; set; } = ResearchMode.Hybrid;
 
+    public ResearchDocumentType DocumentType { get; set; } = ResearchDocumentType.FinalYearProjectReport;
+
     public WorkspaceStatus Status { get; set; } = WorkspaceStatus.Active;
 
     public DateTime CreatedUtc { get; set; }
@@ -40,7 +42,8 @@ public class Workspace
         string title,
         string? shortDescription,
         ResearchMode researchMode,
-        DateTime utcNow)
+        DateTime utcNow,
+        ResearchDocumentType documentType = ResearchDocumentType.FinalYearProjectReport)
     {
         if (ownerResearcherId == Guid.Empty)
         {
@@ -50,6 +53,7 @@ public class Workspace
         var validatedTitle = ValidateTitle(title);
         var validatedDescription = ValidateDescription(shortDescription);
         ValidateResearchMode(researchMode);
+        ValidateDocumentType(documentType);
 
         return new Workspace
         {
@@ -59,6 +63,7 @@ public class Workspace
             ShortDescription = validatedDescription,
             ResearchDiscipline = ResearchDiscipline.SoftwareDevelopment,
             ResearchMode = researchMode,
+            DocumentType = documentType,
             Status = WorkspaceStatus.Active,
             CreatedUtc = utcNow,
             UpdatedUtc = utcNow,
@@ -66,7 +71,12 @@ public class Workspace
         };
     }
 
-    public void UpdateDetails(string title, string? shortDescription, ResearchMode researchMode, DateTime utcNow)
+    public void UpdateDetails(
+        string title,
+        string? shortDescription,
+        ResearchMode researchMode,
+        DateTime utcNow,
+        ResearchDocumentType? documentType = null)
     {
         if (Status == WorkspaceStatus.Archived)
         {
@@ -77,6 +87,11 @@ public class Workspace
         ShortDescription = ValidateDescription(shortDescription);
         ValidateResearchMode(researchMode);
         ResearchMode = researchMode;
+        if (documentType.HasValue)
+        {
+            ValidateDocumentType(documentType.Value);
+            DocumentType = documentType.Value;
+        }
         UpdatedUtc = utcNow;
     }
 
@@ -156,6 +171,14 @@ public class Workspace
         if (!Enum.IsDefined(mode))
         {
             throw new ArgumentException("The selected research mode is not supported.", nameof(mode));
+        }
+    }
+
+    public static void ValidateDocumentType(ResearchDocumentType documentType)
+    {
+        if (!Enum.IsDefined(documentType))
+        {
+            throw new ArgumentException("The selected document type is not supported.", nameof(documentType));
         }
     }
 }

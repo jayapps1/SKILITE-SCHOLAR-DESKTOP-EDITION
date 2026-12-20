@@ -657,6 +657,7 @@
                                         <TextBlock Text="Generation Action" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,4" />
                                         <ComboBox ItemsSource="{Binding AvailableDraftActions}"
                                                   SelectedItem="{Binding SelectedDraftAction, Mode=TwoWay}"
+                                                  ItemTemplate="{StaticResource EnumDisplayItemTemplate}"
                                                   IsEnabled="{Binding CanEdit}"
                                                   Margin="0,0,0,8" />
 
@@ -668,11 +669,13 @@
                                             </Grid.ColumnDefinitions>
                                             <StackPanel Grid.Column="0">
                                                 <TextBlock Text="Writing Style" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,3" />
-                                                <ComboBox ItemsSource="{Binding WritingStyles}" SelectedItem="{Binding SelectedWritingStyle, Mode=TwoWay}" IsEnabled="{Binding CanEdit}" />
+                                                <ComboBox ItemsSource="{Binding WritingStyles}" SelectedItem="{Binding SelectedWritingStyle, Mode=TwoWay}"
+                                                          ItemTemplate="{StaticResource EnumDisplayItemTemplate}" IsEnabled="{Binding CanEdit}" />
                                             </StackPanel>
                                             <StackPanel Grid.Column="2">
                                                 <TextBlock Text="Depth" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,3" />
-                                                <ComboBox ItemsSource="{Binding WritingDepths}" SelectedItem="{Binding SelectedWritingDepth, Mode=TwoWay}" IsEnabled="{Binding CanEdit}" />
+                                                <ComboBox ItemsSource="{Binding WritingDepths}" SelectedItem="{Binding SelectedWritingDepth, Mode=TwoWay}"
+                                                          ItemTemplate="{StaticResource EnumDisplayItemTemplate}" IsEnabled="{Binding CanEdit}" />
                                             </StackPanel>
                                         </Grid>
 
@@ -684,7 +687,8 @@
                                             </Grid.ColumnDefinitions>
                                             <StackPanel Grid.Column="0">
                                                 <TextBlock Text="Source Scope" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,3" />
-                                                <ComboBox ItemsSource="{Binding SourceScopes}" SelectedItem="{Binding SelectedSourceScope, Mode=TwoWay}" IsEnabled="{Binding CanEdit}" />
+                                                <ComboBox ItemsSource="{Binding SourceScopes}" SelectedItem="{Binding SelectedSourceScope, Mode=TwoWay}"
+                                                          ItemTemplate="{StaticResource EnumDisplayItemTemplate}" IsEnabled="{Binding CanEdit}" />
                                             </StackPanel>
                                             <StackPanel Grid.Column="2">
                                                 <TextBlock Text="Target Words" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,3" />
@@ -700,7 +704,8 @@
                                             </Grid.ColumnDefinitions>
                                             <StackPanel Grid.Column="0">
                                                 <TextBlock Text="Retrieval Mode" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,3" />
-                                                <ComboBox ItemsSource="{Binding RetrievalModes}" SelectedItem="{Binding SelectedRetrievalMode, Mode=TwoWay}" IsEnabled="{Binding CanEdit}" />
+                                                <ComboBox ItemsSource="{Binding RetrievalModes}" SelectedItem="{Binding SelectedRetrievalMode, Mode=TwoWay}"
+                                                          ItemTemplate="{StaticResource EnumDisplayItemTemplate}" IsEnabled="{Binding CanEdit}" />
                                             </StackPanel>
                                             <StackPanel Grid.Column="2">
                                                 <TextBlock Text="AI Provider" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,3" />
@@ -946,6 +951,7 @@
                                        Margin="0,0,0,6" />
                             <ComboBox ItemsSource="{Binding CompletionStatuses}"
                                       SelectedItem="{Binding SelectedSectionStatus, Mode=TwoWay}"
+                                      ItemTemplate="{StaticResource EnumDisplayItemTemplate}"
                                       SelectionChanged="OnSectionStatusSelectionChanged"
                                       IsEnabled="{Binding CanEdit}"
                                       Margin="0,0,0,16" />

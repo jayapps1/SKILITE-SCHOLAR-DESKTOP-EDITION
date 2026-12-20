@@ -190,7 +190,8 @@ public sealed class ResearchContextEngine(
             ActiveProviderDisplayName: activeProviderName,
             ActiveProviderModeLabel: activeProviderModeLabel,
             ProviderReadinessMessage: providerReadinessMessage,
-            ActiveProviderProfileId: activeProfileId);
+            ActiveProviderProfileId: activeProfileId,
+            DocumentType: wsDto.DocumentType);
     }
 
     private async Task<(AiProviderKind Kind, string ModelId, bool IsReady, string ProviderName, string ModeLabel, string? ReadinessMessage, Guid? ProfileId)>
