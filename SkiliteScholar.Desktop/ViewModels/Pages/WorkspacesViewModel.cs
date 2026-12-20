@@ -210,8 +210,7 @@ public sealed partial class WorkspacesViewModel : PageViewModel
     public bool IsCreatingNewWorkspace => EditingWorkspaceId is null;
 
     public string EditorReviewSummary =>
-        $"{(string.IsNullOrWhiteSpace(EditorTitle) ? "Untitled Workspace" : EditorTitle.Trim())} · {EditorDocumentType?.Label} · {EditorResearchMode?.Label}" +
-        (IsCreatingNewWorkspace ? $" · Template: {EditorTemplateChoice?.Label}" : string.Empty);
+        $"{(string.IsNullOrWhiteSpace(EditorTitle) ? "Untitled Workspace" : EditorTitle.Trim())} · {EditorDocumentType?.Label} · {EditorResearchMode?.Label}";
 
     [ObservableProperty]
     public partial string? EditorError { get; set; }
@@ -370,42 +369,18 @@ public sealed partial class WorkspacesViewModel : PageViewModel
         {
             if (EditingWorkspaceId is null)
             {
+                // Allow creating a workspace without requiring a template upfront; guide user to Templates and Research Starter afterwards.
                 var created = await _workspaceService.CreateAsync(new CreateWorkspaceRequest(
                     EditorTitle,
                     EditorDescription,
                     EditorResearchMode.Value,
                     EditorDocumentType.Value));
 
-                var openTemplatesAfter = false;
-                if (_templateService is not null)
-                {
-                    if (EditorTemplateChoice.Value == WorkspaceTemplateChoice.BuiltIn)
-                    {
-                        await _templateService.CreateFromBuiltInAsync(created.Id, activateImmediately: true);
-                    }
-                    else if (EditorTemplateChoice.Value == WorkspaceTemplateChoice.Manual)
-                    {
-                        await _templateService.CreateManualDraftAsync(
-                            created.Id,
-                            $"{EditorDocumentType.Label} Manual Template",
-                            $"Manually structured {EditorDocumentType.Label} template.");
-                        openTemplatesAfter = true;
-                    }
-                    else if (EditorTemplateChoice.Value == WorkspaceTemplateChoice.UploadInstitutional)
-                    {
-                        openTemplatesAfter = true;
-                    }
-                }
-
                 IsEditorOpen = false;
                 RecentlyCreatedTitle = created.Title;
-                _notifications.ShowSuccess("Workspace created", $"\"{created.Title}\" ({EditorDocumentType.Label}) is now your active workspace.");
+                _notifications.ShowSuccess("Workspace created", $"\"{created.Title}\" ({EditorDocumentType.Label}) is now active. Next: import or choose a template, then complete Research Starter.");
 
                 await LoadAsync();
-                if (openTemplatesAfter)
-                {
-                    _navigationService.NavigateTo(AppRoutes.ResearchTemplates);
-                }
                 return;
             }
             else
@@ -431,6 +406,13 @@ public sealed partial class WorkspacesViewModel : PageViewModel
             _logger.LogError(ex, "Failed to save workspace");
             EditorError = "Workspace could not be saved. Check the log files for details.";
         }
+    }
+
+    [RelayCommand]
+    private void GoToResearchTemplates()
+    {
+        RecentlyCreatedTitle = null;
+        _navigationService.NavigateTo(AppRoutes.ResearchTemplates);
     }
 
     [RelayCommand]

@@ -36,6 +36,12 @@ public class ResearchCustomField
 
     public bool IncludeInAiContext { get; set; } = true;
 
+    /// <summary>
+    /// Optional stable template section identifier for subsection-specific custom fields.
+    /// Null indicates a workspace-level custom field.
+    /// </summary>
+    public Guid? TargetTemplateSectionId { get; set; }
+
     public CustomFieldStatus Status { get; set; } = CustomFieldStatus.Active;
 
     public DateTime CreatedUtc { get; set; }

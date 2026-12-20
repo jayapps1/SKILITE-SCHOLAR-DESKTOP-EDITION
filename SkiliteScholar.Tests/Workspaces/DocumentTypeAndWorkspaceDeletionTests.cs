@@ -305,7 +305,8 @@ public sealed class DocumentTypeAndWorkspaceDeletionTests
         Assert.DoesNotContain("Title=\"Deletion verification\"", wsXaml);
         Assert.Contains("Key.Escape", wsCodeBehind);
         Assert.Contains("EditorDocumentType", wsXaml);
-        Assert.Contains("EditorTemplateChoice", wsXaml);
+        Assert.Contains("GoToResearchTemplatesCommand", wsXaml);
+        Assert.DoesNotContain("EditorTemplateChoice", wsXaml);
         Assert.Contains("EnumDisplayItemTemplate", writerXaml);
     }
 }

@@ -76,7 +76,7 @@
                                Foreground="{DynamicResource Brush.Text.Primary}"
                                FontSize="12.5"
                                FontWeight="Medium"
-                               TextTrimming="CharacterEllipsis"
+                               TextWrapping="Wrap"
                                ToolTip="{Binding DisplayHeading}" />
                     <TextBlock Text="{Binding StatusBadgeText}"
                                Foreground="{DynamicResource Brush.Text.Secondary}"
@@ -279,9 +279,11 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <!-- LEFT PANEL: Template-Driven Document Outline -->
+                <!-- LEFT PANEL: Resizable Hierarchical Template-Driven Document Outline -->
                 <Border Grid.Column="0"
-                        Width="265"
+                        Width="290"
+                        MinWidth="230"
+                        MaxWidth="440"
                         Visibility="{Binding IsLeftPanelExpanded, Converter={StaticResource BoolToVisibility}}"
                         Background="{DynamicResource Brush.Surface}"
                         BorderBrush="{DynamicResource Brush.Border}"
@@ -293,25 +295,32 @@
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
-                        <Border Grid.Row="0" Padding="12,10" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,0,1">
-                            <Grid>
+                        <Border Grid.Row="0" Padding="10,8" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,0,1">
+                            <DockPanel LastChildFill="True">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <Button Content="+" Style="{StaticResource WriterToolbarButton}" Padding="5,2"
+                                            Command="{Binding ExpandAllOutlineCommand}" ToolTip="Expand all chapters and subsections" />
+                                    <Button Content="−" Style="{StaticResource WriterToolbarButton}" Padding="5,2"
+                                            Command="{Binding CollapseAllOutlineCommand}" ToolTip="Collapse all chapters" />
+                                    <Button Content="Sync"
+                                            Style="{StaticResource WriterToolbarButton}"
+                                            Command="{Binding SyncWithTemplateCommand}"
+                                            ToolTip="Check for template updates" />
+                                </StackPanel>
                                 <TextBlock Text="Document Outline"
                                            FontWeight="SemiBold"
                                            FontSize="13"
                                            Foreground="{DynamicResource Brush.Text.Primary}"
                                            VerticalAlignment="Center" />
-                                <Button Content="Sync"
-                                        Style="{StaticResource WriterToolbarButton}"
-                                        HorizontalAlignment="Right"
-                                        Command="{Binding SyncWithTemplateCommand}"
-                                        ToolTip="Check for template updates" />
-                            </Grid>
+                            </DockPanel>
                         </Border>
 
                         <TreeView x:Name="OutlineTreeView"
                                   Grid.Row="1"
                                   ItemsSource="{Binding OutlineRoots}"
                                   ItemTemplate="{StaticResource OutlineNodeTemplate}"
+                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                  ScrollViewer.VerticalScrollBarVisibility="Auto"
                                   Background="Transparent"
                                   BorderThickness="0"
                                   Padding="6"

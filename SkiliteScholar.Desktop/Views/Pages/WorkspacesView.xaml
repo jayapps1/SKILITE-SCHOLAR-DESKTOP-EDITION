@@ -29,17 +29,19 @@
                 </StackPanel>
             </controls:PageHeader>
 
-            <!-- Post-creation Research Starter offer -->
+            <!-- Post-creation Guided Next Steps (Step 1: Workspace Ready -> Step 2: Import/Choose Template -> Step 3: Research Starter) -->
             <controls:InfoBar Severity="Success" Margin="0,0,0,16"
-                              Title="Workspace created and selected"
-                              Message="{Binding RecentlyCreatedTitle, StringFormat='&quot;{0}&quot; is now active. You can open the Research Starter module or continue organising workspaces.'}"
+                              Title="Workspace created — Next: Choose or Import Template, then complete Research Starter"
+                              Message="{Binding RecentlyCreatedTitle, StringFormat='&quot;{0}&quot; is now active without requiring a template upfront. Import your institutional PDF/DOCX template or select a built-in template, then complete the Research Starter at your own pace.'}"
                               Visibility="{Binding RecentlyCreatedTitle, Converter={StaticResource NullToVisibility}}">
-                <StackPanel Orientation="Horizontal">
-                    <Button Style="{StaticResource Button.Primary}" Content="Open Research Starter"
-                            Command="{Binding GoToResearchStarterCommand}" Margin="0,0,8,0" />
-                    <Button Style="{StaticResource Button.Secondary}" Content="Dismiss"
-                            Command="{Binding DismissCreatedBannerCommand}" />
-                </StackPanel>
+                <WrapPanel>
+                    <Button Style="{StaticResource Button.Primary}" Content="1. Choose / Import Template"
+                            Command="{Binding GoToResearchTemplatesCommand}" Margin="0,0,8,2" />
+                    <Button Style="{StaticResource Button.Secondary}" Content="2. Open Research Starter"
+                            Command="{Binding GoToResearchStarterCommand}" Margin="0,0,8,2" />
+                    <Button Style="{StaticResource Button.Ghost}" Content="Dismiss"
+                            Command="{Binding DismissCreatedBannerCommand}" Margin="0,0,0,2" />
+                </WrapPanel>
             </controls:InfoBar>
 
             <!-- Dismissible Error banner -->
@@ -97,20 +99,13 @@
                         </StackPanel>
                     </controls:ResponsiveUniformGrid>
 
-                    <!-- 4. Template Selection (when creating a new workspace) -->
-                    <StackPanel Margin="0,0,0,14" Visibility="{Binding IsCreatingNewWorkspace, Converter={StaticResource BoolToVisibility}}">
-                        <TextBlock Style="{StaticResource Text.Overline}" Text="4. TEMPLATE SELECTION *" Margin="0,0,0,6" />
-                        <ComboBox ItemsSource="{Binding TemplateChoices}" SelectedItem="{Binding EditorTemplateChoice}"
-                                  DisplayMemberPath="Label" AutomationProperties.Name="Template selection" />
-                        <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding EditorTemplateChoice.Description}"
-                                   TextWrapping="Wrap" Margin="0,4,0,0" />
-                    </StackPanel>
-
-                    <!-- 5. Review Summary -->
+                    <!-- Review Summary (No template required during workspace creation) -->
                     <Border Style="{StaticResource Panel.Inset}" Padding="10" Margin="0,0,0,16">
                         <StackPanel>
-                            <TextBlock Style="{StaticResource Text.Overline}" Text="5. REVIEW SUMMARY" Margin="0,0,0,4" />
+                            <TextBlock Style="{StaticResource Text.Overline}" Text="REVIEW SUMMARY" Margin="0,0,0,4" />
                             <TextBlock Style="{StaticResource Text.Body}" Text="{Binding EditorReviewSummary}" TextWrapping="Wrap" />
+                            <TextBlock Style="{StaticResource Text.Caption}" Margin="0,4,0,0" TextWrapping="Wrap"
+                                       Text="You can import an institutional PDF/DOCX template or choose a built-in structure right after creating this workspace." />
                         </StackPanel>
                     </Border>
 

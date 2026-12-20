@@ -33,7 +33,35 @@ public sealed record ResearchCustomFieldDto(
     int DisplayOrder,
     bool IncludeInAiContext,
     CustomFieldStatus Status,
-    IReadOnlyList<ResearchCustomFieldOptionDto> Options);
+    IReadOnlyList<ResearchCustomFieldOptionDto> Options,
+    Guid? TargetTemplateSectionId = null);
+
+/// <summary>
+/// Expanded structured research, methodology, software engineering, implementation status,
+/// and project-specific academic metadata persisted alongside the core Research Starter.
+/// </summary>
+public sealed record ResearchStarterExtendedProfileDto(
+    string? BackgroundOfStudy = null,
+    string? Delimitations = null,
+    string? StudyArea = null,
+    string? TargetPopulation = null,
+    string? ResearchMethodology = null,
+    string? DataCollectionMethods = null,
+    string? SoftwareDevelopmentMethodology = null,
+    string? TechnologyStack = null,
+    string? SystemArchitecture = null,
+    string? FunctionalRequirementsSummary = null,
+    string? NonFunctionalRequirementsSummary = null,
+    ProjectImplementationStatus ImplementationStatus = ProjectImplementationStatus.Proposed,
+    string? ImplementationEvaluationNotes = null,
+    string? ProjectInstitution = null,
+    string? ProjectDepartment = null,
+    string? ProjectProgramme = null,
+    string? ProjectAcademicLevel = null,
+    string? PreferredCitationStyle = null)
+{
+    public static ResearchStarterExtendedProfileDto Empty { get; } = new();
+}
 
 public sealed record WritingPreferencesDto(
     string PreferredLanguage,
@@ -80,7 +108,8 @@ public sealed record ResearchStarterDto(
     IReadOnlyList<ResearchObjectiveDto> Objectives,
     IReadOnlyList<ResearchQuestionDto> Questions,
     IReadOnlyList<ResearchCustomFieldDto> CustomFields,
-    ResearchStarterReadiness Readiness);
+    ResearchStarterReadiness Readiness,
+    ResearchStarterExtendedProfileDto? ExtendedProfile = null);
 
 public sealed record SaveResearchStarterRequest(
     string ProjectTitle,
@@ -104,14 +133,16 @@ public sealed record SaveResearchStarterRequest(
     WritingPreferencesDto WritingPreferences,
     IReadOnlyList<ResearchObjectiveDto> Objectives,
     IReadOnlyList<ResearchQuestionDto> Questions,
-    IReadOnlyList<ResearchCustomFieldDto> CustomFields);
+    IReadOnlyList<ResearchCustomFieldDto> CustomFields,
+    ResearchStarterExtendedProfileDto? ExtendedProfile = null);
 
 public sealed record ContextCustomFieldEntry(
     Guid FieldId,
     string Name,
     CustomFieldType FieldType,
     string? Value,
-    bool IsMissing);
+    bool IsMissing,
+    Guid? TargetTemplateSectionId = null);
 
 /// <summary>
 /// Immutable, read-only local project context snapshot prepared for future AI and template modules.
@@ -144,7 +175,8 @@ public sealed record ResearchStarterContextSnapshot(
     IReadOnlyList<ContextCustomFieldEntry> IncludedCustomFields,
     WritingPreferencesDto WritingPreferences,
     IReadOnlyList<string> MissingInformationWarnings,
-    DateTime GeneratedUtc);
+    DateTime GeneratedUtc,
+    ResearchStarterExtendedProfileDto? ExtendedProfile = null);
 
 public interface IResearchStarterService
 {

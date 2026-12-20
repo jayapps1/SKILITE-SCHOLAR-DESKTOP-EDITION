@@ -56,7 +56,8 @@ public sealed class ResearchStarterContextService(
                         f.Name,
                         f.FieldType,
                         FormatFieldValue(f.FieldType, f.SerializedValue),
-                        IsMissing: string.IsNullOrWhiteSpace(f.SerializedValue)))
+                        IsMissing: string.IsNullOrWhiteSpace(f.SerializedValue),
+                        f.TargetTemplateSectionId))
                     .ToList();
 
                 var warnings = new List<string>(starter.Readiness.MissingRequirements);
@@ -97,7 +98,8 @@ public sealed class ResearchStarterContextService(
                     IncludedCustomFields: includedFields,
                     WritingPreferences: starter.WritingPreferences,
                     MissingInformationWarnings: warnings,
-                    GeneratedUtc: timeProvider.GetUtcNow().UtcDateTime);
+                    GeneratedUtc: timeProvider.GetUtcNow().UtcDateTime,
+                    ExtendedProfile: starter.ExtendedProfile ?? ResearchStarterExtendedProfileDto.Empty);
             },
             new MemoryCacheEntryOptions
             {

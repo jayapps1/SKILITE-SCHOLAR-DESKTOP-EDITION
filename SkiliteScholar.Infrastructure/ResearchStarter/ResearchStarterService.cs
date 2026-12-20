@@ -234,6 +234,28 @@ public sealed class ResearchStarterService(
 
             starter.LastCompletedStep = Math.Clamp(request.LastCompletedStep, 1, 6);
 
+            if (request.ExtendedProfile is { } ext)
+            {
+                starter.BackgroundOfStudy = Clean(ext.BackgroundOfStudy, 4000);
+                starter.Delimitations = Clean(ext.Delimitations, 2500);
+                starter.StudyArea = Clean(ext.StudyArea, 600);
+                starter.TargetPopulation = Clean(ext.TargetPopulation, 600);
+                starter.ResearchMethodology = Clean(ext.ResearchMethodology, 2500);
+                starter.DataCollectionMethods = Clean(ext.DataCollectionMethods, 2000);
+                starter.SoftwareDevelopmentMethodology = Clean(ext.SoftwareDevelopmentMethodology, 1500);
+                starter.TechnologyStack = Clean(ext.TechnologyStack, 1500);
+                starter.SystemArchitecture = Clean(ext.SystemArchitecture, 2500);
+                starter.FunctionalRequirementsSummary = Clean(ext.FunctionalRequirementsSummary, 3000);
+                starter.NonFunctionalRequirementsSummary = Clean(ext.NonFunctionalRequirementsSummary, 3000);
+                starter.ImplementationStatus = Enum.IsDefined(ext.ImplementationStatus) ? ext.ImplementationStatus : ProjectImplementationStatus.Proposed;
+                starter.ImplementationEvaluationNotes = Clean(ext.ImplementationEvaluationNotes, 3000);
+                starter.ProjectInstitution = Clean(ext.ProjectInstitution, 240);
+                starter.ProjectDepartment = Clean(ext.ProjectDepartment, 240);
+                starter.ProjectProgramme = Clean(ext.ProjectProgramme, 240);
+                starter.ProjectAcademicLevel = Clean(ext.ProjectAcademicLevel, 120);
+                starter.PreferredCitationStyle = Clean(ext.PreferredCitationStyle, 60);
+            }
+
             var wp = request.WritingPreferences ?? WritingPreferencesDto.Default;
             starter.WritingPreferences.PreferredLanguage = string.IsNullOrWhiteSpace(wp.PreferredLanguage)
                 ? "English"
@@ -445,6 +467,7 @@ public sealed class ResearchStarterService(
                 entity.IsRequired = dto.IsRequired;
                 entity.DisplayOrder = i;
                 entity.IncludeInAiContext = dto.IncludeInAiContext;
+                entity.TargetTemplateSectionId = dto.TargetTemplateSectionId;
                 entity.Status = dto.Status;
                 entity.UpdatedUtc = utcNow;
 
@@ -469,6 +492,7 @@ public sealed class ResearchStarterService(
                     IsRequired = dto.IsRequired,
                     DisplayOrder = i,
                     IncludeInAiContext = dto.IncludeInAiContext,
+                    TargetTemplateSectionId = dto.TargetTemplateSectionId,
                     Status = dto.Status,
                     CreatedUtc = utcNow,
                     UpdatedUtc = utcNow
@@ -617,7 +641,8 @@ public sealed class ResearchStarterService(
                 f.Status,
                 f.Options.OrderBy(o => o.DisplayOrder)
                     .Select(o => new ResearchCustomFieldOptionDto(o.Id, o.Label, o.DisplayOrder))
-                    .ToList()))
+                    .ToList(),
+                f.TargetTemplateSectionId))
             .ToList();
 
         var wp = entity.WritingPreferences ?? ResearchWritingPreferences.CreateDefault();
@@ -658,7 +683,26 @@ public sealed class ResearchStarterService(
             objectives,
             questions,
             fields,
-            entity.EvaluateReadiness());
+            entity.EvaluateReadiness(),
+            new ResearchStarterExtendedProfileDto(
+                entity.BackgroundOfStudy,
+                entity.Delimitations,
+                entity.StudyArea,
+                entity.TargetPopulation,
+                entity.ResearchMethodology,
+                entity.DataCollectionMethods,
+                entity.SoftwareDevelopmentMethodology,
+                entity.TechnologyStack,
+                entity.SystemArchitecture,
+                entity.FunctionalRequirementsSummary,
+                entity.NonFunctionalRequirementsSummary,
+                entity.ImplementationStatus,
+                entity.ImplementationEvaluationNotes,
+                entity.ProjectInstitution,
+                entity.ProjectDepartment,
+                entity.ProjectProgramme,
+                entity.ProjectAcademicLevel,
+                entity.PreferredCitationStyle));
     }
 
     private static string? Clean(string? value, int maxLength)

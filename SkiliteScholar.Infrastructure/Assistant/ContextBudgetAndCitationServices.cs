@@ -4,6 +4,8 @@ using SkiliteScholar.Application.Assistant;
 using SkiliteScholar.Application.Retrieval;
 using SkiliteScholar.Application.Sources;
 using SkiliteScholar.Domain.Assistant;
+using SkiliteScholar.Domain.ResearchStarter;
+using SkiliteScholar.Domain.Templates;
 using SkiliteScholar.Domain.Workspaces;
 
 namespace SkiliteScholar.Infrastructure.Assistant;
@@ -142,12 +144,31 @@ public sealed class ResearchPromptBuilder(IContextBudgetService budgetService) :
 
         var usr = new StringBuilder();
 
-        // Confirmed Project Context
+        // Confirmed Project Context (section-aware selection + implementation-status honesty)
         if (context.StarterContext is { } st)
         {
+            var ext = st.ExtendedProfile;
+            var secCls = context.SectionContext?.Classification;
+            var activeSecId = context.SectionContext?.SelectedSectionId;
+
             usr.AppendLine("<CONFIRMED_PROJECT_CONTEXT>");
             usr.AppendLine($"Topic: {st.ProjectTitle}");
             if (!string.IsNullOrWhiteSpace(st.ProjectDescription)) usr.AppendLine($"Description: {st.ProjectDescription}");
+            if (ext is not null)
+            {
+                usr.AppendLine($"Implementation & Evaluation Status: {ProjectImplementationStatusMetadata.GetDisplayName(ext.ImplementationStatus)}");
+                if (!ProjectImplementationStatusMetadata.HasCompletedImplementation(ext.ImplementationStatus))
+                {
+                    usr.AppendLine("TRUTHFULNESS GUARD: Project implementation/evaluation is NOT yet completed. Use proposed/in-progress framing and NEVER fabricate completed test results, questionnaire responses, screenshots, or metrics.");
+                }
+                if (!string.IsNullOrWhiteSpace(ext.PreferredCitationStyle)) usr.AppendLine($"Preferred Citation Style: {ext.PreferredCitationStyle}");
+            }
+
+            if (secCls is null or SectionClassification.Background or SectionClassification.Chapter or SectionClassification.ProblemStatement or SectionClassification.Custom)
+            {
+                if (!string.IsNullOrWhiteSpace(ext?.BackgroundOfStudy)) usr.AppendLine($"Background of Study: {ext.BackgroundOfStudy}");
+            }
+
             if (!string.IsNullOrWhiteSpace(st.ProblemDescription)) usr.AppendLine($"Problem Notes: {st.ProblemDescription}");
             if (!string.IsNullOrWhiteSpace(st.ProposedSolution)) usr.AppendLine($"Proposed Solution: {st.ProposedSolution}");
             if (!string.IsNullOrWhiteSpace(st.ResearchAim)) usr.AppendLine($"Research Aim: {st.ResearchAim}");
@@ -163,10 +184,34 @@ public sealed class ResearchPromptBuilder(IContextBudgetService budgetService) :
             }
             if (!string.IsNullOrWhiteSpace(st.Scope)) usr.AppendLine($"Scope: {st.Scope}");
             if (!string.IsNullOrWhiteSpace(st.Limitations)) usr.AppendLine($"Limitations: {st.Limitations}");
-            if (st.IncludedCustomFields.Count > 0)
+            if (!string.IsNullOrWhiteSpace(ext?.Delimitations)) usr.AppendLine($"Delimitations: {ext.Delimitations}");
+            if (!string.IsNullOrWhiteSpace(ext?.StudyArea)) usr.AppendLine($"Study Area: {ext.StudyArea}");
+            if (!string.IsNullOrWhiteSpace(ext?.TargetPopulation)) usr.AppendLine($"Target Population: {ext.TargetPopulation}");
+
+            // Section-aware methodology, architecture, and implementation details
+            var includeTech = secCls is null or SectionClassification.Methodology or SectionClassification.SystemArchitecture
+                or SectionClassification.DatabaseDesign or SectionClassification.Implementation or SectionClassification.Testing
+                or SectionClassification.Results or SectionClassification.Chapter;
+            if (includeTech && ext is not null)
             {
-                usr.AppendLine("Project Technical Fields:");
-                foreach (var f in st.IncludedCustomFields) usr.AppendLine($"  - {f.Name}: {f.Value}");
+                if (!string.IsNullOrWhiteSpace(ext.ResearchMethodology)) usr.AppendLine($"Research Methodology: {ext.ResearchMethodology}");
+                if (!string.IsNullOrWhiteSpace(ext.DataCollectionMethods)) usr.AppendLine($"Data Collection Methods: {ext.DataCollectionMethods}");
+                if (!string.IsNullOrWhiteSpace(ext.SoftwareDevelopmentMethodology)) usr.AppendLine($"Software Development Methodology: {ext.SoftwareDevelopmentMethodology}");
+                if (!string.IsNullOrWhiteSpace(ext.TechnologyStack)) usr.AppendLine($"Technology Stack: {ext.TechnologyStack}");
+                if (!string.IsNullOrWhiteSpace(ext.SystemArchitecture)) usr.AppendLine($"System Architecture: {ext.SystemArchitecture}");
+                if (!string.IsNullOrWhiteSpace(ext.FunctionalRequirementsSummary)) usr.AppendLine($"Functional Requirements: {ext.FunctionalRequirementsSummary}");
+                if (!string.IsNullOrWhiteSpace(ext.NonFunctionalRequirementsSummary)) usr.AppendLine($"Non-Functional Requirements: {ext.NonFunctionalRequirementsSummary}");
+                if (!string.IsNullOrWhiteSpace(ext.ImplementationEvaluationNotes)) usr.AppendLine($"Confirmed Implementation/Evaluation Notes: {ext.ImplementationEvaluationNotes}");
+            }
+
+            // Include workspace-level custom fields AND subsection-specific custom fields for the active section
+            var applicableFields = st.IncludedCustomFields
+                .Where(f => !f.IsMissing && (f.TargetTemplateSectionId is null || (activeSecId.HasValue && f.TargetTemplateSectionId == activeSecId)))
+                .ToList();
+            if (applicableFields.Count > 0)
+            {
+                usr.AppendLine("Applicable Project & Subsection Custom Fields:");
+                foreach (var f in applicableFields) usr.AppendLine($"  - {f.Name}: {f.Value}");
             }
             usr.AppendLine("</CONFIRMED_PROJECT_CONTEXT>");
             usr.AppendLine();

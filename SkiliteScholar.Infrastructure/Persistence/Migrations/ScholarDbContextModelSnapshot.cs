@@ -1769,6 +1769,9 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("TargetTemplateSectionId")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("UpdatedUtc")
                         .HasColumnType("TEXT");
 
@@ -1888,6 +1891,10 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                         .HasMaxLength(3000)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("BackgroundOfStudy")
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("ConcurrencyVersion")
                         .IsConcurrencyToken()
                         .HasColumnType("INTEGER");
@@ -1902,6 +1909,14 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                         .HasMaxLength(3000)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("DataCollectionMethods")
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Delimitations")
+                        .HasMaxLength(2500)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("ExistingSituation")
                         .HasMaxLength(3000)
                         .HasColumnType("TEXT");
@@ -1910,6 +1925,21 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                         .HasMaxLength(3000)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("FunctionalRequirementsSummary")
+                        .HasMaxLength(3000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ImplementationEvaluationNotes")
+                        .HasMaxLength(3000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ImplementationStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("Proposed");
+
                     b.Property<int>("LastCompletedStep")
                         .HasColumnType("INTEGER");
 
@@ -1917,12 +1947,36 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                         .HasMaxLength(3000)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("NonFunctionalRequirementsSummary")
+                        .HasMaxLength(3000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PreferredCitationStyle")
+                        .HasMaxLength(60)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("ProblemDescription")
                         .HasMaxLength(4000)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ProjectAcademicLevel")
+                        .HasMaxLength(120)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ProjectDepartment")
+                        .HasMaxLength(240)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("ProjectDescription")
                         .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ProjectInstitution")
+                        .HasMaxLength(240)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ProjectProgramme")
+                        .HasMaxLength(240)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("ProjectTitle")
@@ -1946,6 +2000,10 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ResearchMethodology")
+                        .HasMaxLength(2500)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Scope")
                         .HasMaxLength(3000)
                         .HasColumnType("TEXT");
@@ -1954,13 +2012,33 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                         .HasMaxLength(3000)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("SoftwareDevelopmentMethodology")
+                        .HasMaxLength(1500)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(24)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("StudyArea")
+                        .HasMaxLength(600)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SystemArchitecture")
+                        .HasMaxLength(2500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TargetPopulation")
+                        .HasMaxLength(600)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("TargetUsers")
                         .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TechnologyStack")
+                        .HasMaxLength(1500)
                         .HasColumnType("TEXT");
 
                     b.Property<DateTime>("UpdatedUtc")

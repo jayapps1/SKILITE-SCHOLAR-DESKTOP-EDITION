@@ -30,8 +30,31 @@ public sealed class ResearchStarterConfiguration : IEntityTypeConfiguration<Doma
         builder.Property(s => s.ResearchAim).HasMaxLength(2000);
         builder.Property(s => s.Scope).HasMaxLength(3000);
         builder.Property(s => s.Limitations).HasMaxLength(3000);
+        builder.Property(s => s.Delimitations).HasMaxLength(2500);
         builder.Property(s => s.Assumptions).HasMaxLength(3000);
         builder.Property(s => s.ExpectedOutcomes).HasMaxLength(3000);
+
+        builder.Property(s => s.BackgroundOfStudy).HasMaxLength(4000);
+        builder.Property(s => s.StudyArea).HasMaxLength(600);
+        builder.Property(s => s.TargetPopulation).HasMaxLength(600);
+        builder.Property(s => s.ResearchMethodology).HasMaxLength(2500);
+        builder.Property(s => s.DataCollectionMethods).HasMaxLength(2000);
+        builder.Property(s => s.SoftwareDevelopmentMethodology).HasMaxLength(1500);
+        builder.Property(s => s.TechnologyStack).HasMaxLength(1500);
+        builder.Property(s => s.SystemArchitecture).HasMaxLength(2500);
+        builder.Property(s => s.FunctionalRequirementsSummary).HasMaxLength(3000);
+        builder.Property(s => s.NonFunctionalRequirementsSummary).HasMaxLength(3000);
+        builder.Property(s => s.ImplementationStatus)
+            .HasConversion<string>()
+            .HasMaxLength(32)
+            .HasDefaultValue(ProjectImplementationStatus.Proposed)
+            .IsRequired();
+        builder.Property(s => s.ImplementationEvaluationNotes).HasMaxLength(3000);
+        builder.Property(s => s.ProjectInstitution).HasMaxLength(240);
+        builder.Property(s => s.ProjectDepartment).HasMaxLength(240);
+        builder.Property(s => s.ProjectProgramme).HasMaxLength(240);
+        builder.Property(s => s.ProjectAcademicLevel).HasMaxLength(120);
+        builder.Property(s => s.PreferredCitationStyle).HasMaxLength(60);
 
         builder.Property(s => s.Status).HasConversion<string>().HasMaxLength(24).IsRequired();
         builder.Property(s => s.ConcurrencyVersion).IsConcurrencyToken();

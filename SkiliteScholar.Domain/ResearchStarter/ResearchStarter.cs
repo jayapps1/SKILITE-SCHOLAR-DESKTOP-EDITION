@@ -48,9 +48,47 @@ public class ResearchStarter
 
     public string? Limitations { get; set; }
 
+    public string? Delimitations { get; set; }
+
     public string? Assumptions { get; set; }
 
     public string? ExpectedOutcomes { get; set; }
+
+    // Expanded Structured Research & Software Engineering Context (nullable additive columns)
+    public string? BackgroundOfStudy { get; set; }
+
+    public string? StudyArea { get; set; }
+
+    public string? TargetPopulation { get; set; }
+
+    public string? ResearchMethodology { get; set; }
+
+    public string? DataCollectionMethods { get; set; }
+
+    public string? SoftwareDevelopmentMethodology { get; set; }
+
+    public string? TechnologyStack { get; set; }
+
+    public string? SystemArchitecture { get; set; }
+
+    public string? FunctionalRequirementsSummary { get; set; }
+
+    public string? NonFunctionalRequirementsSummary { get; set; }
+
+    public ProjectImplementationStatus ImplementationStatus { get; set; } = ProjectImplementationStatus.Proposed;
+
+    public string? ImplementationEvaluationNotes { get; set; }
+
+    // Optional project-specific academic overrides (falls back to ResearcherProfile when null)
+    public string? ProjectInstitution { get; set; }
+
+    public string? ProjectDepartment { get; set; }
+
+    public string? ProjectProgramme { get; set; }
+
+    public string? ProjectAcademicLevel { get; set; }
+
+    public string? PreferredCitationStyle { get; set; }
 
     // Lifecycle, draft resumption & optimistic concurrency
     public int LastCompletedStep { get; set; } = 1;

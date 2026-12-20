@@ -46,3 +46,32 @@ public enum ExplanationDepthPreference
     Balanced = 1,
     Comprehensive = 2
 }
+
+/// <summary>
+/// Tracks actual software implementation & evaluation maturity so AI writing never fabricates
+/// completed results when a project is still proposed or in progress.
+/// </summary>
+public enum ProjectImplementationStatus
+{
+    Proposed = 0,
+    InProgress = 1,
+    PrototypeBuilt = 2,
+    ImplementedAndTested = 3,
+    EvaluatedAndCompleted = 4
+}
+
+public static class ProjectImplementationStatusMetadata
+{
+    public static string GetDisplayName(ProjectImplementationStatus status) => status switch
+    {
+        ProjectImplementationStatus.Proposed => "Proposed / Not Yet Implemented",
+        ProjectImplementationStatus.InProgress => "In Progress (Partial Implementation)",
+        ProjectImplementationStatus.PrototypeBuilt => "Prototype Built (Pending Formal Testing)",
+        ProjectImplementationStatus.ImplementedAndTested => "Implemented & Tested",
+        ProjectImplementationStatus.EvaluatedAndCompleted => "Evaluated & Completed",
+        _ => "Proposed / Not Yet Implemented"
+    };
+
+    public static bool HasCompletedImplementation(ProjectImplementationStatus status) =>
+        status is ProjectImplementationStatus.ImplementedAndTested or ProjectImplementationStatus.EvaluatedAndCompleted;
+}

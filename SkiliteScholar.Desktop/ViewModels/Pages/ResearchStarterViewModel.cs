@@ -64,6 +64,12 @@ public sealed partial class EditableCustomFieldItem : ObservableObject
     public partial bool IncludeInAiContext { get; set; } = true;
 
     [ObservableProperty]
+    public partial Guid? TargetTemplateSectionId { get; set; }
+
+    [ObservableProperty]
+    public partial string? TargetSectionLabel { get; set; }
+
+    [ObservableProperty]
     public partial CustomFieldStatus Status { get; set; } = CustomFieldStatus.Active;
 
     public ObservableCollection<string> Options { get; } = [];
@@ -148,6 +154,8 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
         WritingStyles = Enum.GetValues<WritingStylePreference>();
         SpellingConventions = Enum.GetValues<EnglishSpellingConvention>();
         ExplanationDepths = Enum.GetValues<ExplanationDepthPreference>();
+        ImplementationStatuses = Enum.GetValues<ProjectImplementationStatus>();
+        CitationStyleOptions = ["APA 7th", "IEEE", "Harvard (UK)", "Vancouver", "Custom / Institutional"];
     }
 
     public IReadOnlyList<SuggestedFieldDefinition> SuggestedFields { get; }
@@ -155,6 +163,8 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
     public IReadOnlyList<WritingStylePreference> WritingStyles { get; }
     public IReadOnlyList<EnglishSpellingConvention> SpellingConventions { get; }
     public IReadOnlyList<ExplanationDepthPreference> ExplanationDepths { get; }
+    public IReadOnlyList<ProjectImplementationStatus> ImplementationStatuses { get; }
+    public IReadOnlyList<string> CitationStyleOptions { get; }
 
     public ObservableCollection<EditableObjectiveItem> Objectives { get; } = [];
     public ObservableCollection<EditableQuestionItem> Questions { get; } = [];
@@ -232,11 +242,31 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
     [ObservableProperty] public partial string? NewObjectiveCategory { get; set; }
     [ObservableProperty] public partial string NewQuestionText { get; set; } = string.Empty;
 
-    // Step 4: Scope & Writing Preferences
+    // Step 4: Scope, Methodology, Software Engineering & Writing Preferences
     [ObservableProperty] public partial string? Scope { get; set; }
     [ObservableProperty] public partial string? Limitations { get; set; }
+    [ObservableProperty] public partial string? Delimitations { get; set; }
     [ObservableProperty] public partial string? Assumptions { get; set; }
     [ObservableProperty] public partial string? ExpectedOutcomes { get; set; }
+
+    // Expanded Structured Research & Software Engineering Fields
+    [ObservableProperty] public partial string? BackgroundOfStudy { get; set; }
+    [ObservableProperty] public partial string? StudyArea { get; set; }
+    [ObservableProperty] public partial string? TargetPopulation { get; set; }
+    [ObservableProperty] public partial string? ResearchMethodology { get; set; }
+    [ObservableProperty] public partial string? DataCollectionMethods { get; set; }
+    [ObservableProperty] public partial string? SoftwareDevelopmentMethodology { get; set; }
+    [ObservableProperty] public partial string? TechnologyStack { get; set; }
+    [ObservableProperty] public partial string? SystemArchitecture { get; set; }
+    [ObservableProperty] public partial string? FunctionalRequirementsSummary { get; set; }
+    [ObservableProperty] public partial string? NonFunctionalRequirementsSummary { get; set; }
+    [ObservableProperty] public partial ProjectImplementationStatus ImplementationStatus { get; set; } = ProjectImplementationStatus.Proposed;
+    [ObservableProperty] public partial string? ImplementationEvaluationNotes { get; set; }
+    [ObservableProperty] public partial string? ProjectInstitution { get; set; }
+    [ObservableProperty] public partial string? ProjectDepartment { get; set; }
+    [ObservableProperty] public partial string? ProjectProgramme { get; set; }
+    [ObservableProperty] public partial string? ProjectAcademicLevel { get; set; }
+    [ObservableProperty] public partial string? PreferredCitationStyle { get; set; } = "APA 7th";
 
     [ObservableProperty] public partial string PreferredLanguage { get; set; } = "English";
     [ObservableProperty] public partial WritingStylePreference WritingStyle { get; set; } = WritingStylePreference.NaturalAcademic;
@@ -818,7 +848,27 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
         Questions: Questions.Select((q, idx) => new ResearchQuestionDto(q.Id, q.QuestionText, idx, q.RelatedObjectiveIds)).ToList(),
         CustomFields: CustomFields.Select((f, idx) => new ResearchCustomFieldDto(
             f.Id, f.Name, f.Description, f.FieldType, f.Value, f.DefaultValue, f.IsRequired, idx, f.IncludeInAiContext, f.Status,
-            f.Options.Select((label, oIdx) => new ResearchCustomFieldOptionDto(Guid.NewGuid(), label, oIdx)).ToList())).ToList());
+            f.Options.Select((label, oIdx) => new ResearchCustomFieldOptionDto(Guid.NewGuid(), label, oIdx)).ToList(),
+            f.TargetTemplateSectionId)).ToList(),
+        ExtendedProfile: new ResearchStarterExtendedProfileDto(
+            BackgroundOfStudy,
+            Delimitations,
+            StudyArea,
+            TargetPopulation,
+            ResearchMethodology,
+            DataCollectionMethods,
+            SoftwareDevelopmentMethodology,
+            TechnologyStack,
+            SystemArchitecture,
+            FunctionalRequirementsSummary,
+            NonFunctionalRequirementsSummary,
+            ImplementationStatus,
+            ImplementationEvaluationNotes,
+            ProjectInstitution,
+            ProjectDepartment,
+            ProjectProgramme,
+            ProjectAcademicLevel,
+            PreferredCitationStyle));
 
     private void ApplyDto(ResearchStarterDto dto)
     {
@@ -849,6 +899,26 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
             Limitations = dto.Limitations;
             Assumptions = dto.Assumptions;
             ExpectedOutcomes = dto.ExpectedOutcomes;
+
+            var ext = dto.ExtendedProfile ?? ResearchStarterExtendedProfileDto.Empty;
+            BackgroundOfStudy = ext.BackgroundOfStudy;
+            Delimitations = ext.Delimitations;
+            StudyArea = ext.StudyArea;
+            TargetPopulation = ext.TargetPopulation;
+            ResearchMethodology = ext.ResearchMethodology;
+            DataCollectionMethods = ext.DataCollectionMethods;
+            SoftwareDevelopmentMethodology = ext.SoftwareDevelopmentMethodology;
+            TechnologyStack = ext.TechnologyStack;
+            SystemArchitecture = ext.SystemArchitecture;
+            FunctionalRequirementsSummary = ext.FunctionalRequirementsSummary;
+            NonFunctionalRequirementsSummary = ext.NonFunctionalRequirementsSummary;
+            ImplementationStatus = ext.ImplementationStatus;
+            ImplementationEvaluationNotes = ext.ImplementationEvaluationNotes;
+            ProjectInstitution = ext.ProjectInstitution;
+            ProjectDepartment = ext.ProjectDepartment;
+            ProjectProgramme = ext.ProjectProgramme;
+            ProjectAcademicLevel = ext.ProjectAcademicLevel;
+            PreferredCitationStyle = ext.PreferredCitationStyle ?? "APA 7th";
 
             PreferredLanguage = dto.WritingPreferences.PreferredLanguage;
             WritingStyle = dto.WritingPreferences.WritingStyle;

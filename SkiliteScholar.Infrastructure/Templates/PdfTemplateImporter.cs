@@ -39,8 +39,20 @@ public sealed partial class PdfTemplateImporter(
     [GeneratedRegex(@"^(?:page\s+\d+(?:\s+of\s+\d+)?|\d{1,4}|[ivxlcdm]{1,6}|-\s*\d+\s*-)$", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
     private static partial Regex StandalonePageNumberRegex();
 
-    [GeneratedRegex(@"^(?:\[.+\]|<.+>|note\s*:|instructions?\s*:|guidance\s*:|students?\s+should\b|briefly\s+(?:explain|describe|state)\b|provide\s+a\b|describe\s+the\b)", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
+    [GeneratedRegex(@"^(?:\[.+\]|<.+>|note\s*:|instructions?\s*:|guidance\s*:|students?\s+should\b|briefly\s+(?:explain|describe|state)\b|provide\s+a\b|describe\s+the\b|explain\s+why\b|discuss\s+related\b|list\s+the\b|present\s+a\b|include\s+a\b)", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
     private static partial Regex CandidateInstructionRegex();
+
+    // Lettered subsections (e.g. "a. Background of the Study", "(a) Functional Requirements", "b) System Architecture").
+    [GeneratedRegex(@"^(?:\(?([a-z])\)|([a-z]|[A-Z])[\.\)])\s+([A-Z][A-Za-z0-9\s,&:\-/()]{2,95})$", RegexOptions.Compiled)]
+    private static partial Regex LetteredSubsectionRegex();
+
+    // Bullet-point requirements / nested writing instructions (e.g. "• ...", "ò ...", "- ...", "o ...").
+    [GeneratedRegex(@"^(?:[•●▪◦‣–—\-\*òo]\s+)(.+)$", RegexOptions.Compiled)]
+    private static partial Regex BulletRequirementRegex();
+
+    // General-purpose institutional header, cover-page metadata, and template title filter (never hardcoded to one university).
+    [GeneratedRegex(@"(?:\b(?:university|polytechnic|institute\s+of|college\s+of|faculty\s+of|school\s+of|department\s+of)\b|\bdepartment\s*$|\b(?:final\s+project|project\s+report|research\s+report|project\s+proposal|thesis|dissertation)\s+template\b|\bsubmitted\s+in\s+partial\s+fulfil|\b(?:by|index\s+no\.?|supervisor|date|candidate|student\s+\d+)\s*:|\bgroup\s+members\b|\b(?:bachelor|master|doctor)\s+of\b)", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
+    private static partial Regex InstitutionalHeaderOrCoverMetaRegex();
 
     private static readonly HashSet<string> PreliminaryAndTrailingLabels = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -169,6 +181,8 @@ public sealed partial class PdfTemplateImporter(
             var bodyParagraphCount = 0;
             var insideTocBlock = false;
             var tocStartPage = 0;
+            var hasSeenFirstChapter = false;
+            var currentChapterOrSectionLevel = -1;
 
             for (var i = 0; i < allLines.Count; i++)
             {
@@ -181,6 +195,12 @@ public sealed partial class PdfTemplateImporter(
                 // Skip standalone page numbers and repeated running headers/footers.
                 if (StandalonePageNumberRegex().IsMatch(text)) continue;
                 if (repeatedEdgeTexts.Contains(text.ToLowerInvariant())) continue;
+
+                // Never turn institutional headers, university/department names, template titles, or cover-page metadata into chapters.
+                if (IsInstitutionalHeaderOrCoverMetadata(text, line.PageNumber, hasSeenFirstChapter))
+                {
+                    continue;
+                }
 
                 // Detect Table of Contents / List of Figures / List of Tables block so TOC entries aren't mistaken for chapters.
                 var normalizedUpper = text.Trim().TrimEnd(':').ToUpperInvariant();
@@ -210,7 +230,23 @@ public sealed partial class PdfTemplateImporter(
                     }
                 }
 
-                var match = ClassifyCandidateHeading(line, medianBodySize);
+                // Collect bullet-point requirements as writing instructions on the active section (never discard them).
+                var bulletMatch = BulletRequirementRegex().Match(text);
+                if (bulletMatch.Success && rawDetected.Count > 0 && hasSeenFirstChapter)
+                {
+                    var bulletBody = bulletMatch.Groups[1].Value.Trim();
+                    if (bulletBody.Length >= 4)
+                    {
+                        var last = rawDetected[^1];
+                        var combined = string.IsNullOrWhiteSpace(last.Instruction)
+                            ? $"• {bulletBody}"
+                            : $"{last.Instruction}\n• {bulletBody}";
+                        rawDetected[^1] = last with { Instruction = combined };
+                    }
+                    continue;
+                }
+
+                var match = ClassifyCandidateHeading(line, medianBodySize, hasSeenFirstChapter, currentChapterOrSectionLevel);
                 if (match is not null)
                 {
                     // Merge split 2-line chapter titles (e.g. "CHAPTER ONE" followed immediately by "INTRODUCTION").
@@ -221,12 +257,20 @@ public sealed partial class PdfTemplateImporter(
                         && allLines[i + 1].PageNumber == line.PageNumber
                         && allLines[i + 1].Text.Length <= 80
                         && !NumberedSectionRegex().IsMatch(allLines[i + 1].Text)
+                        && !LetteredSubsectionRegex().IsMatch(allLines[i + 1].Text)
                         && !CandidateInstructionRegex().IsMatch(allLines[i + 1].Text)
+                        && !IsInstitutionalHeaderOrCoverMetadata(allLines[i + 1].Text, allLines[i + 1].PageNumber, hasSeenFirstChapter)
                         && !allLines[i + 1].Text.EndsWith('.'))
                     {
                         title = $"{title}: {allLines[i + 1].Text}";
                         i++;
                     }
+
+                    if (ChapterHeadingRegex().IsMatch(title) || match.Value.Level == 0 && TemplateHierarchyEngine.InferClassification(title) != SectionClassification.PreliminaryPage)
+                    {
+                        hasSeenFirstChapter = true;
+                    }
+                    currentChapterOrSectionLevel = match.Value.Level;
 
                     // Peek next line for an optional candidate institutional instruction.
                     string? candidateInstruction = null;
@@ -260,13 +304,15 @@ public sealed partial class PdfTemplateImporter(
                 warnings.Add("Substantial body text was detected in this PDF. Only the heading structure (and any instructions you explicitly opt into) will be imported.");
             }
 
+            var detectedCitationStyle = DetectCitationStyle(allLines);
             var candidates = BuildHierarchyCandidates(rawDetected);
             var formatting = TemplateFormattingDto.Default with
             {
                 FontFamily = dominantFont,
                 BodyFontSizePt = Math.Round(Math.Clamp(medianBodySize, 8, 24), 1),
                 PageSize = pageSize,
-                PageOrientation = orientation
+                PageOrientation = orientation,
+                CitationStyle = detectedCitationStyle
             };
 
             return new DocxImportPreviewResult(
@@ -364,9 +410,50 @@ public sealed partial class PdfTemplateImporter(
         return repeated;
     }
 
+    private static bool IsInstitutionalHeaderOrCoverMetadata(string text, int pageNumber, bool hasSeenFirstChapter)
+    {
+        if (InstitutionalHeaderOrCoverMetaRegex().IsMatch(text))
+        {
+            return true;
+        }
+
+        // Before the first chapter on page 1, suppress all-caps document/cover titles that are not standard preliminary labels.
+        if (pageNumber == 1 && !hasSeenFirstChapter)
+        {
+            var upper = text.Trim().TrimEnd(':').ToUpperInvariant();
+            if (!PreliminaryAndTrailingLabels.Contains(upper)
+                && !ChapterHeadingRegex().IsMatch(text)
+                && !NumberedSectionRegex().IsMatch(text)
+                && text.Length <= 100
+                && text.Any(char.IsLetter)
+                && text.Where(char.IsLetter).All(char.IsUpper))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static CitationStyleOption DetectCitationStyle(List<PdfTextLine> allLines)
+    {
+        var fullText = string.Join(' ', allLines.Select(l => l.Text));
+        if (Regex.IsMatch(fullText, @"\bAPA\b|American\s+Psychological\s+Association", RegexOptions.IgnoreCase))
+            return CitationStyleOption.APA;
+        if (Regex.IsMatch(fullText, @"\bIEEE\b", RegexOptions.IgnoreCase))
+            return CitationStyleOption.IEEE;
+        if (Regex.IsMatch(fullText, @"\bHarvard\b", RegexOptions.IgnoreCase))
+            return CitationStyleOption.Harvard;
+        if (Regex.IsMatch(fullText, @"\bVancouver\b", RegexOptions.IgnoreCase))
+            return CitationStyleOption.Vancouver;
+        return TemplateFormattingDto.Default.CitationStyle;
+    }
+
     private static (string Title, int Level, HeadingDetectionConfidence Confidence, string Source)? ClassifyCandidateHeading(
         PdfTextLine line,
-        double medianBodySize)
+        double medianBodySize,
+        bool hasSeenFirstChapter,
+        int currentLevel)
     {
         var text = line.Text;
         if (text.Length < 3 || text.Length > 140) return null;
@@ -402,21 +489,30 @@ public sealed partial class PdfTemplateImporter(
             return (text, level, conf, "PDF numbered heading");
         }
 
+        // 4b. Lettered subsections ("a. Background", "(a) Functional Requirements", "b) System Architecture").
+        if (hasSeenFirstChapter && LetteredSubsectionRegex().IsMatch(text) && !text.EndsWith('.'))
+        {
+            var targetLevel = currentLevel >= 1
+                ? Math.Clamp(currentLevel + 1, 1, ResearchTemplateSection.MaxNestingDepth)
+                : 1;
+            return (text, targetLevel, HeadingDetectionConfidence.Medium, "PDF lettered subsection");
+        }
+
         // 5. Top-level numbered heading ("1. Introduction", "2 Literature Review").
         if (TopLevelNumberedRegex().IsMatch(text) && !text.EndsWith('.') && (line.IsBold || line.AvgFontSize >= medianBodySize * 1.08))
         {
             return (text, 0, HeadingDetectionConfidence.Medium, "PDF top-level numbered heading");
         }
 
-        // 6. Font-size / bold visual heading heuristic (marked Medium/Low for manual review).
+        // 6. Font-size / bold visual heading heuristic (only after chapter structure starts or for known academic sections).
         if (!text.EndsWith('.') && !CandidateInstructionRegex().IsMatch(text))
         {
-            if (line.AvgFontSize >= medianBodySize * 1.25 && text.Length <= 100)
+            if (hasSeenFirstChapter && line.AvgFontSize >= medianBodySize * 1.25 && text.Length <= 100)
             {
                 return (text, 0, HeadingDetectionConfidence.Medium, $"PDF larger heading font ({line.AvgFontSize:F1}pt)");
             }
 
-            if (line.IsBold && line.AvgFontSize >= medianBodySize * 1.12 && text.Length <= 90)
+            if (hasSeenFirstChapter && line.IsBold && line.AvgFontSize >= medianBodySize * 1.12 && text.Length <= 90)
             {
                 return (text, 1, HeadingDetectionConfidence.Low, $"PDF bold emphasized heading ({line.AvgFontSize:F1}pt)");
             }

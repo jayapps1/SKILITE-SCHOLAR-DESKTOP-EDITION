@@ -148,7 +148,7 @@ docker compose -f dev-oidc/docker-compose.yml up -d
 dotnet test SkiliteScholar.sln --verbosity minimal
 ```
 
-All 241 automated tests (`207` Desktop + `34` Cloud) run offline using in-memory/isolated SQLite databases, deterministic fake AI providers/adapters, and mock Paystack gateways.
+All 242 automated tests (`208` Desktop + `34` Cloud) run offline using in-memory/isolated SQLite databases, deterministic fake AI providers/adapters, and mock Paystack gateways.
 
 ---
 

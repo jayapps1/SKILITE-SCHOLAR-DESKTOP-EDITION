@@ -66,6 +66,11 @@ public sealed class ResearchContextService(
         {
             sb.AppendLine($"[Research Starter · Rev {st.ContextRevision}]");
             sb.AppendLine($"Topic: {st.ProjectTitle}");
+            if (st.ExtendedProfile is { } ext)
+            {
+                sb.AppendLine($"Implementation Status: {Domain.ResearchStarter.ProjectImplementationStatusMetadata.GetDisplayName(ext.ImplementationStatus)}");
+                if (!string.IsNullOrWhiteSpace(ext.TechnologyStack)) sb.AppendLine($"Technology Stack: {ext.TechnologyStack}");
+            }
             if (!string.IsNullOrWhiteSpace(st.AcademicContext.Institution))
             {
                 sb.AppendLine($"Academic Context: {st.AcademicContext.Institution} · {st.AcademicContext.ProgrammeOfStudy ?? "Software Development"} ({st.AcademicContext.AcademicLevel?.ToString() ?? "Unspecified"})");

@@ -594,6 +594,18 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         await LoadFiguresAndDiagramsAsync(workspaceId);
     }
 
+    [RelayCommand]
+    private void ExpandAllOutline()
+    {
+        foreach (var node in Flatten(OutlineRoots)) node.IsExpanded = true;
+    }
+
+    [RelayCommand]
+    private void CollapseAllOutline()
+    {
+        foreach (var node in Flatten(OutlineRoots)) node.IsExpanded = false;
+    }
+
     private void BuildOutlineTree(IReadOnlyList<ResearchDocumentSectionSummaryDto> sections)
     {
         OutlineRoots.Clear();
