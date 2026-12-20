@@ -5,6 +5,7 @@ using SkiliteScholar.Domain.Auth;
 using SkiliteScholar.Domain.Diagrams;
 using SkiliteScholar.Domain.Export;
 using SkiliteScholar.Domain.Literature;
+using SkiliteScholar.Domain.Questionnaires;
 using SkiliteScholar.Domain.ResearchStarter;
 using SkiliteScholar.Domain.Retrieval;
 using SkiliteScholar.Domain.Settings;
@@ -87,6 +88,14 @@ public sealed class ScholarDbContext(DbContextOptions<ScholarDbContext> options)
     public DbSet<EmbeddingIndexJob> EmbeddingIndexJobs => Set<EmbeddingIndexJob>();
 
     public DbSet<ResearchConversation> ResearchConversations => Set<ResearchConversation>();
+
+    public DbSet<ResearchQuestionnaire> ResearchQuestionnaires => Set<ResearchQuestionnaire>();
+    public DbSet<QuestionnaireQuestion> QuestionnaireQuestions => Set<QuestionnaireQuestion>();
+    public DbSet<QuestionnaireQuestionOption> QuestionnaireQuestionOptions => Set<QuestionnaireQuestionOption>();
+    public DbSet<QuestionnaireRespondent> QuestionnaireRespondents => Set<QuestionnaireRespondent>();
+    public DbSet<QuestionnaireResponseValue> QuestionnaireResponseValues => Set<QuestionnaireResponseValue>();
+    public DbSet<QuestionnaireQuestionMapping> QuestionnaireQuestionMappings => Set<QuestionnaireQuestionMapping>();
+    public DbSet<QuestionnaireDatasetRevision> QuestionnaireDatasetRevisions => Set<QuestionnaireDatasetRevision>();
 
     public DbSet<ResearchMessage> ResearchMessages => Set<ResearchMessage>();
 

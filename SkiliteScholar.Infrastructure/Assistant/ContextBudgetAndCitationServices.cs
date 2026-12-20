@@ -217,6 +217,26 @@ public sealed class ResearchPromptBuilder(IContextBudgetService budgetService) :
             usr.AppendLine();
         }
 
+        // PII-Free Questionnaire & Dataset Metadata (never raw respondent records or fabricated statistics)
+        if (context.QuestionnaireContextSummaries is { Count: > 0 } qSummaries)
+        {
+            usr.AppendLine("<QUESTIONNAIRE_AND_DATASET_METADATA>");
+            usr.AppendLine("Privacy Notice: Only aggregate metadata, variable definitions, response counts, and confirmed objective mappings are supplied. Raw respondent rows are withheld and no statistical results have been executed unless explicitly provided.");
+            foreach (var q in qSummaries)
+            {
+                var syncInfo = q.LastSyncedUtc.HasValue ? $" | Last Synced: {q.LastSyncedUtc.Value:yyyy-MM-dd HH:mm} UTC ({q.SyncStatus ?? "Synced"})" : string.Empty;
+                usr.AppendLine($"Questionnaire: {q.Title} | Source: {q.SourceType} | Dataset Rev: {q.DatasetRevision} | Questions: {q.QuestionCount} | Responses: {q.RespondentCount}{syncInfo}");
+                foreach (var v in q.Variables.Take(30))
+                {
+                    var objTag = v.MappedObjectiveIds.Count > 0 ? $" [Mapped Objectives: {v.MappedObjectiveIds.Count}]" : string.Empty;
+                    var rqTag = v.MappedResearchQuestionIds.Count > 0 ? $" [Mapped RQs: {v.MappedResearchQuestionIds.Count}]" : string.Empty;
+                    usr.AppendLine($"  - {v.VariableCode} ({v.QuestionType}): {v.QuestionText}{objTag}{rqTag}");
+                }
+            }
+            usr.AppendLine("</QUESTIONNAIRE_AND_DATASET_METADATA>");
+            usr.AppendLine();
+        }
+
         // Active Template Section Guidance
         if (context.SectionContext is { } sec)
         {

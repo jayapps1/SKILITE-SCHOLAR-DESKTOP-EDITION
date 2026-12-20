@@ -1716,6 +1716,402 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                     b.ToTable("ResearchGapRecords");
                 });
 
+            modelBuilder.Entity("SkiliteScholar.Domain.Questionnaires.QuestionnaireDatasetRevision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ContributorLabel")
+                        .HasMaxLength(160)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ExternalResourceId")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FileContentHash")
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ImportedRowCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("OriginalFileName")
+                        .HasMaxLength(260)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("QuestionnaireId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("RevisionNumber")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SourceType")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Summary")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("WorksheetName")
+                        .HasMaxLength(160)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("QuestionnaireId", "RevisionNumber");
+
+                    b.ToTable("QuestionnaireDatasetRevisions", (string)null);
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Questionnaires.QuestionnaireQuestion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DisplayOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ExternalGroupTitle")
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ExternalQuestionId")
+                        .HasMaxLength(160)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsPotentialPiiField")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsRequired")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsUnsupportedExternalType")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("OriginalColumnHeader")
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("QuestionText")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("QuestionType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("QuestionnaireId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("ScaleMax")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ScaleMaxLabel")
+                        .HasMaxLength(120)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("ScaleMin")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ScaleMinLabel")
+                        .HasMaxLength(120)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SectionTitle")
+                        .HasMaxLength(160)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UnsupportedTypeNote")
+                        .HasMaxLength(400)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("VariableCode")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("QuestionnaireId", "DisplayOrder");
+
+                    b.ToTable("QuestionnaireQuestions", (string)null);
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Questionnaires.QuestionnaireQuestionMapping", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("MappingNotes")
+                        .HasMaxLength(600)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("QuestionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ResearchObjectiveId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ResearchQuestionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("TemplateSectionId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("QuestionId");
+
+                    b.ToTable("QuestionnaireQuestionMappings", (string)null);
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Questionnaires.QuestionnaireQuestionOption", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DisplayOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<double?>("NumericValue")
+                        .HasColumnType("REAL");
+
+                    b.Property<Guid>("QuestionId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("QuestionId", "DisplayOrder");
+
+                    b.ToTable("QuestionnaireQuestionOptions", (string)null);
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Questionnaires.QuestionnaireRespondent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ContributorLabel")
+                        .HasMaxLength(160)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ExternalLastSubmittedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ExternalResponseId")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsPotentialDuplicate")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsRemoteDeletedPendingReview")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("QuestionnaireId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RespondentCode")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceMetadataJson")
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("SourceRowNumber")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("SubmittedTimestampUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("QuestionnaireId", "RespondentCode")
+                        .IsUnique();
+
+                    b.ToTable("QuestionnaireRespondents", (string)null);
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Questionnaires.QuestionnaireResponseValue", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CleanedValue")
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("HasUserCleanedOverride")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsMissing")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("QuestionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RawValue")
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("RespondentId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SyncConflictNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ValidationWarning")
+                        .HasMaxLength(400)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("QuestionId");
+
+                    b.HasIndex("RespondentId", "QuestionId")
+                        .IsUnique();
+
+                    b.ToTable("QuestionnaireResponseValues", (string)null);
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Questionnaires.ResearchQuestionnaire", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ConnectedGoogleAccountEmail")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DatasetRevision")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ExternalRange")
+                        .HasMaxLength(120)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ExternalResourceId")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ExternalResourceUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ExternalRowIdentityColumn")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ExternalWorksheetId")
+                        .HasMaxLength(120)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsSharedExternalResource")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("LastSyncError")
+                        .HasMaxLength(600)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LastSyncStatus")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("LastSyncedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OriginalSourceFileHash")
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OriginalSourceFileName")
+                        .HasMaxLength(260)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ResearcherId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceType")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceWorksheetName")
+                        .HasMaxLength(160)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "ResearcherId");
+
+                    b.ToTable("ResearchQuestionnaires", (string)null);
+                });
+
             modelBuilder.Entity("SkiliteScholar.Domain.ResearchStarter.ResearchCustomField", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3982,6 +4378,91 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("SkiliteScholar.Domain.Questionnaires.QuestionnaireDatasetRevision", b =>
+                {
+                    b.HasOne("SkiliteScholar.Domain.Questionnaires.ResearchQuestionnaire", "Questionnaire")
+                        .WithMany("Revisions")
+                        .HasForeignKey("QuestionnaireId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Questionnaire");
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Questionnaires.QuestionnaireQuestion", b =>
+                {
+                    b.HasOne("SkiliteScholar.Domain.Questionnaires.ResearchQuestionnaire", "Questionnaire")
+                        .WithMany("Questions")
+                        .HasForeignKey("QuestionnaireId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Questionnaire");
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Questionnaires.QuestionnaireQuestionMapping", b =>
+                {
+                    b.HasOne("SkiliteScholar.Domain.Questionnaires.QuestionnaireQuestion", "Question")
+                        .WithMany("Mappings")
+                        .HasForeignKey("QuestionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Question");
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Questionnaires.QuestionnaireQuestionOption", b =>
+                {
+                    b.HasOne("SkiliteScholar.Domain.Questionnaires.QuestionnaireQuestion", "Question")
+                        .WithMany("Options")
+                        .HasForeignKey("QuestionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Question");
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Questionnaires.QuestionnaireRespondent", b =>
+                {
+                    b.HasOne("SkiliteScholar.Domain.Questionnaires.ResearchQuestionnaire", "Questionnaire")
+                        .WithMany("Respondents")
+                        .HasForeignKey("QuestionnaireId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Questionnaire");
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Questionnaires.QuestionnaireResponseValue", b =>
+                {
+                    b.HasOne("SkiliteScholar.Domain.Questionnaires.QuestionnaireQuestion", "Question")
+                        .WithMany()
+                        .HasForeignKey("QuestionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("SkiliteScholar.Domain.Questionnaires.QuestionnaireRespondent", "Respondent")
+                        .WithMany("Values")
+                        .HasForeignKey("RespondentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Question");
+
+                    b.Navigation("Respondent");
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Questionnaires.ResearchQuestionnaire", b =>
+                {
+                    b.HasOne("SkiliteScholar.Domain.Workspaces.Workspace", "Workspace")
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Workspace");
+                });
+
             modelBuilder.Entity("SkiliteScholar.Domain.ResearchStarter.ResearchCustomField", b =>
                 {
                     b.HasOne("SkiliteScholar.Domain.ResearchStarter.ResearchStarter", "ResearchStarter")
@@ -4588,6 +5069,27 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("SkiliteScholar.Domain.Literature.LiteratureMatrix", b =>
                 {
                     b.Navigation("Rows");
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Questionnaires.QuestionnaireQuestion", b =>
+                {
+                    b.Navigation("Mappings");
+
+                    b.Navigation("Options");
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Questionnaires.QuestionnaireRespondent", b =>
+                {
+                    b.Navigation("Values");
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Questionnaires.ResearchQuestionnaire", b =>
+                {
+                    b.Navigation("Questions");
+
+                    b.Navigation("Respondents");
+
+                    b.Navigation("Revisions");
                 });
 
             modelBuilder.Entity("SkiliteScholar.Domain.ResearchStarter.ResearchCustomField", b =>

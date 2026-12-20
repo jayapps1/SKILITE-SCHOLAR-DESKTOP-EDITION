@@ -42,8 +42,8 @@ public sealed partial class PdfTemplateImporter(
     [GeneratedRegex(@"^(?:\[.+\]|<.+>|note\s*:|instructions?\s*:|guidance\s*:|students?\s+should\b|briefly\s+(?:explain|describe|state)\b|provide\s+a\b|describe\s+the\b|explain\s+why\b|discuss\s+related\b|list\s+the\b|present\s+a\b|include\s+a\b)", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
     private static partial Regex CandidateInstructionRegex();
 
-    // Lettered subsections (e.g. "a. Background of the Study", "(a) Functional Requirements", "b) System Architecture").
-    [GeneratedRegex(@"^(?:\(?([a-z])\)|([a-z]|[A-Z])[\.\)])\s+([A-Z][A-Za-z0-9\s,&:\-/()]{2,95})$", RegexOptions.Compiled)]
+    // Lettered subsections (e.g. "a. Background of the Study", "(a) Background (general overview...)", "b) System Architecture").
+    [GeneratedRegex(@"^(?:\(([a-zA-Z])\)|([a-zA-Z])[\.\)])\s+([A-Z].+)$", RegexOptions.Compiled)]
     private static partial Regex LetteredSubsectionRegex();
 
     // Bullet-point requirements / nested writing instructions (e.g. "• ...", "ò ...", "- ...", "o ...").
@@ -177,17 +177,54 @@ public sealed partial class PdfTemplateImporter(
             // Identify repeated page headers & footers (appearing near top/bottom 10% on >= 2 pages and >= 30% of pages).
             var repeatedEdgeTexts = IdentifyRepeatedHeadersAndFooters(allLines, inspectPages);
 
-            var rawDetected = new List<(string Title, int Level, HeadingDetectionConfidence Confidence, string Source, string? Instruction)>();
+            var rawDetected = new List<(string Title, string OriginalText, int Level, HeadingDetectionConfidence Confidence, string Source, string? Instruction, SectionClassification Classification, string? Marker)>();
             var bodyParagraphCount = 0;
             var insideTocBlock = false;
             var tocStartPage = 0;
             var hasSeenFirstChapter = false;
-            var currentChapterOrSectionLevel = -1;
+            var currentLetteredLevel = 1;
+            var activeChapterName = string.Empty;
+            var chapterLetterIndices = new List<int>();
+            var awaitingInstructionContinuation = false;
 
-            for (var i = 0; i < allLines.Count; i++)
+            void CheckLetterSequenceGaps()
+            {
+                if (chapterLetterIndices.Count < 2) return;
+                var expected = 0;
+                foreach (var idx in chapterLetterIndices)
+                {
+                    while (expected < idx)
+                    {
+                        var missingLetter = (char)('a' + expected);
+                        warnings.Add($"Possible missing subsection marker '({missingLetter})' in {activeChapterName}. Review the extracted outline before applying.");
+                        expected++;
+                    }
+                    expected = idx + 1;
+                }
+            }
+
+            // Expand lines that contain multiple subsection markers on a single extracted line.
+            var expandedLines = new List<PdfTextLine>(allLines.Count);
+            foreach (var rawLine in allLines)
+            {
+                var segments = TemplateHeadingNormalizer.SplitMultiMarkerLine(rawLine.Text);
+                if (segments.Count <= 1)
+                {
+                    expandedLines.Add(rawLine);
+                }
+                else
+                {
+                    foreach (var seg in segments)
+                    {
+                        expandedLines.Add(rawLine with { Text = seg });
+                    }
+                }
+            }
+
+            for (var i = 0; i < expandedLines.Count; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var line = allLines[i];
+                var line = expandedLines[i];
                 var text = line.Text;
 
                 if (string.IsNullOrWhiteSpace(text)) continue;
@@ -206,9 +243,10 @@ public sealed partial class PdfTemplateImporter(
                 var normalizedUpper = text.Trim().TrimEnd(':').ToUpperInvariant();
                 if (normalizedUpper is "TABLE OF CONTENTS" or "CONTENTS")
                 {
-                    rawDetected.Add((text, 0, HeadingDetectionConfidence.High, "Preliminary section label", null));
+                    rawDetected.Add((text, text, 0, HeadingDetectionConfidence.High, "Preliminary section label", null, SectionClassification.PreliminaryPage, null));
                     insideTocBlock = true;
                     tocStartPage = line.PageNumber;
+                    awaitingInstructionContinuation = false;
                     continue;
                 }
 
@@ -219,7 +257,6 @@ public sealed partial class PdfTemplateImporter(
 
                 if (insideTocBlock)
                 {
-                    // Leave TOC block once we move to a subsequent page (without TOC leader lines) or hit body prose.
                     if (text.Length > 120 || line.PageNumber > tocStartPage)
                     {
                         insideTocBlock = false;
@@ -246,48 +283,103 @@ public sealed partial class PdfTemplateImporter(
                     continue;
                 }
 
-                var match = ClassifyCandidateHeading(line, medianBodySize, hasSeenFirstChapter, currentChapterOrSectionLevel);
+                var match = ClassifyCandidateHeading(line, medianBodySize, hasSeenFirstChapter, currentLetteredLevel);
                 if (match is not null)
                 {
+                    awaitingInstructionContinuation = false;
+
+                    var isTopLevel = match.Value.Level == 0;
+                    var titleRaw = match.Value.Title;
+
                     // Merge split 2-line chapter titles (e.g. "CHAPTER ONE" followed immediately by "INTRODUCTION").
-                    var title = match.Value.Title;
-                    if (ChapterHeadingRegex().IsMatch(title)
-                        && title.Length <= 20
-                        && i + 1 < allLines.Count
-                        && allLines[i + 1].PageNumber == line.PageNumber
-                        && allLines[i + 1].Text.Length <= 80
-                        && !NumberedSectionRegex().IsMatch(allLines[i + 1].Text)
-                        && !LetteredSubsectionRegex().IsMatch(allLines[i + 1].Text)
-                        && !CandidateInstructionRegex().IsMatch(allLines[i + 1].Text)
-                        && !IsInstitutionalHeaderOrCoverMetadata(allLines[i + 1].Text, allLines[i + 1].PageNumber, hasSeenFirstChapter)
-                        && !allLines[i + 1].Text.EndsWith('.'))
+                    if (ChapterHeadingRegex().IsMatch(titleRaw)
+                        && titleRaw.Length <= 20
+                        && i + 1 < expandedLines.Count
+                        && expandedLines[i + 1].PageNumber == line.PageNumber
+                        && expandedLines[i + 1].Text.Length <= 80
+                        && !NumberedSectionRegex().IsMatch(expandedLines[i + 1].Text)
+                        && !LetteredSubsectionRegex().IsMatch(expandedLines[i + 1].Text)
+                        && !CandidateInstructionRegex().IsMatch(expandedLines[i + 1].Text)
+                        && !IsInstitutionalHeaderOrCoverMetadata(expandedLines[i + 1].Text, expandedLines[i + 1].PageNumber, hasSeenFirstChapter)
+                        && !expandedLines[i + 1].Text.EndsWith('.'))
                     {
-                        title = $"{title}: {allLines[i + 1].Text}";
+                        titleRaw = $"{titleRaw}: {expandedLines[i + 1].Text}";
                         i++;
                     }
 
-                    if (ChapterHeadingRegex().IsMatch(title) || match.Value.Level == 0 && TemplateHierarchyEngine.InferClassification(title) != SectionClassification.PreliminaryPage)
+                    var normalized = TemplateHeadingNormalizer.Normalize(titleRaw, isChapterOrTopLevel: isTopLevel);
+
+                    if (ChapterHeadingRegex().IsMatch(titleRaw) || (isTopLevel && normalized.Classification != SectionClassification.PreliminaryPage))
                     {
+                        CheckLetterSequenceGaps();
+                        chapterLetterIndices.Clear();
+                        activeChapterName = normalized.DisplayTitle;
                         hasSeenFirstChapter = true;
+                        currentLetteredLevel = 1;
                     }
-                    currentChapterOrSectionLevel = match.Value.Level;
+                    else if (match.Value.IsExplicitNumbered)
+                    {
+                        // Lettered items appearing under an explicit numbered heading (e.g. 3.1) sit one level beneath it as siblings.
+                        currentLetteredLevel = Math.Clamp(match.Value.Level + 1, 1, ResearchTemplateSection.MaxNestingDepth);
+                    }
+                    else if (match.Value.IsLettered && TemplateHeadingNormalizer.TryExtractLetterIndex(normalized.OriginalMarker, out var letterIdx))
+                    {
+                        chapterLetterIndices.Add(letterIdx);
+                    }
+
+                    var instruction = normalized.ExtractedGuidance;
+
+                    // If this line opened a parenthetical instruction that continues onto the next line(s), capture continuation lines.
+                    var openParens = titleRaw.Count(c => c == '(');
+                    var closeParens = titleRaw.Count(c => c == ')');
+                    if (openParens > closeParens)
+                    {
+                        awaitingInstructionContinuation = true;
+                    }
 
                     // Peek next line for an optional candidate institutional instruction.
-                    string? candidateInstruction = null;
-                    if (i + 1 < allLines.Count
-                        && allLines[i + 1].PageNumber == line.PageNumber
-                        && CandidateInstructionRegex().IsMatch(allLines[i + 1].Text))
+                    if (!awaitingInstructionContinuation
+                        && i + 1 < expandedLines.Count
+                        && expandedLines[i + 1].PageNumber == line.PageNumber
+                        && CandidateInstructionRegex().IsMatch(expandedLines[i + 1].Text))
                     {
-                        candidateInstruction = allLines[i + 1].Text;
+                        var nextInst = expandedLines[i + 1].Text.Trim();
+                        instruction = string.IsNullOrWhiteSpace(instruction) ? nextInst : $"{instruction}\n{nextInst}";
+                        i++;
                     }
 
-                    rawDetected.Add((title, match.Value.Level, match.Value.Confidence, match.Value.Source, candidateInstruction));
+                    rawDetected.Add((
+                        normalized.DisplayTitle,
+                        normalized.OriginalExtractedText,
+                        match.Value.Level,
+                        match.Value.Confidence,
+                        match.Value.Source,
+                        instruction,
+                        normalized.Classification,
+                        normalized.OriginalMarker));
+                }
+                else if (awaitingInstructionContinuation && rawDetected.Count > 0)
+                {
+                    var last = rawDetected[^1];
+                    var cleanedCont = text.Trim().TrimEnd(')').Trim();
+                    var combinedInst = string.IsNullOrWhiteSpace(last.Instruction)
+                        ? cleanedCont
+                        : $"{last.Instruction} {cleanedCont}".Trim();
+                    var combinedOrig = $"{last.OriginalText} {text.Trim()}".Trim();
+                    rawDetected[^1] = last with { Instruction = combinedInst, OriginalText = combinedOrig };
+
+                    if (text.Contains(')'))
+                    {
+                        awaitingInstructionContinuation = false;
+                    }
                 }
                 else if (text.Length >= 80)
                 {
                     bodyParagraphCount++;
                 }
             }
+
+            CheckLetterSequenceGaps();
 
             if (rawDetected.Count == 0)
             {
@@ -449,59 +541,59 @@ public sealed partial class PdfTemplateImporter(
         return TemplateFormattingDto.Default.CitationStyle;
     }
 
-    private static (string Title, int Level, HeadingDetectionConfidence Confidence, string Source)? ClassifyCandidateHeading(
+    private static (string Title, int Level, HeadingDetectionConfidence Confidence, string Source, bool IsExplicitNumbered, bool IsLettered)? ClassifyCandidateHeading(
         PdfTextLine line,
         double medianBodySize,
         bool hasSeenFirstChapter,
-        int currentLevel)
+        int currentLetteredLevel)
     {
         var text = line.Text;
-        if (text.Length < 3 || text.Length > 140) return null;
+        if (text.Length < 3) return null;
 
-        // 1. Explicit Chapter label ("CHAPTER ONE", "CHAPTER 1", "CHAPTER II").
-        if (ChapterHeadingRegex().IsMatch(text))
+        // 1. Explicit Chapter / Part / Section label ("CHAPTER ONE", "CHAPTER 1", "PART 1", "SECTION I").
+        if (text.Length <= 160 && ChapterHeadingRegex().IsMatch(text))
         {
-            return (text, 0, HeadingDetectionConfidence.High, "PDF chapter pattern");
+            return (text, 0, HeadingDetectionConfidence.High, "PDF chapter pattern", false, false);
         }
 
         // 2. Appendix label ("APPENDIX A").
-        if (AppendixRegex().IsMatch(text))
+        if (text.Length <= 140 && AppendixRegex().IsMatch(text))
         {
-            return (text, 0, HeadingDetectionConfidence.High, "PDF appendix pattern");
+            return (text, 0, HeadingDetectionConfidence.High, "PDF appendix pattern", false, false);
         }
 
         // 3. Preliminary & trailing standard academic labels.
         var upperTrimmed = text.Trim().TrimEnd(':').ToUpperInvariant();
-        if (PreliminaryAndTrailingLabels.Contains(upperTrimmed))
+        if (text.Length <= 80 && PreliminaryAndTrailingLabels.Contains(upperTrimmed))
         {
-            return (text, 0, HeadingDetectionConfidence.High, "Preliminary/standard section label");
+            return (text, 0, HeadingDetectionConfidence.High, "Preliminary/standard section label", false, false);
         }
 
-        // 4. Hierarchical numbered section ("1.1 Background", "3.3.1 Functional Requirements").
+        // 4. Hierarchical numbered section ("1.1 Background", "3.3.1 Functional Requirements", or with inline parenthetical instruction).
         var numMatch = NumberedSectionRegex().Match(text);
-        if (numMatch.Success && !text.EndsWith('.'))
+        if (numMatch.Success && (text.Length <= 260) && (!text.EndsWith('.') || text.Contains('(') || text.Contains(':')))
         {
             var dots = numMatch.Groups[1].Value.Count(c => c == '.');
             var level = Math.Clamp(dots, 1, ResearchTemplateSection.MaxNestingDepth);
             var conf = line.IsBold || line.AvgFontSize >= medianBodySize * 1.05
                 ? HeadingDetectionConfidence.High
                 : HeadingDetectionConfidence.Medium;
-            return (text, level, conf, "PDF numbered heading");
+            return (text, level, conf, "PDF numbered heading", true, false);
         }
 
-        // 4b. Lettered subsections ("a. Background", "(a) Functional Requirements", "b) System Architecture").
-        if (hasSeenFirstChapter && LetteredSubsectionRegex().IsMatch(text) && !text.EndsWith('.'))
+        // 4b. Lettered subsections ("a. Background", "(a) Background (general overview...)", "b) System Architecture").
+        // Siblings within the same chapter/parent share currentLetteredLevel instead of nesting progressively!
+        if (hasSeenFirstChapter && text.Length <= 350 && LetteredSubsectionRegex().IsMatch(text))
         {
-            var targetLevel = currentLevel >= 1
-                ? Math.Clamp(currentLevel + 1, 1, ResearchTemplateSection.MaxNestingDepth)
-                : 1;
-            return (text, targetLevel, HeadingDetectionConfidence.Medium, "PDF lettered subsection");
+            return (text, Math.Clamp(currentLetteredLevel, 1, ResearchTemplateSection.MaxNestingDepth), HeadingDetectionConfidence.Medium, "PDF lettered subsection", false, true);
         }
+
+        if (text.Length > 140) return null;
 
         // 5. Top-level numbered heading ("1. Introduction", "2 Literature Review").
         if (TopLevelNumberedRegex().IsMatch(text) && !text.EndsWith('.') && (line.IsBold || line.AvgFontSize >= medianBodySize * 1.08))
         {
-            return (text, 0, HeadingDetectionConfidence.Medium, "PDF top-level numbered heading");
+            return (text, 0, HeadingDetectionConfidence.Medium, "PDF top-level numbered heading", false, false);
         }
 
         // 6. Font-size / bold visual heading heuristic (only after chapter structure starts or for known academic sections).
@@ -509,18 +601,18 @@ public sealed partial class PdfTemplateImporter(
         {
             if (hasSeenFirstChapter && line.AvgFontSize >= medianBodySize * 1.25 && text.Length <= 100)
             {
-                return (text, 0, HeadingDetectionConfidence.Medium, $"PDF larger heading font ({line.AvgFontSize:F1}pt)");
+                return (text, 0, HeadingDetectionConfidence.Medium, $"PDF larger heading font ({line.AvgFontSize:F1}pt)", false, false);
             }
 
             if (hasSeenFirstChapter && line.IsBold && line.AvgFontSize >= medianBodySize * 1.12 && text.Length <= 90)
             {
-                return (text, 1, HeadingDetectionConfidence.Low, $"PDF bold emphasized heading ({line.AvgFontSize:F1}pt)");
+                return (text, 1, HeadingDetectionConfidence.Low, $"PDF bold emphasized heading ({line.AvgFontSize:F1}pt)", false, false);
             }
 
             var isAllCaps = text.Any(char.IsLetter) && text.Where(char.IsLetter).All(char.IsUpper);
             if (line.IsBold && isAllCaps && text.Length <= 70 && TemplateHierarchyEngine.InferClassification(text) != SectionClassification.Custom)
             {
-                return (text, 0, HeadingDetectionConfidence.Low, "PDF bold uppercase academic label");
+                return (text, 0, HeadingDetectionConfidence.Low, "PDF bold uppercase academic label", false, false);
             }
         }
 
@@ -528,35 +620,60 @@ public sealed partial class PdfTemplateImporter(
     }
 
     private static List<DocxImportCandidateHeading> BuildHierarchyCandidates(
-        List<(string Title, int Level, HeadingDetectionConfidence Confidence, string Source, string? Instruction)> raw)
+        List<(string Title, string OriginalText, int Level, HeadingDetectionConfidence Confidence, string Source, string? Instruction, SectionClassification Classification, string? Marker)> raw)
     {
         var result = new List<DocxImportCandidateHeading>(raw.Count);
-        var stack = new Stack<(Guid Id, int Level)>();
+        var stack = new Stack<(Guid Id, int Level, string NumberPrefix)>();
+        var chapterCounter = 0;
+        var childCounters = new Dictionary<Guid, int>();
 
         foreach (var item in raw)
         {
-            while (stack.Count > 0 && stack.Peek().Level >= item.Level)
+            var level = Math.Clamp(item.Level, 0, ResearchTemplateSection.MaxNestingDepth);
+            while (stack.Count > 0 && stack.Peek().Level >= level)
             {
                 stack.Pop();
             }
 
             var parentId = stack.Count > 0 ? stack.Peek().Id : (Guid?)null;
             var id = Guid.NewGuid();
-            var cls = TemplateHierarchyEngine.InferClassification(item.Title);
+            string previewNumber;
+
+            if (parentId is null)
+            {
+                if (item.Classification is SectionClassification.PreliminaryPage or SectionClassification.References or SectionClassification.Appendix)
+                {
+                    previewNumber = string.Empty;
+                }
+                else
+                {
+                    chapterCounter++;
+                    previewNumber = chapterCounter.ToString();
+                }
+            }
+            else
+            {
+                var parentPrefix = stack.Peek().NumberPrefix;
+                var nextChild = childCounters.GetValueOrDefault(parentId.Value) + 1;
+                childCounters[parentId.Value] = nextChild;
+                previewNumber = string.IsNullOrEmpty(parentPrefix) ? nextChild.ToString() : $"{parentPrefix}.{nextChild}";
+            }
 
             result.Add(new DocxImportCandidateHeading(
                 TempId: id,
                 ParentTempId: parentId,
                 Title: item.Title,
-                Level: Math.Clamp(item.Level, 0, ResearchTemplateSection.MaxNestingDepth),
+                Level: level,
                 Confidence: item.Confidence,
                 DetectionSource: item.Source,
-                Classification: cls,
+                Classification: item.Classification,
                 CandidateInstruction: item.Instruction,
-                IncludeInstruction: false,
-                IsSelected: true));
+                IncludeInstruction: !string.IsNullOrWhiteSpace(item.Instruction),
+                IsSelected: true,
+                OriginalExtractedText: item.OriginalText,
+                PreviewNumber: previewNumber));
 
-            stack.Push((id, item.Level));
+            stack.Push((id, level, previewNumber));
         }
 
         return result;

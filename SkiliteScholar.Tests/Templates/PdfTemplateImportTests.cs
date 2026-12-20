@@ -185,9 +185,10 @@ public sealed class PdfTemplateImportTests
         var ch1 = preview.DetectedHeadings.First(x => x.Title == "CHAPTER ONE: INTRODUCTION");
         Assert.Equal(0, ch1.Level);
         Assert.False(string.IsNullOrWhiteSpace(ch1.CandidateInstruction));
-        Assert.False(ch1.IncludeInstruction); // Must remain opt-in
+        Assert.True(ch1.IncludeInstruction); // Complete institutional writing guidance is preserved by default
 
-        var bg = preview.DetectedHeadings.First(x => x.Title == "1.1 Background of the Study");
+        var bg = preview.DetectedHeadings.First(x => x.Title == "Background of the Study");
+        Assert.Equal("1.1 Background of the Study", bg.OriginalExtractedText);
         Assert.Equal(ch1.TempId, bg.ParentTempId); // Hierarchy reconstructed under Chapter One
         Assert.Contains(preview.DetectedHeadings, x => x.Title == "REFERENCES");
         Assert.Contains(preview.DetectedHeadings, x => x.Title.StartsWith("APPENDIX A"));

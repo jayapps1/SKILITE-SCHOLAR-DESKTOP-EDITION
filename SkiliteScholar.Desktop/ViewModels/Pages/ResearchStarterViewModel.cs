@@ -47,11 +47,9 @@ public sealed partial class EditableCustomFieldItem : ObservableObject
     public partial string? Description { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsBooleanType), nameof(IsSingleChoiceType), nameof(IsMultilineType), nameof(IsStandardTextInput), nameof(TypeLabel), nameof(ValueHint))]
-    public partial CustomFieldType FieldType { get; set; } = CustomFieldType.SingleLineText;
+    public partial CustomFieldType FieldType { get; set; } = CustomFieldType.MultilineText;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(BoolValue))]
     public partial string? Value { get; set; }
 
     [ObservableProperty]
@@ -150,7 +148,6 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
         _autosaveTimer.Tick += OnAutosaveTick;
 
         SuggestedFields = SuggestedResearchFieldsCatalog.All;
-        CustomFieldTypes = Enum.GetValues<CustomFieldType>();
         WritingStyles = Enum.GetValues<WritingStylePreference>();
         SpellingConventions = Enum.GetValues<EnglishSpellingConvention>();
         ExplanationDepths = Enum.GetValues<ExplanationDepthPreference>();
@@ -159,7 +156,6 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
     }
 
     public IReadOnlyList<SuggestedFieldDefinition> SuggestedFields { get; }
-    public IReadOnlyList<CustomFieldType> CustomFieldTypes { get; }
     public IReadOnlyList<WritingStylePreference> WritingStyles { get; }
     public IReadOnlyList<EnglishSpellingConvention> SpellingConventions { get; }
     public IReadOnlyList<ExplanationDepthPreference> ExplanationDepths { get; }
@@ -274,13 +270,9 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
     [ObservableProperty] public partial ExplanationDepthPreference ExplanationDepth { get; set; } = ExplanationDepthPreference.Balanced;
     [ObservableProperty] public partial string? AdditionalInstructions { get; set; }
 
-    // Step 5: Add Custom Field form
+    // Step 5: Simplified Add Custom Project Field form (Field Name + multiline Description only)
     [ObservableProperty] public partial string NewFieldName { get; set; } = string.Empty;
-    [ObservableProperty] public partial string? NewFieldDescription { get; set; }
-    [ObservableProperty] public partial CustomFieldType NewFieldType { get; set; } = CustomFieldType.SingleLineText;
-    [ObservableProperty] public partial string NewFieldOptionsCsv { get; set; } = string.Empty;
-    [ObservableProperty] public partial bool NewFieldIsRequired { get; set; }
-    [ObservableProperty] public partial bool NewFieldIncludeInAi { get; set; } = true;
+    [ObservableProperty] public partial string NewFieldDescription { get; set; } = string.Empty;
 
     // Step 6: Context Preview
     [ObservableProperty] public partial string ContextPreviewText { get; set; } = string.Empty;
@@ -324,6 +316,37 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
     partial void OnSpellingConventionChanged(EnglishSpellingConvention value) => MarkDirty();
     partial void OnExplanationDepthChanged(ExplanationDepthPreference value) => MarkDirty();
     partial void OnAdditionalInstructionsChanged(string? value) => MarkDirty();
+    partial void OnBackgroundOfStudyChanged(string? value) => MarkDirty();
+    partial void OnDelimitationsChanged(string? value) => MarkDirty();
+    partial void OnStudyAreaChanged(string? value) => MarkDirty();
+    partial void OnTargetPopulationChanged(string? value) => MarkDirty();
+    partial void OnResearchMethodologyChanged(string? value) => MarkDirty();
+    partial void OnDataCollectionMethodsChanged(string? value) => MarkDirty();
+    partial void OnSoftwareDevelopmentMethodologyChanged(string? value) => MarkDirty();
+    partial void OnTechnologyStackChanged(string? value) => MarkDirty();
+    partial void OnSystemArchitectureChanged(string? value) => MarkDirty();
+    partial void OnFunctionalRequirementsSummaryChanged(string? value) => MarkDirty();
+    partial void OnNonFunctionalRequirementsSummaryChanged(string? value) => MarkDirty();
+    partial void OnImplementationStatusChanged(ProjectImplementationStatus value) => MarkDirty();
+    partial void OnImplementationEvaluationNotesChanged(string? value) => MarkDirty();
+    partial void OnProjectInstitutionChanged(string? value) => MarkDirty();
+    partial void OnProjectDepartmentChanged(string? value) => MarkDirty();
+    partial void OnProjectProgrammeChanged(string? value) => MarkDirty();
+    partial void OnProjectAcademicLevelChanged(string? value) => MarkDirty();
+    partial void OnPreferredCitationStyleChanged(string? value) => MarkDirty();
+
+    [RelayCommand]
+    private void NormalizeTargetUsers()
+    {
+        if (IsWorkspaceArchived || string.IsNullOrWhiteSpace(TargetUsers)) return;
+        var result = MultilineListNormalizer.ParseEntries(TargetUsers, splitSingleLineOnCommas: true, splitOnSemicolons: true);
+        TargetUsers = result.FormattedMultiline;
+        if (result.DuplicatesRemoved > 0)
+        {
+            _notifications.Show("Stakeholders cleaned",
+                $"Formatted {result.Items.Count} unique stakeholder entries ({result.DuplicatesRemoved} duplicate(s) removed).");
+        }
+    }
 
     [RelayCommand]
     private async Task GoToStepAsync(string? stepParam)
@@ -425,7 +448,7 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
         }
     }
 
-    // Objectives
+    // Objectives (supports single entry or multiline/bulleted/numbered bulk paste while preserving individual stable IDs)
     [RelayCommand]
     private void AddObjective()
     {
@@ -434,16 +457,49 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
             return;
         }
 
-        var item = new EditableObjectiveItem
+        var parsed = MultilineListNormalizer.ParseEntries(
+            NewObjectiveStatement, splitSingleLineOnCommas: false, splitOnSemicolons: true);
+        var category = string.IsNullOrWhiteSpace(NewObjectiveCategory) ? null : NewObjectiveCategory.Trim();
+        var existingSet = Objectives
+            .Select(o => o.Statement.Trim())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var added = 0;
+        var skippedDuplicates = 0;
+        foreach (var entry in parsed.Items)
         {
-            Statement = NewObjectiveStatement.Trim(),
-            Category = string.IsNullOrWhiteSpace(NewObjectiveCategory) ? null : NewObjectiveCategory.Trim()
-        };
-        item.PropertyChanged += (_, _) => MarkDirty();
-        Objectives.Add(item);
+            if (!existingSet.Add(entry))
+            {
+                skippedDuplicates++;
+                continue;
+            }
+
+            var item = new EditableObjectiveItem
+            {
+                Id = Guid.NewGuid(),
+                Statement = entry,
+                Category = category
+            };
+            item.PropertyChanged += (_, _) => MarkDirty();
+            Objectives.Add(item);
+            added++;
+        }
+
         NewObjectiveStatement = string.Empty;
         NewObjectiveCategory = string.Empty;
-        MarkDirty();
+        if (added > 0)
+        {
+            MarkDirty();
+            if (added > 1 || skippedDuplicates > 0)
+            {
+                _notifications.ShowSuccess("Objectives added",
+                    $"Added {added} objective(s)" + (skippedDuplicates > 0 ? $" ({skippedDuplicates} duplicate(s) skipped)." : "."));
+            }
+        }
+        else if (skippedDuplicates > 0)
+        {
+            _notifications.ShowWarning("Duplicate objective", "All pasted objectives already exist in this Research Starter.");
+        }
     }
 
     [RelayCommand]
@@ -479,7 +535,7 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
         }
     }
 
-    // Questions
+    // Questions (supports single entry or multiline/bulleted/numbered bulk paste while preserving individual stable IDs)
     [RelayCommand]
     private void AddQuestion()
     {
@@ -488,11 +544,46 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
             return;
         }
 
-        var item = new EditableQuestionItem { QuestionText = NewQuestionText.Trim() };
-        item.PropertyChanged += (_, _) => MarkDirty();
-        Questions.Add(item);
+        var parsed = MultilineListNormalizer.ParseEntries(
+            NewQuestionText, splitSingleLineOnCommas: false, splitOnSemicolons: true);
+        var existingSet = Questions
+            .Select(q => q.QuestionText.Trim())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var added = 0;
+        var skippedDuplicates = 0;
+        foreach (var entry in parsed.Items)
+        {
+            if (!existingSet.Add(entry))
+            {
+                skippedDuplicates++;
+                continue;
+            }
+
+            var item = new EditableQuestionItem
+            {
+                Id = Guid.NewGuid(),
+                QuestionText = entry
+            };
+            item.PropertyChanged += (_, _) => MarkDirty();
+            Questions.Add(item);
+            added++;
+        }
+
         NewQuestionText = string.Empty;
-        MarkDirty();
+        if (added > 0)
+        {
+            MarkDirty();
+            if (added > 1 || skippedDuplicates > 0)
+            {
+                _notifications.ShowSuccess("Research questions added",
+                    $"Added {added} research question(s)" + (skippedDuplicates > 0 ? $" ({skippedDuplicates} duplicate(s) skipped)." : "."));
+            }
+        }
+        else if (skippedDuplicates > 0)
+        {
+            _notifications.ShowWarning("Duplicate question", "All pasted research questions already exist in this Research Starter.");
+        }
     }
 
     [RelayCommand]
@@ -547,14 +638,12 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
         var item = new EditableCustomFieldItem
         {
             Name = suggestion.Name,
-            Description = suggestion.Description,
-            FieldType = suggestion.FieldType,
+            Description = TruncateDescription(suggestion.Description),
+            Value = suggestion.Description,
+            FieldType = CustomFieldType.MultilineText,
+            IsRequired = false,
             IncludeInAiContext = true
         };
-        foreach (var opt in suggestion.SuggestedOptions)
-        {
-            item.Options.Add(opt);
-        }
 
         item.PropertyChanged += (_, _) => MarkDirty();
         CustomFields.Add(item);
@@ -568,46 +657,41 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
         if (IsWorkspaceArchived) return;
         if (string.IsNullOrWhiteSpace(NewFieldName))
         {
-            ErrorMessage = "Enter a name for the custom field.";
+            ErrorMessage = "Enter a Field Name for the custom project field.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(NewFieldDescription))
+        {
+            ErrorMessage = "Enter a Description containing the project or research information for this field.";
             return;
         }
 
         var normalized = ResearchCustomField.NormalizeFieldName(NewFieldName);
         if (CustomFields.Any(f => ResearchCustomField.NormalizeFieldName(f.Name) == normalized))
         {
-            ErrorMessage = $"A custom field named \"{NewFieldName.Trim()}\" already exists in this Research Starter.";
-            return;
-        }
-
-        var options = CustomFieldValueValidator.ParseListItems(NewFieldOptionsCsv);
-        if (NewFieldType is CustomFieldType.SingleChoice or CustomFieldType.MultipleChoice && options.Count == 0)
-        {
-            ErrorMessage = "Enter at least one comma-separated option for choice fields.";
+            ErrorMessage = $"A custom field named \"{NewFieldName.Trim()}\" already exists in this workspace.";
             return;
         }
 
         ErrorMessage = null;
+        var descriptionText = NewFieldDescription.Trim();
         var item = new EditableCustomFieldItem
         {
             Name = NewFieldName.Trim(),
-            Description = string.IsNullOrWhiteSpace(NewFieldDescription) ? null : NewFieldDescription.Trim(),
-            FieldType = NewFieldType,
-            IsRequired = NewFieldIsRequired,
-            IncludeInAiContext = NewFieldIncludeInAi
+            Description = TruncateDescription(descriptionText),
+            Value = descriptionText,
+            FieldType = CustomFieldType.MultilineText,
+            IsRequired = false,
+            IncludeInAiContext = true,
+            Status = CustomFieldStatus.Active
         };
-        foreach (var opt in options)
-        {
-            item.Options.Add(opt);
-        }
 
         item.PropertyChanged += (_, _) => MarkDirty();
         CustomFields.Add(item);
 
         NewFieldName = string.Empty;
         NewFieldDescription = string.Empty;
-        NewFieldOptionsCsv = string.Empty;
-        NewFieldIsRequired = false;
-        NewFieldIncludeInAi = true;
         MarkDirty();
     }
 
@@ -799,6 +883,19 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
         SaveStatusText = "Saving draft…";
         try
         {
+            foreach (var cf in CustomFields)
+            {
+                if (string.IsNullOrWhiteSpace(cf.Name))
+                {
+                    throw new ArgumentException("Every custom project field must have a Field Name.");
+                }
+
+                if (string.IsNullOrWhiteSpace(cf.Value))
+                {
+                    throw new ArgumentException($"Custom project field \"{cf.Name.Trim()}\" must have a Description.");
+                }
+            }
+
             var saved = await _starterService.SaveDraftAsync(_loadedWorkspaceId.Value, BuildSaveRequest());
             ApplyDto(saved);
             if (!silent)
@@ -846,10 +943,34 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
             PreferredLanguage, WritingStyle, SpellingConvention, ExplanationDepth, AdditionalInstructions),
         Objectives: Objectives.Select((o, idx) => new ResearchObjectiveDto(o.Id, o.Statement, o.Category, idx)).ToList(),
         Questions: Questions.Select((q, idx) => new ResearchQuestionDto(q.Id, q.QuestionText, idx, q.RelatedObjectiveIds)).ToList(),
-        CustomFields: CustomFields.Select((f, idx) => new ResearchCustomFieldDto(
-            f.Id, f.Name, f.Description, f.FieldType, f.Value, f.DefaultValue, f.IsRequired, idx, f.IncludeInAiContext, f.Status,
-            f.Options.Select((label, oIdx) => new ResearchCustomFieldOptionDto(Guid.NewGuid(), label, oIdx)).ToList(),
-            f.TargetTemplateSectionId)).ToList(),
+        CustomFields: CustomFields.Select((f, idx) =>
+        {
+            var effectiveValue = string.IsNullOrWhiteSpace(f.Value) ? null : f.Value.Trim();
+            var effectiveType = f.FieldType;
+            var optionLabels = f.Options.Where(o => !string.IsNullOrWhiteSpace(o)).Select(o => o.Trim()).ToList();
+
+            // Preserve compatibility with legacy typed fields while allowing freeform multiline edits without validation errors.
+            if (effectiveType != CustomFieldType.MultilineText &&
+                !CustomFieldValueValidator.ValidateAndNormalize(effectiveType, effectiveValue, isRequired: false, optionLabels).IsValid)
+            {
+                effectiveType = CustomFieldType.MultilineText;
+                optionLabels = [];
+            }
+
+            return new ResearchCustomFieldDto(
+                f.Id,
+                f.Name,
+                TruncateDescription(effectiveValue ?? f.Description),
+                effectiveType,
+                effectiveValue,
+                f.DefaultValue,
+                IsRequired: false,
+                idx,
+                IncludeInAiContext: true,
+                f.Status,
+                optionLabels.Select((label, oIdx) => new ResearchCustomFieldOptionDto(Guid.NewGuid(), label, oIdx)).ToList(),
+                f.TargetTemplateSectionId);
+        }).ToList(),
         ExtendedProfile: new ResearchStarterExtendedProfileDto(
             BackgroundOfStudy,
             Delimitations,
@@ -884,7 +1005,8 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
             ProjectTitle = dto.ProjectTitle;
             ProjectDescription = dto.ProjectDescription;
             ProjectType = dto.ProjectType;
-            TargetUsers = dto.TargetUsers;
+            // Non-destructively consolidate TargetUsers and legacy AffectedStakeholders so no prior entries are lost.
+            TargetUsers = MultilineListNormalizer.ConsolidateNonDestructively(dto.TargetUsers, dto.AffectedStakeholders);
             ProposedSolution = dto.ProposedSolution;
 
             ProblemDescription = dto.ProblemDescription;
@@ -951,10 +1073,11 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
                     Name = f.Name,
                     Description = f.Description,
                     FieldType = f.FieldType,
-                    Value = f.SerializedValue,
+                    Value = !string.IsNullOrWhiteSpace(f.SerializedValue) ? f.SerializedValue : f.Description,
                     DefaultValue = f.DefaultValue,
                     IsRequired = f.IsRequired,
-                    IncludeInAiContext = f.IncludeInAiContext,
+                    IncludeInAiContext = true,
+                    TargetTemplateSectionId = f.TargetTemplateSectionId,
                     Status = f.Status
                 };
                 foreach (var opt in f.Options)
@@ -1017,5 +1140,14 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
 
             await LoadForActiveWorkspaceAsync();
         });
+    }
+
+    private static string? TruncateDescription(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        var trimmed = text.Trim();
+        return trimmed.Length > ResearchCustomField.MaxDescriptionLength
+            ? trimmed[..ResearchCustomField.MaxDescriptionLength]
+            : trimmed;
     }
 }

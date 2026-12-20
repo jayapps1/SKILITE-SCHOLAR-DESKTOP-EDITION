@@ -1,0 +1,307 @@
+using SkiliteScholar.Domain.Questionnaires;
+
+namespace SkiliteScholar.Application.Questionnaires;
+
+public sealed record QuestionnaireSummaryDto(
+    Guid Id,
+    Guid WorkspaceId,
+    string Title,
+    string? Description,
+    QuestionnaireStatus Status,
+    DatasetSourceType SourceType,
+    int DatasetRevision,
+    int QuestionCount,
+    int RespondentCount,
+    int MappedQuestionCount,
+    string? OriginalSourceFileName,
+    DateTime CreatedUtc,
+    DateTime UpdatedUtc);
+
+public sealed record QuestionnaireQuestionOptionDto(
+    Guid Id,
+    string Label,
+    double? NumericValue,
+    int DisplayOrder);
+
+public sealed record QuestionnaireMappingDto(
+    Guid Id,
+    Guid QuestionId,
+    Guid? ResearchObjectiveId,
+    Guid? ResearchQuestionId,
+    Guid? TemplateSectionId,
+    string? MappingNotes);
+
+public sealed record QuestionnaireQuestionDto(
+    Guid Id,
+    string? SectionTitle,
+    string VariableCode,
+    string QuestionText,
+    QuestionnaireQuestionType QuestionType,
+    bool IsRequired,
+    int DisplayOrder,
+    int? ScaleMin,
+    int? ScaleMax,
+    string? ScaleMinLabel,
+    string? ScaleMaxLabel,
+    string? OriginalColumnHeader,
+    IReadOnlyList<QuestionnaireQuestionOptionDto> Options,
+    IReadOnlyList<QuestionnaireMappingDto> Mappings);
+
+public sealed record QuestionnaireResponseValueDto(
+    Guid Id,
+    Guid QuestionId,
+    string? RawValue,
+    string? CleanedValue,
+    bool IsMissing,
+    string? ValidationWarning,
+    bool HasUserCleanedOverride = false,
+    string? SyncConflictNote = null);
+
+public sealed record QuestionnaireRespondentDto(
+    Guid Id,
+    string RespondentCode,
+    DateTime? SubmittedTimestampUtc,
+    int? SourceRowNumber,
+    bool IsPotentialDuplicate,
+    IReadOnlyList<QuestionnaireResponseValueDto> Values,
+    DateTime CreatedUtc,
+    DateTime UpdatedUtc,
+    string? ExternalResponseId = null,
+    string? ContributorLabel = null,
+    bool IsRemoteDeletedPendingReview = false);
+
+public sealed record DatasetRevisionDto(
+    Guid Id,
+    int RevisionNumber,
+    DatasetSourceType SourceType,
+    string? OriginalFileName,
+    string? FileContentHash,
+    string? WorksheetName,
+    int ImportedRowCount,
+    string Summary,
+    DateTime CreatedUtc,
+    string? ContributorLabel = null,
+    string? ExternalResourceId = null);
+
+public sealed record DatasetValidationSummaryDto(
+    int TotalRespondents,
+    int TotalQuestions,
+    int MissingRequiredCellCount,
+    int InvalidValueCellCount,
+    int PotentialDuplicateRespondentCount,
+    IReadOnlyList<string> Warnings);
+
+public sealed record QuestionnaireDetailDto(
+    Guid Id,
+    Guid WorkspaceId,
+    string Title,
+    string? Description,
+    QuestionnaireStatus Status,
+    DatasetSourceType SourceType,
+    int DatasetRevision,
+    string? OriginalSourceFileName,
+    string? OriginalSourceFileHash,
+    string? SourceWorksheetName,
+    bool IsWorkspaceArchived,
+    IReadOnlyList<QuestionnaireQuestionDto> Questions,
+    IReadOnlyList<QuestionnaireRespondentDto> Respondents,
+    IReadOnlyList<DatasetRevisionDto> Revisions,
+    DatasetValidationSummaryDto Validation,
+    DateTime CreatedUtc,
+    DateTime UpdatedUtc,
+    string? ExternalResourceId = null,
+    DateTime? LastSyncedUtc = null,
+    string? LastSyncStatus = null,
+    string? LastSyncError = null,
+    bool IsSharedExternalResource = false,
+    string? ConnectedGoogleAccountEmail = null,
+    string? ExternalRowIdentityColumn = null);
+
+public sealed record CreateQuestionnaireRequest(
+    string Title,
+    string? Description = null,
+    DatasetSourceType SourceType = DatasetSourceType.ManualEntry);
+
+public sealed record SaveQuestionnaireQuestionRequest(
+    Guid Id,
+    string? SectionTitle,
+    string? VariableCode,
+    string QuestionText,
+    QuestionnaireQuestionType QuestionType,
+    bool IsRequired,
+    int DisplayOrder,
+    IReadOnlyList<string> OptionLabels,
+    int? ScaleMin = null,
+    int? ScaleMax = null,
+    string? ScaleMinLabel = null,
+    string? ScaleMaxLabel = null,
+    string? OriginalColumnHeader = null);
+
+public sealed record SaveRespondentAnswerRequest(
+    Guid QuestionId,
+    string? RawValue,
+    string? CleanedValue = null);
+
+public sealed record SaveRespondentRequest(
+    Guid? RespondentId,
+    string? RespondentCode,
+    DateTime? SubmittedTimestampUtc,
+    IReadOnlyList<SaveRespondentAnswerRequest> Answers);
+
+public sealed record SaveQuestionMappingsRequest(
+    IReadOnlyList<Guid> ResearchObjectiveIds,
+    IReadOnlyList<Guid> ResearchQuestionIds,
+    Guid? TemplateSectionId,
+    string? MappingNotes = null);
+
+// ==================== EXCEL & CSV IMPORT CONTRACTS ====================
+
+public sealed record TabularColumnSuggestionDto(
+    int ColumnIndex,
+    string RawHeader,
+    string NormalizedHeader,
+    bool IsDuplicateHeader,
+    bool IsMetadataOrTimestampColumn,
+    QuestionnaireQuestionType SuggestedQuestionType,
+    IReadOnlyList<string> DetectedDistinctOptions,
+    IReadOnlyList<string> SampleValues,
+    int MissingValueCount,
+    Guid? SuggestedExistingQuestionId = null);
+
+public sealed record TabularImportPreviewResult(
+    bool Succeeded,
+    string? SourceFilePath,
+    string? OriginalFileName,
+    string? FileContentHash,
+    DatasetSourceType SourceType,
+    IReadOnlyList<string> AvailableWorksheets,
+    string? SelectedWorksheetName,
+    int SelectedHeaderRowIndex,
+    int TotalDataRowCount,
+    IReadOnlyList<TabularColumnSuggestionDto> Columns,
+    IReadOnlyList<IReadOnlyList<string>> PreviewRows,
+    IReadOnlyList<string> Warnings,
+    string? ErrorMessage);
+
+public sealed record TabularColumnMappingDto(
+    int ColumnIndex,
+    bool IncludeColumn,
+    bool TreatAsTimestampMetadata,
+    Guid? TargetExistingQuestionId,
+    string QuestionText,
+    string? SectionTitle,
+    QuestionnaireQuestionType QuestionType,
+    bool IsRequired,
+    IReadOnlyList<string> OptionLabels);
+
+public sealed record CommitTabularImportRequest(
+    Guid WorkspaceId,
+    Guid? TargetQuestionnaireId,
+    string? NewQuestionnaireTitle,
+    string? NewQuestionnaireDescription,
+    string SourceFilePath,
+    string? SelectedWorksheetName,
+    int HeaderRowIndex,
+    IReadOnlyList<TabularColumnMappingDto> ColumnMappings,
+    string? ContributorLabel = null,
+    string? RowIdentityColumnHeader = null);
+
+public sealed record TabularImportOutcome(
+    bool Succeeded,
+    Guid? QuestionnaireId,
+    int QuestionsCreated,
+    int RespondentsImported,
+    int ValidationWarningCount,
+    IReadOnlyList<string> Warnings,
+    string? ErrorMessage);
+
+// ==================== PII-FREE AI CONTEXT METADATA ====================
+
+public sealed record QuestionnaireVariableContextDto(
+    string VariableCode,
+    string QuestionText,
+    QuestionnaireQuestionType QuestionType,
+    IReadOnlyList<Guid> MappedObjectiveIds,
+    IReadOnlyList<Guid> MappedResearchQuestionIds,
+    Guid? MappedTemplateSectionId);
+
+/// <summary>
+/// PII-free, aggregate-only questionnaire metadata exposed to the AI Research Context Engine.
+/// NEVER contains raw respondent rows or personally identifiable respondent data.
+/// </summary>
+public sealed record QuestionnaireContextSummaryDto(
+    Guid QuestionnaireId,
+    string Title,
+    int DatasetRevision,
+    DatasetSourceType SourceType,
+    int QuestionCount,
+    int RespondentCount,
+    IReadOnlyList<QuestionnaireVariableContextDto> Variables,
+    DateTime? LastSyncedUtc = null,
+    string? SyncStatus = null);
+
+public interface IQuestionnaireWorkbenchService
+{
+    Task<IReadOnlyList<QuestionnaireSummaryDto>> ListAsync(Guid workspaceId, CancellationToken cancellationToken = default);
+    Task<QuestionnaireDetailDto?> GetByIdAsync(Guid workspaceId, Guid questionnaireId, CancellationToken cancellationToken = default);
+    Task<QuestionnaireDetailDto> CreateAsync(Guid workspaceId, CreateQuestionnaireRequest request, CancellationToken cancellationToken = default);
+    Task<QuestionnaireDetailDto> UpdateMetadataAsync(Guid workspaceId, Guid questionnaireId, string title, string? description, CancellationToken cancellationToken = default);
+    Task DeleteAsync(Guid workspaceId, Guid questionnaireId, CancellationToken cancellationToken = default);
+
+    Task<QuestionnaireDetailDto> SaveQuestionsAsync(
+        Guid workspaceId,
+        Guid questionnaireId,
+        IReadOnlyList<SaveQuestionnaireQuestionRequest> questions,
+        CancellationToken cancellationToken = default);
+
+    Task<QuestionnaireDetailDto> BulkAddQuestionsAsync(
+        Guid workspaceId,
+        Guid questionnaireId,
+        string rawMultilineQuestions,
+        string? sectionTitle = null,
+        QuestionnaireQuestionType defaultType = QuestionnaireQuestionType.OpenEndedText,
+        CancellationToken cancellationToken = default);
+
+    Task<QuestionnaireDetailDto> SaveRespondentAsync(
+        Guid workspaceId,
+        Guid questionnaireId,
+        SaveRespondentRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<QuestionnaireDetailDto> BulkSaveRespondentsAsync(
+        Guid workspaceId,
+        Guid questionnaireId,
+        IReadOnlyList<SaveRespondentRequest> respondents,
+        CancellationToken cancellationToken = default);
+
+    Task<QuestionnaireDetailDto> DeleteRespondentAsync(
+        Guid workspaceId,
+        Guid questionnaireId,
+        Guid respondentId,
+        CancellationToken cancellationToken = default);
+
+    Task<QuestionnaireDetailDto> SaveQuestionMappingsAsync(
+        Guid workspaceId,
+        Guid questionnaireId,
+        Guid questionId,
+        SaveQuestionMappingsRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<QuestionnaireContextSummaryDto>> BuildContextSummariesAsync(
+        Guid workspaceId,
+        CancellationToken cancellationToken = default);
+}
+
+public interface ITabularDatasetImportService
+{
+    Task<TabularImportPreviewResult> InspectFileAsync(
+        string filePath,
+        string? worksheetName = null,
+        int? headerRowIndex = null,
+        IReadOnlyList<QuestionnaireQuestionDto>? existingQuestions = null,
+        CancellationToken cancellationToken = default);
+
+    Task<TabularImportOutcome> CommitImportAsync(
+        CommitTabularImportRequest request,
+        CancellationToken cancellationToken = default);
+}

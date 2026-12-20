@@ -48,6 +48,15 @@ public sealed partial class EditableImportCandidate : ObservableObject
     public partial string DetectionSource { get; set; } = "Manual";
 
     [ObservableProperty]
+    public partial string? OriginalExtractedText { get; set; }
+
+    [ObservableProperty]
+    public partial string PreviewNumber { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string ParentPreviewTitle { get; set; } = "Top level";
+
+    [ObservableProperty]
     public partial string? CandidateInstruction { get; set; }
 
     [ObservableProperty]
@@ -57,6 +66,8 @@ public sealed partial class EditableImportCandidate : ObservableObject
     public partial bool IsSelected { get; set; } = true;
 
     public bool HasInstruction => !string.IsNullOrWhiteSpace(CandidateInstruction);
+    public bool HasOriginalText => !string.IsNullOrWhiteSpace(OriginalExtractedText) &&
+        !string.Equals(OriginalExtractedText.Trim(), Title.Trim(), StringComparison.OrdinalIgnoreCase);
 
     public string ConfidenceLabel => Confidence switch
     {
@@ -579,6 +590,8 @@ public sealed partial class ResearchTemplatesViewModel : PageViewModel
                     TempId = h.TempId,
                     ParentTempId = h.ParentTempId,
                     Title = h.Title,
+                    OriginalExtractedText = h.OriginalExtractedText,
+                    PreviewNumber = h.PreviewNumber ?? string.Empty,
                     Level = h.Level,
                     Classification = h.Classification,
                     Confidence = h.Confidence,
@@ -589,6 +602,7 @@ public sealed partial class ResearchTemplatesViewModel : PageViewModel
                 });
             }
 
+            UpdateImportCounts();
             ErrorMessage = null;
             IsImportReviewOpen = true;
         }, "Inspecting Word template…", "Failed to inspect Word document.", _logger);
@@ -634,7 +648,11 @@ public sealed partial class ResearchTemplatesViewModel : PageViewModel
     {
         if (item is null) return;
         var idx = ImportCandidates.IndexOf(item);
-        if (idx > 0) ImportCandidates.Move(idx, idx - 1);
+        if (idx > 0)
+        {
+            ImportCandidates.Move(idx, idx - 1);
+            UpdateImportCounts();
+        }
     }
 
     [RelayCommand]
@@ -642,7 +660,11 @@ public sealed partial class ResearchTemplatesViewModel : PageViewModel
     {
         if (item is null) return;
         var idx = ImportCandidates.IndexOf(item);
-        if (idx >= 0 && idx < ImportCandidates.Count - 1) ImportCandidates.Move(idx, idx + 1);
+        if (idx >= 0 && idx < ImportCandidates.Count - 1)
+        {
+            ImportCandidates.Move(idx, idx + 1);
+            UpdateImportCounts();
+        }
     }
 
     [RelayCommand]
@@ -1666,6 +1688,55 @@ public sealed partial class ResearchTemplatesViewModel : PageViewModel
     {
         ImportDetectedHeadingCount = ImportCandidates.Count(c => c.IsSelected);
         ImportDetectedChapterCount = ImportCandidates.Count(c => c.IsSelected && c.Level == 0);
+
+        var stack = new Stack<(EditableImportCandidate Node, string Prefix)>();
+        var chapterCounter = 0;
+        var childCounters = new Dictionary<Guid, int>();
+
+        foreach (var c in ImportCandidates)
+        {
+            if (!c.IsSelected)
+            {
+                c.PreviewNumber = "—";
+                c.ParentPreviewTitle = "Excluded";
+                continue;
+            }
+
+            while (stack.Count > 0 && stack.Peek().Node.Level >= c.Level)
+            {
+                stack.Pop();
+            }
+
+            if (stack.Count == 0)
+            {
+                c.ParentTempId = null;
+                c.ParentPreviewTitle = "Top level";
+                if (c.Classification is SectionClassification.PreliminaryPage or SectionClassification.References or SectionClassification.Appendix)
+                {
+                    c.PreviewNumber = "—";
+                }
+                else
+                {
+                    chapterCounter++;
+                    c.PreviewNumber = chapterCounter.ToString();
+                }
+            }
+            else
+            {
+                var parent = stack.Peek();
+                c.ParentTempId = parent.Node.TempId;
+                c.ParentPreviewTitle = string.IsNullOrWhiteSpace(parent.Prefix) || parent.Prefix == "—"
+                    ? parent.Node.Title
+                    : $"{parent.Prefix} {parent.Node.Title}";
+                var next = childCounters.GetValueOrDefault(parent.Node.TempId) + 1;
+                childCounters[parent.Node.TempId] = next;
+                c.PreviewNumber = string.IsNullOrWhiteSpace(parent.Prefix) || parent.Prefix == "—"
+                    ? next.ToString()
+                    : $"{parent.Prefix}.{next}";
+            }
+
+            stack.Push((c, c.PreviewNumber));
+        }
     }
 
     private void MarkDirty()

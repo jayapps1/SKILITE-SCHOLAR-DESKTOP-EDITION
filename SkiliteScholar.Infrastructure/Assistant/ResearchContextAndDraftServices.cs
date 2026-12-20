@@ -66,16 +66,52 @@ public sealed class ResearchContextService(
         {
             sb.AppendLine($"[Research Starter · Rev {st.ContextRevision}]");
             sb.AppendLine($"Topic: {st.ProjectTitle}");
+            if (!string.IsNullOrWhiteSpace(st.ProjectDescription)) sb.AppendLine($"Description: {st.ProjectDescription}");
+            if (!string.IsNullOrWhiteSpace(st.ProblemDescription)) sb.AppendLine($"Problem Statement: {st.ProblemDescription}");
+            if (!string.IsNullOrWhiteSpace(st.ProposedSolution)) sb.AppendLine($"Proposed Solution: {st.ProposedSolution}");
+            if (!string.IsNullOrWhiteSpace(st.ResearchAim)) sb.AppendLine($"Research Aim: {st.ResearchAim}");
             if (st.ExtendedProfile is { } ext)
             {
                 sb.AppendLine($"Implementation Status: {Domain.ResearchStarter.ProjectImplementationStatusMetadata.GetDisplayName(ext.ImplementationStatus)}");
+                if (!Domain.ResearchStarter.ProjectImplementationStatusMetadata.HasCompletedImplementation(ext.ImplementationStatus))
+                {
+                    sb.AppendLine("TRUTHFULNESS GUARD: Project implementation/evaluation is NOT yet completed. Never fabricate test results, survey metrics, or completed implementation claims.");
+                }
+                if (!string.IsNullOrWhiteSpace(ext.BackgroundOfStudy)) sb.AppendLine($"Background of Study: {ext.BackgroundOfStudy}");
+                if (!string.IsNullOrWhiteSpace(ext.ResearchMethodology)) sb.AppendLine($"Research Methodology: {ext.ResearchMethodology}");
+                if (!string.IsNullOrWhiteSpace(ext.DataCollectionMethods)) sb.AppendLine($"Data Collection Methods: {ext.DataCollectionMethods}");
+                if (!string.IsNullOrWhiteSpace(ext.SoftwareDevelopmentMethodology)) sb.AppendLine($"Software Development Methodology: {ext.SoftwareDevelopmentMethodology}");
                 if (!string.IsNullOrWhiteSpace(ext.TechnologyStack)) sb.AppendLine($"Technology Stack: {ext.TechnologyStack}");
+                if (!string.IsNullOrWhiteSpace(ext.SystemArchitecture)) sb.AppendLine($"System Architecture: {ext.SystemArchitecture}");
+                if (!string.IsNullOrWhiteSpace(ext.StudyArea)) sb.AppendLine($"Study Area: {ext.StudyArea}");
+                if (!string.IsNullOrWhiteSpace(ext.TargetPopulation)) sb.AppendLine($"Target Population: {ext.TargetPopulation}");
+                if (!string.IsNullOrWhiteSpace(ext.ImplementationEvaluationNotes)) sb.AppendLine($"Confirmed Implementation/Evaluation Notes: {ext.ImplementationEvaluationNotes}");
             }
+            if (!string.IsNullOrWhiteSpace(st.Scope)) sb.AppendLine($"Scope: {st.Scope}");
+            if (!string.IsNullOrWhiteSpace(st.Limitations)) sb.AppendLine($"Limitations: {st.Limitations}");
             if (!string.IsNullOrWhiteSpace(st.AcademicContext.Institution))
             {
                 sb.AppendLine($"Academic Context: {st.AcademicContext.Institution} · {st.AcademicContext.ProgrammeOfStudy ?? "Software Development"} ({st.AcademicContext.AcademicLevel?.ToString() ?? "Unspecified"})");
             }
             sb.AppendLine($"Objectives: {st.Objectives.Count} | Custom Fields Included: {st.IncludedCustomFields.Count}");
+            if (st.Objectives.Count > 0)
+            {
+                sb.AppendLine("Specific Objectives:");
+                foreach (var obj in st.Objectives) sb.AppendLine($"  - {obj.Statement}");
+            }
+            if (st.Questions.Count > 0)
+            {
+                sb.AppendLine("Research Questions:");
+                foreach (var q in st.Questions) sb.AppendLine($"  - {q.QuestionText}");
+            }
+            if (st.IncludedCustomFields.Count > 0)
+            {
+                sb.AppendLine("Custom Project Fields:");
+                foreach (var cf in st.IncludedCustomFields.Where(f => !f.IsMissing && !string.IsNullOrWhiteSpace(f.Value)))
+                {
+                    sb.AppendLine($"  - {cf.Name}: {cf.Value}");
+                }
+            }
             sb.AppendLine();
         }
 
@@ -84,13 +120,22 @@ public sealed class ResearchContextService(
             sb.AppendLine($"[Active Template Section · {sec.TemplateName} Rev {sec.TemplateRevision}]");
             sb.AppendLine($"Section: {sec.VisibleTitle} ({sec.Classification})");
             if (!string.IsNullOrWhiteSpace(sec.Guidance.Purpose)) sb.AppendLine($"Purpose: {sec.Guidance.Purpose}");
+            if (!string.IsNullOrWhiteSpace(sec.Guidance.RequiredTopics)) sb.AppendLine($"Required Topics: {sec.Guidance.RequiredTopics}");
+            if (!string.IsNullOrWhiteSpace(sec.Guidance.IncludeInformation)) sb.AppendLine($"Include: {sec.Guidance.IncludeInformation}");
+            if (!string.IsNullOrWhiteSpace(sec.Guidance.AvoidInformation)) sb.AppendLine($"Avoid: {sec.Guidance.AvoidInformation}");
+            if (!string.IsNullOrWhiteSpace(sec.Guidance.AdditionalInstructions)) sb.AppendLine($"Section Notes: {sec.Guidance.AdditionalInstructions}");
             sb.AppendLine();
         }
 
         sb.AppendLine($"[Academic Evidence · {c.RetrievedAcademicEvidence.Count} passage(s)]");
-        foreach (var ev in c.RetrievedAcademicEvidence)
+        for (var i = 0; i < c.RetrievedAcademicEvidence.Count; i++)
         {
-            sb.AppendLine($"  • {ev.SourceTitle} ({ev.PublicationYear?.ToString() ?? "n.d."}, {ev.LocationLabel}) [{ev.RetrievalMethodLabel}]");
+            var ev = c.RetrievedAcademicEvidence[i];
+            sb.AppendLine($"  • [E{i + 1}] {ev.SourceTitle} ({ev.PublicationYear?.ToString() ?? "n.d."}, {ev.LocationLabel}) [{ev.RetrievalMethodLabel}]");
+            if (!string.IsNullOrWhiteSpace(ev.RetrievedPassage))
+            {
+                sb.AppendLine($"    Passage: {ev.RetrievedPassage}");
+            }
         }
 
         if (c.SelectedProjectEvidence.Count > 0)
@@ -100,6 +145,29 @@ public sealed class ResearchContextService(
             foreach (var pe in c.SelectedProjectEvidence)
             {
                 sb.AppendLine($"  • {pe.Title} ({pe.Category})");
+                if (!string.IsNullOrWhiteSpace(pe.Description)) sb.AppendLine($"    Description: {pe.Description}");
+                if (!string.IsNullOrWhiteSpace(pe.ExtractedTextPreview))
+                {
+                    var excerpt = pe.ExtractedTextPreview.Length > 600 ? pe.ExtractedTextPreview[..600] + "…" : pe.ExtractedTextPreview;
+                    sb.AppendLine($"    Excerpt: {excerpt}");
+                }
+            }
+        }
+
+        if (c.QuestionnaireContextSummaries is { Count: > 0 } qSummaries)
+        {
+            sb.AppendLine();
+            sb.AppendLine($"[Questionnaires & Datasets · {qSummaries.Count} instrument(s) · Metadata Only (Raw Responses Protected)]");
+            foreach (var q in qSummaries)
+            {
+                sb.AppendLine($"  • {q.Title} (Rev {q.DatasetRevision}, {q.QuestionCount} questions, {q.RespondentCount} responses, {q.SourceType})");
+                foreach (var v in q.Variables.Take(15))
+                {
+                    var mapSummary = v.MappedObjectiveIds.Count > 0 || v.MappedResearchQuestionIds.Count > 0
+                        ? $" [Mapped: {v.MappedObjectiveIds.Count} Obj, {v.MappedResearchQuestionIds.Count} RQ]"
+                        : string.Empty;
+                    sb.AppendLine($"    - {v.VariableCode} ({v.QuestionType}): {v.QuestionText}{mapSummary}");
+                }
             }
         }
 
@@ -120,6 +188,13 @@ public sealed class ResearchContextService(
             foreach (var w in c.MissingInformationWarnings) sb.AppendLine($"  ! {w}");
         }
 
+        if (c.ExcludedContextNotes.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("[Excluded Context Notes]");
+            foreach (var ex in c.ExcludedContextNotes) sb.AppendLine($"  - {ex}");
+        }
+
         return sb.ToString().TrimEnd();
     }
 
@@ -128,7 +203,13 @@ public sealed class ResearchContextService(
 
     private static string ComputeRevisionHash(AssembledResearchContext c, IReadOnlyList<ResearchNoteDto> notes)
     {
-        var raw = $"{c.WorkspaceId:N}|st:{c.StarterContext?.ContextRevision ?? 0}|tpl:{c.SectionContext?.ActiveTemplateId:N}:{c.SectionContext?.TemplateRevision ?? 0}|sec:{c.SectionContext?.SelectedSectionId:N}|ev:{string.Join(',', c.RetrievedAcademicEvidence.Select(e => e.EvidenceRefId.ToString("N")))}|notes:{notes.Count}";
+        var customFieldFingerprint = c.StarterContext is null
+            ? string.Empty
+            : string.Join(';', c.StarterContext.IncludedCustomFields.Select(f => $"{f.FieldId:N}:{f.Name}:{f.Value}"));
+        var qFingerprint = c.QuestionnaireContextSummaries is { Count: > 0 } qs
+            ? string.Join(';', qs.Select(q => $"{q.QuestionnaireId:N}:r{q.DatasetRevision}:n{q.RespondentCount}"))
+            : string.Empty;
+        var raw = $"{c.WorkspaceId:N}|st:{c.StarterContext?.ContextRevision ?? 0}|cf:{customFieldFingerprint}|q:{qFingerprint}|tpl:{c.SectionContext?.ActiveTemplateId:N}:{c.SectionContext?.TemplateRevision ?? 0}|sec:{c.SectionContext?.SelectedSectionId:N}|ev:{string.Join(',', c.RetrievedAcademicEvidence.Select(e => e.EvidenceRefId.ToString("N")))}|notes:{notes.Count}";
         var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(raw));
         return Convert.ToHexString(bytes.AsSpan(0, 6)).ToLowerInvariant();
     }

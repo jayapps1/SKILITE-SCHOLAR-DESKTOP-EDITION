@@ -18,6 +18,7 @@ public static class Glyphs
     public const string Writer = "\uE70F";
     public const string Diagram = "\uEC26";
     public const string Matrix = "\uE8A9";
+    public const string Questionnaires = "\uE9D9";
     public const string References = "\uE82D";
     public const string Export = "\uEDE1";
     public const string Settings = "\uE713";
@@ -56,6 +57,7 @@ public static class Glyphs
         AppRoutes.ResearchWriter => Writer,
         AppRoutes.DiagramStudio => Diagram,
         AppRoutes.LiteratureMatrix => Matrix,
+        AppRoutes.QuestionnairesData => Questionnaires,
         AppRoutes.ReferencesCitations => References,
         AppRoutes.ExportDocuments => Export,
         AppRoutes.Settings => Settings,

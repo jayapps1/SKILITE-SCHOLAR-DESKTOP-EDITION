@@ -20,6 +20,7 @@ using SkiliteScholar.Application.Citations;
 using SkiliteScholar.Application.Diagrams;
 using SkiliteScholar.Application.Export;
 using SkiliteScholar.Application.Literature;
+using SkiliteScholar.Application.Questionnaires;
 using SkiliteScholar.Application.Writer;
 using SkiliteScholar.Infrastructure.Citations;
 using SkiliteScholar.Infrastructure.Diagrams;
@@ -35,6 +36,7 @@ using SkiliteScholar.Infrastructure.Cloud;
 using SkiliteScholar.Infrastructure.Dashboard;
 using SkiliteScholar.Infrastructure.Persistence;
 using SkiliteScholar.Infrastructure.Platform;
+using SkiliteScholar.Infrastructure.Questionnaires;
 using SkiliteScholar.Infrastructure.ResearchStarter;
 using SkiliteScholar.Infrastructure.Retrieval;
 using SkiliteScholar.Infrastructure.Settings;
@@ -216,6 +218,32 @@ public static class DependencyInjection
         // Phase 8A: Literature Review Matrix, Comparative Analysis, Research Gaps & Dynamic Academic Tables
         services.AddSingleton<ILiteratureMatrixService, LiteratureMatrixService>();
         services.AddSingleton<IDocumentTableService, DocumentTableService>();
+
+        // Questionnaire & Data Analysis Workbench (Phase 1 & Phase 2: Google Forms/Sheets + Team Collaboration)
+        services.AddSingleton<IQuestionnaireWorkbenchService, QuestionnaireWorkbenchService>();
+        services.AddSingleton<ITabularDatasetImportService, TabularDatasetImportService>();
+        services.AddSingleton<IQuestionnaireDocumentExtractorService, QuestionnaireDocumentExtractorService>();
+        services.AddSingleton(_ => new GoogleOAuthOptions
+        {
+            ClientId = Environment.GetEnvironmentVariable("SKILITE_GOOGLE_OAUTH_CLIENT_ID"),
+            ClientSecret = Environment.GetEnvironmentVariable("SKILITE_GOOGLE_OAUTH_CLIENT_SECRET")
+        });
+        services.AddSingleton<IGoogleOAuthService>(sp => new GoogleOAuthService(
+            sp.GetRequiredService<GoogleOAuthOptions>(),
+            sp.GetRequiredService<ICurrentUserContext>(),
+            sp.GetRequiredService<ISecureCredentialStore>(),
+            new HttpClient { Timeout = TimeSpan.FromSeconds(45) },
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<GoogleOAuthService>>()));
+        services.AddSingleton<IGoogleFormsAndSheetsService>(sp => new GoogleFormsAndSheetsService(
+            sp.GetRequiredService<IDbContextFactory<ScholarDbContext>>(),
+            sp.GetRequiredService<ICurrentUserContext>(),
+            sp.GetRequiredService<IWorkspaceService>(),
+            sp.GetRequiredService<IGoogleOAuthService>(),
+            sp.GetRequiredService<IMemoryCacheService>(),
+            new HttpClient { Timeout = TimeSpan.FromSeconds(60) },
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<GoogleFormsAndSheetsService>>()));
 
         // Phase 9A & 9B: Academic Document Compilation, Professional Formatting, DOCX & PDF Export
         services.AddSingleton<IDocumentExportProfileService, DocumentExportProfileService>();

@@ -1,0 +1,1075 @@
+using System.Collections.ObjectModel;
+using System.IO;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Microsoft.Extensions.Logging;
+using Microsoft.Win32;
+using SkiliteScholar.Application.Navigation;
+using SkiliteScholar.Application.Questionnaires;
+using SkiliteScholar.Application.ResearchStarter;
+using SkiliteScholar.Application.Templates;
+using SkiliteScholar.Application.Workspaces;
+using SkiliteScholar.Desktop.Services;
+using SkiliteScholar.Domain.Questionnaires;
+using SkiliteScholar.Infrastructure.Questionnaires;
+
+namespace SkiliteScholar.Desktop.ViewModels.Pages;
+
+public sealed partial class EditableQuestionnaireQuestionItem : ObservableObject
+{
+    public Guid Id { get; init; } = Guid.NewGuid();
+    [ObservableProperty] public partial string? SectionTitle { get; set; }
+    [ObservableProperty] public partial string VariableCode { get; set; } = string.Empty;
+    [ObservableProperty] public partial string QuestionText { get; set; } = string.Empty;
+    [ObservableProperty] public partial QuestionnaireQuestionType QuestionType { get; set; } = QuestionnaireQuestionType.OpenEndedText;
+    [ObservableProperty] public partial bool IsRequired { get; set; }
+    [ObservableProperty] public partial string OptionsCsv { get; set; } = string.Empty;
+    [ObservableProperty] public partial int MappingCount { get; set; }
+}
+
+public sealed partial class EditableRespondentAnswerItem : ObservableObject
+{
+    public Guid QuestionId { get; init; }
+    public string VariableCode { get; init; } = string.Empty;
+    public string QuestionText { get; init; } = string.Empty;
+    public QuestionnaireQuestionType QuestionType { get; init; }
+    public bool IsRequired { get; init; }
+    public string OptionHint { get; init; } = string.Empty;
+    [ObservableProperty] public partial string RawValue { get; set; } = string.Empty;
+    [ObservableProperty] public partial string? ValidationWarning { get; set; }
+}
+
+public sealed partial class EditableImportColumnItem : ObservableObject
+{
+    public int ColumnIndex { get; init; }
+    public string RawHeader { get; init; } = string.Empty;
+    public string SamplePreview { get; init; } = string.Empty;
+    public int MissingCount { get; init; }
+    public bool IsDuplicateHeader { get; init; }
+    [ObservableProperty] public partial bool IncludeColumn { get; set; } = true;
+    [ObservableProperty] public partial bool TreatAsTimestampMetadata { get; set; }
+    [ObservableProperty] public partial Guid? TargetExistingQuestionId { get; set; }
+    [ObservableProperty] public partial string QuestionText { get; set; } = string.Empty;
+    [ObservableProperty] public partial QuestionnaireQuestionType QuestionType { get; set; } = QuestionnaireQuestionType.OpenEndedText;
+    [ObservableProperty] public partial bool IsRequired { get; set; }
+    [ObservableProperty] public partial string OptionsCsv { get; set; } = string.Empty;
+}
+
+public sealed partial class SelectableMappingTargetItem : ObservableObject
+{
+    public Guid Id { get; init; }
+    public string Label { get; init; } = string.Empty;
+    [ObservableProperty] public partial bool IsSelected { get; set; }
+}
+
+public sealed record TemplateSectionMappingOption(Guid? SectionId, string Label);
+
+public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDisposable
+{
+    private readonly IQuestionnaireWorkbenchService _workbenchService;
+    private readonly ITabularDatasetImportService _importService;
+    private readonly IQuestionnaireDocumentExtractorService _documentExtractor;
+    private readonly IGoogleOAuthService _googleOAuth;
+    private readonly IGoogleFormsAndSheetsService _googleDataService;
+    private readonly IResearchStarterService _starterService;
+    private readonly IResearchTemplateService _templateService;
+    private readonly IWorkspaceContext _workspaceContext;
+    private readonly INavigationService _navigationService;
+    private readonly INotificationService _notifications;
+    private readonly ILogger<QuestionnairesDataViewModel> _logger;
+
+    private Guid? _loadedWorkspaceId;
+    private CancellationTokenSource? _importCts;
+    private bool _disposed;
+
+    public QuestionnairesDataViewModel(
+        IQuestionnaireWorkbenchService workbenchService,
+        ITabularDatasetImportService importService,
+        IQuestionnaireDocumentExtractorService documentExtractor,
+        IGoogleOAuthService googleOAuth,
+        IGoogleFormsAndSheetsService googleDataService,
+        IResearchStarterService starterService,
+        IResearchTemplateService templateService,
+        IWorkspaceContext workspaceContext,
+        INavigationService navigationService,
+        INotificationService notifications,
+        ILogger<QuestionnairesDataViewModel> logger)
+        : base(AppRoutes.QuestionnairesData)
+    {
+        _workbenchService = workbenchService;
+        _importService = importService;
+        _documentExtractor = documentExtractor;
+        _googleOAuth = googleOAuth;
+        _googleDataService = googleDataService;
+        _starterService = starterService;
+        _templateService = templateService;
+        _workspaceContext = workspaceContext;
+        _navigationService = navigationService;
+        _notifications = notifications;
+        _logger = logger;
+
+        QuestionTypes = Enum.GetValues<QuestionnaireQuestionType>();
+    }
+
+    public IReadOnlyList<QuestionnaireQuestionType> QuestionTypes { get; }
+
+    public ObservableCollection<QuestionnaireSummaryDto> Questionnaires { get; } = [];
+    public ObservableCollection<EditableQuestionnaireQuestionItem> Questions { get; } = [];
+    public ObservableCollection<EditableRespondentAnswerItem> IndividualAnswers { get; } = [];
+    public ObservableCollection<QuestionnaireRespondentDto> Respondents { get; } = [];
+    public ObservableCollection<DatasetRevisionDto> Revisions { get; } = [];
+    public ObservableCollection<string> ValidationWarnings { get; } = [];
+
+    // Objective / Research Question / Template Section mapping
+    public ObservableCollection<SelectableMappingTargetItem> AvailableObjectives { get; } = [];
+    public ObservableCollection<SelectableMappingTargetItem> AvailableResearchQuestions { get; } = [];
+    public ObservableCollection<TemplateSectionMappingOption> AvailableTemplateSections { get; } = [];
+
+    // Excel / CSV Import Preview
+    public ObservableCollection<string> ImportWorksheets { get; } = [];
+    public ObservableCollection<EditableImportColumnItem> ImportColumns { get; } = [];
+    public ObservableCollection<string> ImportWarnings { get; } = [];
+
+    // Phase 2: Google Forms / Google Sheets Preview & Sync
+    public ObservableCollection<GoogleFormQuestionPreviewDto> GoogleFormPreviewQuestions { get; } = [];
+    public ObservableCollection<GoogleSheetTabDto> GoogleSheetTabs { get; } = [];
+    public ObservableCollection<string> GooglePreviewWarnings { get; } = [];
+
+    [ObservableProperty] public partial bool IsGoogleConnected { get; set; }
+    [ObservableProperty] public partial string GoogleStatusText { get; set; } = "Google account not connected (optional).";
+    [ObservableProperty] public partial string GoogleFormUrlInput { get; set; } = string.Empty;
+    [ObservableProperty] public partial bool GoogleExcludePii { get; set; } = true;
+    [ObservableProperty] public partial string GoogleSheetUrlInput { get; set; } = string.Empty;
+    [ObservableProperty] public partial string GoogleSheetRangeInput { get; set; } = "A1:ZZ5000";
+    [ObservableProperty] public partial string GoogleRowIdentityColumnInput { get; set; } = string.Empty;
+    [ObservableProperty] public partial GoogleSheetTabDto? SelectedGoogleSheetTab { get; set; }
+    [ObservableProperty] public partial GoogleFormImportPreviewResult? PendingGoogleFormPreview { get; set; }
+    [ObservableProperty] public partial GoogleSheetImportPreviewResult? PendingGoogleSheetPreview { get; set; }
+    [ObservableProperty] public partial string ContributorLabelInput { get; set; } = string.Empty;
+    [ObservableProperty] public partial bool IsSharedTeamResource { get; set; }
+    [ObservableProperty] public partial string ImportRowIdentityColumnInput { get; set; } = string.Empty;
+    [ObservableProperty] public partial bool CanRefreshConnectedResponses { get; set; }
+    [ObservableProperty] public partial string SyncStatusSummary { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasActiveWorkspace))]
+    public partial bool IsWorkspaceMissing { get; set; }
+    public bool HasActiveWorkspace => !IsWorkspaceMissing;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsEditable))]
+    public partial bool IsWorkspaceArchived { get; set; }
+    public bool IsEditable => !IsWorkspaceArchived;
+
+    [ObservableProperty] public partial string WorkspaceTitle { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSelectedQuestionnaire))]
+    public partial QuestionnaireSummaryDto? SelectedQuestionnaireSummary { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSelectedQuestionnaire))]
+    public partial QuestionnaireDetailDto? ActiveQuestionnaire { get; set; }
+    public bool HasSelectedQuestionnaire => ActiveQuestionnaire is not null;
+
+    // Active tab: 0=Builder, 1=EnterResponses, 2=ViewDataset, 3=Mapping, 4=ImportPreview, 5=GoogleIntegration
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsBuilderTab), nameof(IsEntryTab), nameof(IsDatasetTab), nameof(IsMappingTab), nameof(IsImportTab), nameof(IsGoogleTab))]
+    public partial int ActiveTabIndex { get; set; } = 0;
+
+    public bool IsBuilderTab => ActiveTabIndex == 0;
+    public bool IsEntryTab => ActiveTabIndex == 1;
+    public bool IsDatasetTab => ActiveTabIndex == 2;
+    public bool IsMappingTab => ActiveTabIndex == 3;
+    public bool IsImportTab => ActiveTabIndex == 4;
+    public bool IsGoogleTab => ActiveTabIndex == 5;
+
+    // Create / Edit Questionnaire
+    [ObservableProperty] public partial string NewQuestionnaireTitle { get; set; } = string.Empty;
+    [ObservableProperty] public partial string NewQuestionnaireDescription { get; set; } = string.Empty;
+    [ObservableProperty] public partial string EditTitle { get; set; } = string.Empty;
+    [ObservableProperty] public partial string? EditDescription { get; set; }
+
+    // Builder: single + bulk paste
+    [ObservableProperty] public partial string NewQuestionText { get; set; } = string.Empty;
+    [ObservableProperty] public partial string NewQuestionSection { get; set; } = "Section A";
+    [ObservableProperty] public partial QuestionnaireQuestionType NewQuestionType { get; set; } = QuestionnaireQuestionType.LikertScale;
+    [ObservableProperty] public partial string NewQuestionOptionsCsv { get; set; } = string.Empty;
+    [ObservableProperty] public partial bool NewQuestionIsRequired { get; set; }
+    [ObservableProperty] public partial string BulkQuestionsText { get; set; } = string.Empty;
+
+    // Response Entry: Individual & Spreadsheet Paste
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsSpreadsheetEntryMode))]
+    public partial bool IsIndividualEntryMode { get; set; } = true;
+    public bool IsSpreadsheetEntryMode => !IsIndividualEntryMode;
+
+    [ObservableProperty] public partial Guid? EditingRespondentId { get; set; }
+    [ObservableProperty] public partial string RespondentCodeInput { get; set; } = string.Empty;
+    [ObservableProperty] public partial string SpreadsheetPasteText { get; set; } = string.Empty;
+    [ObservableProperty] public partial string DatasetSummaryLine { get; set; } = "No dataset selected.";
+
+    // Mapping state
+    [ObservableProperty] public partial EditableQuestionnaireQuestionItem? SelectedMappingQuestion { get; set; }
+    [ObservableProperty] public partial TemplateSectionMappingOption? SelectedTemplateSectionOption { get; set; }
+    [ObservableProperty] public partial string MappingNotes { get; set; } = string.Empty;
+
+    // Import Preview state
+    [ObservableProperty] public partial TabularImportPreviewResult? PendingImport { get; set; }
+    [ObservableProperty] public partial string? SelectedImportWorksheet { get; set; }
+    [ObservableProperty] public partial int ImportHeaderRowIndex { get; set; }
+    [ObservableProperty] public partial bool ImportAppendToActive { get; set; }
+    [ObservableProperty] public partial string ImportNewTitle { get; set; } = string.Empty;
+
+    protected override async Task OnNavigatedToAsync()
+    {
+        _workspaceContext.Changed += OnWorkspaceContextChanged;
+        await LoadForActiveWorkspaceAsync();
+    }
+
+    public override void OnNavigatedFrom()
+    {
+        _workspaceContext.Changed -= OnWorkspaceContextChanged;
+        _importCts?.Cancel();
+    }
+
+    partial void OnSelectedQuestionnaireSummaryChanged(QuestionnaireSummaryDto? value)
+    {
+        if (value is not null && _loadedWorkspaceId.HasValue && ActiveQuestionnaire?.Id != value.Id)
+        {
+            _ = LoadQuestionnaireDetailAsync(value.Id);
+        }
+    }
+
+    partial void OnSelectedMappingQuestionChanged(EditableQuestionnaireQuestionItem? value)
+    {
+        LoadMappingStateForQuestion(value);
+    }
+
+    [RelayCommand] private void OpenWorkspaces() => _navigationService.NavigateTo(AppRoutes.Workspaces);
+    [RelayCommand] private void SelectTab(string? indexStr) { if (int.TryParse(indexStr, out var i)) ActiveTabIndex = i; }
+    [RelayCommand] private void SetEntryMode(string? mode) => IsIndividualEntryMode = !string.Equals(mode, "spreadsheet", StringComparison.OrdinalIgnoreCase);
+
+    [RelayCommand]
+    private async Task CreateQuestionnaireAsync()
+    {
+        if (!_loadedWorkspaceId.HasValue || IsWorkspaceArchived) return;
+        var title = string.IsNullOrWhiteSpace(NewQuestionnaireTitle)
+            ? $"Research Questionnaire {Questionnaires.Count + 1}"
+            : NewQuestionnaireTitle.Trim();
+
+        await RunBusyAsync(async () =>
+        {
+            var created = await _workbenchService.CreateAsync(_loadedWorkspaceId.Value, new CreateQuestionnaireRequest(title, NewQuestionnaireDescription));
+            NewQuestionnaireTitle = string.Empty;
+            NewQuestionnaireDescription = string.Empty;
+            await RefreshListAndSelectAsync(created.Id);
+            ActiveTabIndex = 0;
+            _notifications.ShowSuccess("Questionnaire created", $"Created \"{created.Title}\".");
+        }, "Creating questionnaire…", "Could not create questionnaire.", _logger);
+    }
+
+    [RelayCommand]
+    private async Task SaveMetadataAsync()
+    {
+        if (!_loadedWorkspaceId.HasValue || ActiveQuestionnaire is null || IsWorkspaceArchived) return;
+        await RunBusyAsync(async () =>
+        {
+            var updated = await _workbenchService.UpdateMetadataAsync(_loadedWorkspaceId.Value, ActiveQuestionnaire.Id, EditTitle, EditDescription);
+            ApplyDetail(updated);
+            await RefreshListOnlyAsync(updated.Id);
+            _notifications.ShowSuccess("Saved", "Updated questionnaire title and description.");
+        }, "Saving metadata…", "Could not save questionnaire details.", _logger);
+    }
+
+    [RelayCommand]
+    private async Task DeleteQuestionnaireAsync()
+    {
+        if (!_loadedWorkspaceId.HasValue || ActiveQuestionnaire is null || IsWorkspaceArchived) return;
+        var title = ActiveQuestionnaire.Title;
+        var id = ActiveQuestionnaire.Id;
+        await RunBusyAsync(async () =>
+        {
+            await _workbenchService.DeleteAsync(_loadedWorkspaceId.Value, id);
+            ActiveQuestionnaire = null;
+            await RefreshListAndSelectAsync(null);
+            _notifications.Show("Questionnaire deleted", $"Removed \"{title}\".");
+        }, "Deleting questionnaire…", "Could not delete questionnaire.", _logger);
+    }
+
+    [RelayCommand]
+    private void AddSingleQuestion()
+    {
+        if (ActiveQuestionnaire is null || IsWorkspaceArchived || string.IsNullOrWhiteSpace(NewQuestionText)) return;
+        Questions.Add(new EditableQuestionnaireQuestionItem
+        {
+            Id = Guid.NewGuid(),
+            SectionTitle = string.IsNullOrWhiteSpace(NewQuestionSection) ? "General" : NewQuestionSection.Trim(),
+            VariableCode = $"Q{Questions.Count + 1}",
+            QuestionText = NewQuestionText.Trim(),
+            QuestionType = NewQuestionType,
+            IsRequired = NewQuestionIsRequired,
+            OptionsCsv = NewQuestionOptionsCsv.Trim()
+        });
+        NewQuestionText = string.Empty;
+        NewQuestionOptionsCsv = string.Empty;
+    }
+
+    [RelayCommand]
+    private async Task BulkAddQuestionsAsync()
+    {
+        if (!_loadedWorkspaceId.HasValue || ActiveQuestionnaire is null || IsWorkspaceArchived || string.IsNullOrWhiteSpace(BulkQuestionsText)) return;
+        await RunBusyAsync(async () =>
+        {
+            var updated = await _workbenchService.BulkAddQuestionsAsync(
+                _loadedWorkspaceId.Value, ActiveQuestionnaire.Id, BulkQuestionsText, NewQuestionSection, NewQuestionType);
+            BulkQuestionsText = string.Empty;
+            ApplyDetail(updated);
+            await RefreshListOnlyAsync(updated.Id);
+            _notifications.ShowSuccess("Questions added", $"Questionnaire now has {updated.Questions.Count} question(s).");
+        }, "Adding pasted questions…", "Could not add pasted questions.", _logger);
+    }
+
+    [RelayCommand]
+    private void MoveQuestionUp(EditableQuestionnaireQuestionItem? item)
+    {
+        if (item is null || IsWorkspaceArchived) return;
+        var idx = Questions.IndexOf(item);
+        if (idx > 0) Questions.Move(idx, idx - 1);
+    }
+
+    [RelayCommand]
+    private void MoveQuestionDown(EditableQuestionnaireQuestionItem? item)
+    {
+        if (item is null || IsWorkspaceArchived) return;
+        var idx = Questions.IndexOf(item);
+        if (idx >= 0 && idx < Questions.Count - 1) Questions.Move(idx, idx + 1);
+    }
+
+    [RelayCommand]
+    private void RemoveQuestion(EditableQuestionnaireQuestionItem? item)
+    {
+        if (item is not null && !IsWorkspaceArchived) Questions.Remove(item);
+    }
+
+    [RelayCommand]
+    private async Task SaveQuestionsAsync()
+    {
+        if (!_loadedWorkspaceId.HasValue || ActiveQuestionnaire is null || IsWorkspaceArchived) return;
+        await RunBusyAsync(async () =>
+        {
+            var reqs = Questions.Select((q, idx) => new SaveQuestionnaireQuestionRequest(
+                q.Id,
+                q.SectionTitle,
+                string.IsNullOrWhiteSpace(q.VariableCode) ? $"Q{idx + 1}" : q.VariableCode.Trim(),
+                q.QuestionText,
+                q.QuestionType,
+                q.IsRequired,
+                idx,
+                q.OptionsCsv.Split([',', '\n', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList())).ToList();
+
+            var updated = await _workbenchService.SaveQuestionsAsync(_loadedWorkspaceId.Value, ActiveQuestionnaire.Id, reqs);
+            ApplyDetail(updated);
+            await RefreshListOnlyAsync(updated.Id);
+            _notifications.ShowSuccess("Questions saved", $"Saved {updated.Questions.Count} question(s) (Dataset rev {updated.DatasetRevision}).");
+        }, "Saving questionnaire questions…", "Could not save questionnaire questions.", _logger);
+    }
+
+    [RelayCommand]
+    private void StartNewRespondent()
+    {
+        EditingRespondentId = null;
+        RespondentCodeInput = string.Empty;
+        RebuildIndividualAnswerForm(null);
+    }
+
+    [RelayCommand]
+    private void EditRespondent(QuestionnaireRespondentDto? respondent)
+    {
+        if (respondent is null) return;
+        EditingRespondentId = respondent.Id;
+        RespondentCodeInput = respondent.RespondentCode;
+        RebuildIndividualAnswerForm(respondent);
+        IsIndividualEntryMode = true;
+        ActiveTabIndex = 1;
+    }
+
+    [RelayCommand]
+    private async Task SaveIndividualRespondentAsync()
+    {
+        if (!_loadedWorkspaceId.HasValue || ActiveQuestionnaire is null || IsWorkspaceArchived) return;
+        await RunBusyAsync(async () =>
+        {
+            var answers = IndividualAnswers
+                .Select(a => new SaveRespondentAnswerRequest(a.QuestionId, a.RawValue))
+                .ToList();
+
+            var updated = await _workbenchService.SaveRespondentAsync(
+                _loadedWorkspaceId.Value,
+                ActiveQuestionnaire.Id,
+                new SaveRespondentRequest(EditingRespondentId, RespondentCodeInput, null, answers));
+
+            ApplyDetail(updated);
+            await RefreshListOnlyAsync(updated.Id);
+            StartNewRespondent();
+            _notifications.ShowSuccess("Response saved", $"Saved respondent row (Total responses: {updated.Respondents.Count}).");
+        }, "Saving respondent response…", "Could not save respondent response.", _logger);
+    }
+
+    [RelayCommand]
+    private async Task PasteSpreadsheetRowsAsync()
+    {
+        if (!_loadedWorkspaceId.HasValue || ActiveQuestionnaire is null || IsWorkspaceArchived || string.IsNullOrWhiteSpace(SpreadsheetPasteText)) return;
+        if (ActiveQuestionnaire.Questions.Count == 0)
+        {
+            ErrorMessage = "Add questionnaire questions before pasting response rows.";
+            return;
+        }
+
+        await RunBusyAsync(async () =>
+        {
+            var lines = SpreadsheetPasteText.Replace("\r\n", "\n").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            var orderedQuestions = ActiveQuestionnaire.Questions.OrderBy(q => q.DisplayOrder).ToList();
+            var batch = new List<SaveRespondentRequest>();
+
+            foreach (var line in lines)
+            {
+                var cells = line.Contains('\t')
+                    ? line.Split('\t').Select(c => c.Trim()).ToList()
+                    : TabularDatasetImportService.ParseCsv(line).FirstOrDefault() ?? [];
+
+                if (cells.All(string.IsNullOrWhiteSpace)) continue;
+
+                var answers = new List<SaveRespondentAnswerRequest>();
+                for (var i = 0; i < orderedQuestions.Count; i++)
+                {
+                    var val = i < cells.Count ? cells[i] : null;
+                    answers.Add(new SaveRespondentAnswerRequest(orderedQuestions[i].Id, val));
+                }
+
+                batch.Add(new SaveRespondentRequest(null, null, null, answers));
+            }
+
+            if (batch.Count == 0) return;
+
+            var updated = await _workbenchService.BulkSaveRespondentsAsync(_loadedWorkspaceId.Value, ActiveQuestionnaire.Id, batch);
+            SpreadsheetPasteText = string.Empty;
+            ApplyDetail(updated);
+            await RefreshListOnlyAsync(updated.Id);
+            _notifications.ShowSuccess("Rows imported", $"Saved {batch.Count} spreadsheet response row(s).");
+        }, "Saving pasted response rows…", "Could not save pasted response rows.", _logger);
+    }
+
+    [RelayCommand]
+    private async Task DeleteRespondentAsync(QuestionnaireRespondentDto? respondent)
+    {
+        if (!_loadedWorkspaceId.HasValue || ActiveQuestionnaire is null || respondent is null || IsWorkspaceArchived) return;
+        await RunBusyAsync(async () =>
+        {
+            var updated = await _workbenchService.DeleteRespondentAsync(_loadedWorkspaceId.Value, ActiveQuestionnaire.Id, respondent.Id);
+            ApplyDetail(updated);
+            await RefreshListOnlyAsync(updated.Id);
+        }, "Deleting respondent…", "Could not delete respondent row.", _logger);
+    }
+
+    [RelayCommand]
+    private async Task SaveQuestionMappingAsync()
+    {
+        if (!_loadedWorkspaceId.HasValue || ActiveQuestionnaire is null || SelectedMappingQuestion is null || IsWorkspaceArchived) return;
+        await RunBusyAsync(async () =>
+        {
+            var objIds = AvailableObjectives.Where(o => o.IsSelected).Select(o => o.Id).ToList();
+            var rqIds = AvailableResearchQuestions.Where(q => q.IsSelected).Select(q => q.Id).ToList();
+            var secId = SelectedTemplateSectionOption?.SectionId;
+
+            var updated = await _workbenchService.SaveQuestionMappingsAsync(
+                _loadedWorkspaceId.Value,
+                ActiveQuestionnaire.Id,
+                SelectedMappingQuestion.Id,
+                new SaveQuestionMappingsRequest(objIds, rqIds, secId, MappingNotes));
+
+            var qId = SelectedMappingQuestion.Id;
+            ApplyDetail(updated);
+            SelectedMappingQuestion = Questions.FirstOrDefault(q => q.Id == qId);
+            _notifications.ShowSuccess("Mapping saved", "Saved research objective & question mapping.");
+        }, "Saving objective mapping…", "Could not save objective mapping.", _logger);
+    }
+
+    [RelayCommand] private Task ImportExcelAsync() => BrowseAndInspectTabularFileAsync("Excel workbooks (*.xlsx)|*.xlsx");
+    [RelayCommand] private Task ImportCsvAsync() => BrowseAndInspectTabularFileAsync("CSV files (*.csv)|*.csv");
+
+    private async Task BrowseAndInspectTabularFileAsync(string filter)
+    {
+        if (!_loadedWorkspaceId.HasValue || IsWorkspaceArchived) return;
+        var dlg = new OpenFileDialog
+        {
+            Title = "Select Survey Dataset File",
+            Filter = filter
+        };
+        if (dlg.ShowDialog() != true) return;
+
+        await InspectImportFileAsync(dlg.FileName, null, null);
+    }
+
+    [RelayCommand]
+    private async Task RefreshImportPreviewAsync()
+    {
+        if (PendingImport?.SourceFilePath is null) return;
+        await InspectImportFileAsync(PendingImport.SourceFilePath, SelectedImportWorksheet, ImportHeaderRowIndex);
+    }
+
+    private async Task InspectImportFileAsync(string filePath, string? sheetName, int? headerRow)
+    {
+        _importCts?.Cancel();
+        _importCts = new CancellationTokenSource();
+        var ct = _importCts.Token;
+
+        await RunBusyAsync(async () =>
+        {
+            var preview = await _importService.InspectFileAsync(
+                filePath, sheetName, headerRow, ActiveQuestionnaire?.Questions, ct);
+
+            if (!preview.Succeeded)
+            {
+                ErrorMessage = preview.ErrorMessage ?? "Could not inspect selected dataset file.";
+                return;
+            }
+
+            PendingImport = preview;
+            ImportWorksheets.Clear();
+            foreach (var ws in preview.AvailableWorksheets) ImportWorksheets.Add(ws);
+            SelectedImportWorksheet = preview.SelectedWorksheetName;
+            ImportHeaderRowIndex = preview.SelectedHeaderRowIndex;
+            ImportNewTitle = Path.GetFileNameWithoutExtension(preview.OriginalFileName ?? "Imported Dataset");
+            ImportAppendToActive = ActiveQuestionnaire is not null;
+
+            ImportWarnings.Clear();
+            foreach (var w in preview.Warnings) ImportWarnings.Add(w);
+
+            var suggestedCols = ActiveQuestionnaire is not null
+                ? _documentExtractor.SuggestColumnMappings(preview.Columns, ActiveQuestionnaire.Questions)
+                : preview.Columns;
+
+            ImportColumns.Clear();
+            foreach (var c in suggestedCols)
+            {
+                ImportColumns.Add(new EditableImportColumnItem
+                {
+                    ColumnIndex = c.ColumnIndex,
+                    RawHeader = c.RawHeader,
+                    SamplePreview = string.Join(" | ", c.SampleValues),
+                    MissingCount = c.MissingValueCount,
+                    IsDuplicateHeader = c.IsDuplicateHeader,
+                    IncludeColumn = true,
+                    TreatAsTimestampMetadata = c.IsMetadataOrTimestampColumn,
+                    TargetExistingQuestionId = c.SuggestedExistingQuestionId,
+                    QuestionText = c.NormalizedHeader,
+                    QuestionType = c.SuggestedQuestionType,
+                    OptionsCsv = string.Join(", ", c.DetectedDistinctOptions)
+                });
+            }
+
+            ErrorMessage = null;
+            ActiveTabIndex = 4;
+        }, "Inspecting spreadsheet / CSV structure…", "Failed to inspect file.", _logger);
+    }
+
+    [RelayCommand]
+    private async Task CommitImportAsync()
+    {
+        if (!_loadedWorkspaceId.HasValue || PendingImport?.SourceFilePath is null || IsWorkspaceArchived) return;
+        _importCts?.Cancel();
+        _importCts = new CancellationTokenSource();
+        var ct = _importCts.Token;
+
+        await RunBusyAsync(async () =>
+        {
+            var mappings = ImportColumns.Select(c => new TabularColumnMappingDto(
+                c.ColumnIndex,
+                c.IncludeColumn,
+                c.TreatAsTimestampMetadata,
+                ImportAppendToActive ? c.TargetExistingQuestionId : null,
+                c.QuestionText,
+                "Imported Variables",
+                c.QuestionType,
+                c.IsRequired,
+                c.OptionsCsv.Split([',', ';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList())).ToList();
+
+            var outcome = await _importService.CommitImportAsync(new CommitTabularImportRequest(
+                WorkspaceId: _loadedWorkspaceId.Value,
+                TargetQuestionnaireId: ImportAppendToActive ? ActiveQuestionnaire?.Id : null,
+                NewQuestionnaireTitle: ImportNewTitle,
+                NewQuestionnaireDescription: $"Imported from {PendingImport.OriginalFileName}",
+                SourceFilePath: PendingImport.SourceFilePath,
+                SelectedWorksheetName: SelectedImportWorksheet,
+                HeaderRowIndex: ImportHeaderRowIndex,
+                ColumnMappings: mappings,
+                ContributorLabel: string.IsNullOrWhiteSpace(ContributorLabelInput) ? null : ContributorLabelInput.Trim(),
+                RowIdentityColumnHeader: string.IsNullOrWhiteSpace(ImportRowIdentityColumnInput) ? null : ImportRowIdentityColumnInput.Trim()), ct);
+
+            if (!outcome.Succeeded || !outcome.QuestionnaireId.HasValue)
+            {
+                ErrorMessage = outcome.ErrorMessage ?? "Dataset import failed.";
+                return;
+            }
+
+            PendingImport = null;
+            await RefreshListAndSelectAsync(outcome.QuestionnaireId.Value);
+            ActiveTabIndex = 2;
+            _notifications.ShowSuccess("Dataset imported",
+                $"Imported {outcome.RespondentsImported} respondent(s) and {outcome.QuestionsCreated} new variable(s).");
+        }, "Importing dataset rows…", "Could not commit dataset import.", _logger);
+    }
+
+    [RelayCommand]
+    private void CancelImport()
+    {
+        _importCts?.Cancel();
+        PendingImport = null;
+        PendingGoogleFormPreview = null;
+        PendingGoogleSheetPreview = null;
+        ImportColumns.Clear();
+        ImportWarnings.Clear();
+        ActiveTabIndex = 0;
+    }
+
+    // ==================== PHASE 2: GOOGLE OAUTH, FORMS, SHEETS, SYNC & QUESTIONNAIRE DOC EXTRACTION ====================
+
+    [RelayCommand]
+    private async Task SignInWithGoogleAsync()
+    {
+        _importCts?.Cancel();
+        _importCts = new CancellationTokenSource();
+        await RunBusyAsync(async () =>
+        {
+            var res = await _googleOAuth.SignInAsync(GoogleScopeSelection.FormsAndSheets, _importCts.Token);
+            if (!res.Succeeded)
+            {
+                ErrorMessage = res.ErrorMessage ?? "Google sign-in did not complete.";
+            }
+            else
+            {
+                _notifications.ShowSuccess("Google connected", $"Signed in as {res.ConnectedEmail ?? "Google account"} (read-only Forms & Sheets).");
+            }
+            await RefreshGoogleStatusAsync();
+        }, "Opening Google sign-in in your browser…", "Google sign-in failed.", _logger);
+    }
+
+    [RelayCommand]
+    private async Task DisconnectGoogleAsync()
+    {
+        await RunBusyAsync(async () =>
+        {
+            await _googleOAuth.DisconnectAndRevokeAsync();
+            await RefreshGoogleStatusAsync();
+            _notifications.Show("Google disconnected", "Google tokens revoked and removed from local secure storage. Imported datasets remain available offline.");
+        }, "Disconnecting Google…", "Could not disconnect Google account.", _logger);
+    }
+
+    [RelayCommand]
+    private async Task PreviewGoogleFormAsync()
+    {
+        if (string.IsNullOrWhiteSpace(GoogleFormUrlInput))
+        {
+            ErrorMessage = "Enter an authorized Google Forms editor link or Form ID.";
+            return;
+        }
+
+        _importCts?.Cancel();
+        _importCts = new CancellationTokenSource();
+        await RunBusyAsync(async () =>
+        {
+            var preview = await _googleDataService.InspectGoogleFormAsync(GoogleFormUrlInput, _importCts.Token);
+            if (!preview.Succeeded)
+            {
+                ErrorMessage = preview.ErrorMessage;
+                return;
+            }
+
+            PendingGoogleFormPreview = preview;
+            GoogleFormPreviewQuestions.Clear();
+            foreach (var q in preview.Questions) GoogleFormPreviewQuestions.Add(q);
+            GooglePreviewWarnings.Clear();
+            foreach (var w in preview.Warnings) GooglePreviewWarnings.Add(w);
+            ErrorMessage = null;
+        }, "Inspecting Google Form structure and responses…", "Could not inspect Google Form.", _logger);
+    }
+
+    [RelayCommand]
+    private async Task CommitGoogleFormImportAsync()
+    {
+        if (!_loadedWorkspaceId.HasValue || PendingGoogleFormPreview is null || IsWorkspaceArchived) return;
+        _importCts?.Cancel();
+        _importCts = new CancellationTokenSource();
+        await RunBusyAsync(async () =>
+        {
+            var outcome = await _googleDataService.CommitGoogleFormImportAsync(new CommitGoogleFormImportRequest(
+                WorkspaceId: _loadedWorkspaceId.Value,
+                FormUrlOrId: PendingGoogleFormPreview.FormId!,
+                TargetExistingQuestionnaireId: ImportAppendToActive ? ActiveQuestionnaire?.Id : null,
+                OverrideTitle: null,
+                ExcludeDetectedPiiFields: GoogleExcludePii,
+                ExcludedExternalQuestionIds: null,
+                ContributorLabel: string.IsNullOrWhiteSpace(ContributorLabelInput) ? null : ContributorLabelInput.Trim(),
+                IsSharedResource: IsSharedTeamResource), _importCts.Token);
+
+            if (!outcome.Succeeded || !outcome.QuestionnaireId.HasValue)
+            {
+                ErrorMessage = outcome.ErrorMessage;
+                return;
+            }
+
+            PendingGoogleFormPreview = null;
+            GoogleFormPreviewQuestions.Clear();
+            await RefreshListAndSelectAsync(outcome.QuestionnaireId.Value);
+            ActiveTabIndex = 2;
+            _notifications.ShowSuccess("Google Form imported",
+                $"Imported {outcome.QuestionsCreated} question(s) and {outcome.RespondentsImported} response(s).");
+        }, "Importing Google Form dataset…", "Google Form import failed.", _logger);
+    }
+
+    [RelayCommand]
+    private async Task PreviewGoogleSheetAsync()
+    {
+        if (string.IsNullOrWhiteSpace(GoogleSheetUrlInput))
+        {
+            ErrorMessage = "Enter an authorized Google Sheets link or Spreadsheet ID.";
+            return;
+        }
+
+        _importCts?.Cancel();
+        _importCts = new CancellationTokenSource();
+        await RunBusyAsync(async () =>
+        {
+            var preview = await _googleDataService.InspectGoogleSheetAsync(
+                GoogleSheetUrlInput,
+                SelectedGoogleSheetTab?.Title,
+                GoogleSheetRangeInput,
+                null,
+                ActiveQuestionnaire?.Questions,
+                _importCts.Token);
+
+            if (!preview.Succeeded)
+            {
+                ErrorMessage = preview.ErrorMessage;
+                return;
+            }
+
+            PendingGoogleSheetPreview = preview;
+            GoogleSheetTabs.Clear();
+            foreach (var t in preview.AvailableWorksheets) GoogleSheetTabs.Add(t);
+            SelectedGoogleSheetTab = GoogleSheetTabs.FirstOrDefault(t => t.Title == preview.SelectedWorksheetTitle);
+            GooglePreviewWarnings.Clear();
+            foreach (var w in preview.Warnings) GooglePreviewWarnings.Add(w);
+            ErrorMessage = null;
+        }, "Inspecting Google Sheet worksheets and values…", "Could not inspect Google Sheet.", _logger);
+    }
+
+    [RelayCommand]
+    private async Task CommitGoogleSheetImportAsync()
+    {
+        if (!_loadedWorkspaceId.HasValue || PendingGoogleSheetPreview?.TabularPreview is null || IsWorkspaceArchived) return;
+        _importCts?.Cancel();
+        _importCts = new CancellationTokenSource();
+        await RunBusyAsync(async () =>
+        {
+            var suggestedCols = ImportAppendToActive && ActiveQuestionnaire is not null
+                ? _documentExtractor.SuggestColumnMappings(PendingGoogleSheetPreview.TabularPreview.Columns, ActiveQuestionnaire.Questions)
+                : PendingGoogleSheetPreview.TabularPreview.Columns;
+
+            var colMappings = suggestedCols.Select(c => new TabularColumnMappingDto(
+                c.ColumnIndex,
+                true,
+                c.IsMetadataOrTimestampColumn,
+                ImportAppendToActive ? c.SuggestedExistingQuestionId : null,
+                c.NormalizedHeader,
+                PendingGoogleSheetPreview.SelectedWorksheetTitle,
+                c.SuggestedQuestionType,
+                false,
+                c.DetectedDistinctOptions)).ToList();
+
+            var outcome = await _googleDataService.CommitGoogleSheetImportAsync(new CommitGoogleSheetImportRequest(
+                WorkspaceId: _loadedWorkspaceId.Value,
+                SpreadsheetUrlOrId: PendingGoogleSheetPreview.SpreadsheetId!,
+                WorksheetTitle: PendingGoogleSheetPreview.SelectedWorksheetTitle ?? "Sheet1",
+                WorksheetId: PendingGoogleSheetPreview.SelectedWorksheetId,
+                Range: PendingGoogleSheetPreview.SelectedRange,
+                HeaderRowIndex: PendingGoogleSheetPreview.TabularPreview.SelectedHeaderRowIndex,
+                TargetExistingQuestionnaireId: ImportAppendToActive ? ActiveQuestionnaire?.Id : null,
+                NewQuestionnaireTitle: PendingGoogleSheetPreview.SpreadsheetTitle,
+                RowIdentityColumnHeader: string.IsNullOrWhiteSpace(GoogleRowIdentityColumnInput) ? null : GoogleRowIdentityColumnInput.Trim(),
+                ColumnMappings: colMappings,
+                ContributorLabel: string.IsNullOrWhiteSpace(ContributorLabelInput) ? null : ContributorLabelInput.Trim(),
+                IsSharedResource: IsSharedTeamResource), _importCts.Token);
+
+            if (!outcome.Succeeded || !outcome.QuestionnaireId.HasValue)
+            {
+                ErrorMessage = outcome.ErrorMessage;
+                return;
+            }
+
+            PendingGoogleSheetPreview = null;
+            await RefreshListAndSelectAsync(outcome.QuestionnaireId.Value);
+            ActiveTabIndex = 2;
+            _notifications.ShowSuccess("Google Sheet imported",
+                $"Imported {outcome.RespondentsImported} row(s) and {outcome.QuestionsCreated} variable(s).");
+        }, "Importing Google Sheet dataset…", "Google Sheet import failed.", _logger);
+    }
+
+    [RelayCommand]
+    private async Task RefreshConnectedResponsesAsync()
+    {
+        if (!_loadedWorkspaceId.HasValue || ActiveQuestionnaire is null || IsWorkspaceArchived) return;
+        _importCts?.Cancel();
+        _importCts = new CancellationTokenSource();
+        await RunBusyAsync(async () =>
+        {
+            var outcome = await _googleDataService.RefreshConnectedResponsesAsync(
+                _loadedWorkspaceId.Value, ActiveQuestionnaire.Id, forceFullReconciliation: true, _importCts.Token);
+
+            if (!outcome.Succeeded)
+            {
+                ErrorMessage = outcome.ErrorMessage ?? "Synchronisation did not complete.";
+                return;
+            }
+
+            await LoadQuestionnaireDetailAsync(ActiveQuestionnaire.Id);
+            await RefreshListOnlyAsync(ActiveQuestionnaire.Id);
+            _notifications.ShowSuccess("Responses synchronised",
+                $"+{outcome.NewResponsesAdded} new, {outcome.ExistingResponsesUpdated} updated, {outcome.ProtectedCleanedOverrides} cleaned override(s) protected, {outcome.RemoteDeletedFlaggedForReview} flagged for review.");
+        }, "Refreshing responses from Google…", "Response synchronisation failed.", _logger);
+    }
+
+    [RelayCommand]
+    private async Task ImportQuestionnaireDocumentAsync()
+    {
+        if (!_loadedWorkspaceId.HasValue || IsWorkspaceArchived) return;
+        var dlg = new OpenFileDialog
+        {
+            Title = "Import Questionnaire Document (PDF, DOCX, TXT, XLSX, CSV)",
+            Filter = "Questionnaire Documents (*.pdf;*.docx;*.txt;*.xlsx;*.csv)|*.pdf;*.docx;*.txt;*.xlsx;*.csv"
+        };
+        if (dlg.ShowDialog() != true) return;
+
+        await RunBusyAsync(async () =>
+        {
+            var extracted = await _documentExtractor.ExtractFromFileAsync(dlg.FileName);
+            if (!extracted.Succeeded)
+            {
+                ErrorMessage = extracted.ErrorMessage ?? "Could not extract questions from the selected document.";
+                return;
+            }
+
+            var created = await _workbenchService.CreateAsync(_loadedWorkspaceId.Value, new CreateQuestionnaireRequest(
+                extracted.SuggestedTitle ?? "Extracted Questionnaire",
+                $"Extracted from {extracted.SourceFileName}",
+                DatasetSourceType.DocumentExtracted));
+
+            var reqs = extracted.Questions.Select((q, idx) => new SaveQuestionnaireQuestionRequest(
+                Guid.NewGuid(), q.SectionTitle, $"Q{idx + 1}", q.QuestionText, q.SuggestedType, q.IsRequired, idx, q.DetectedOptions)).ToList();
+
+            var saved = await _workbenchService.SaveQuestionsAsync(_loadedWorkspaceId.Value, created.Id, reqs);
+            await RefreshListAndSelectAsync(saved.Id);
+            ActiveTabIndex = 0;
+            _notifications.ShowSuccess("Questionnaire extracted",
+                $"Extracted {saved.Questions.Count} question(s) from {extracted.SourceFileName}. Review and edit them in the Builder, then import or merge responses.");
+        }, "Extracting questionnaire questions…", "Failed to extract questionnaire document.", _logger);
+    }
+
+    private async Task RefreshGoogleStatusAsync()
+    {
+        var status = await _googleOAuth.GetConnectionStatusAsync();
+        IsGoogleConnected = status.IsConnected;
+        GoogleStatusText = status.StatusMessage ?? (status.IsConnected ? $"Connected as {status.ConnectedEmail}" : "Not connected to Google.");
+    }
+
+    private async Task LoadForActiveWorkspaceAsync()
+    {
+        var active = _workspaceContext.Current;
+        if (active is null)
+        {
+            _loadedWorkspaceId = null;
+            IsWorkspaceMissing = true;
+            return;
+        }
+
+        IsWorkspaceMissing = false;
+        _loadedWorkspaceId = active.Id;
+        WorkspaceTitle = active.Name;
+
+        await RunBusyAsync(async () =>
+        {
+            await RefreshGoogleStatusAsync();
+            await LoadMappingTargetsAsync(active.Id);
+            await RefreshListAndSelectAsync(null);
+        }, "Loading Questionnaires & Data…", "Could not load questionnaires for this workspace.", _logger);
+    }
+
+    private async Task LoadMappingTargetsAsync(Guid workspaceId)
+    {
+        AvailableObjectives.Clear();
+        AvailableResearchQuestions.Clear();
+        AvailableTemplateSections.Clear();
+        AvailableTemplateSections.Add(new TemplateSectionMappingOption(null, "(No template section linked)"));
+
+        var starter = await _starterService.GetForWorkspaceAsync(workspaceId);
+        if (starter is not null)
+        {
+            foreach (var o in starter.Objectives)
+                AvailableObjectives.Add(new SelectableMappingTargetItem { Id = o.Id, Label = o.Statement });
+            foreach (var q in starter.Questions)
+                AvailableResearchQuestions.Add(new SelectableMappingTargetItem { Id = q.Id, Label = q.QuestionText });
+        }
+
+        var tpl = await _templateService.GetActiveForWorkspaceAsync(workspaceId);
+        if (tpl is not null)
+        {
+            foreach (var s in tpl.Sections)
+                AvailableTemplateSections.Add(new TemplateSectionMappingOption(s.Id, string.IsNullOrWhiteSpace(s.DisplayNumber) ? s.Title : $"{s.DisplayNumber} {s.Title}"));
+        }
+    }
+
+    private async Task RefreshListAndSelectAsync(Guid? selectId)
+    {
+        if (!_loadedWorkspaceId.HasValue) return;
+        var list = await _workbenchService.ListAsync(_loadedWorkspaceId.Value);
+        Questionnaires.Clear();
+        foreach (var q in list) Questionnaires.Add(q);
+
+        var target = selectId.HasValue
+            ? Questionnaires.FirstOrDefault(q => q.Id == selectId.Value)
+            : Questionnaires.FirstOrDefault();
+
+        SelectedQuestionnaireSummary = target;
+        if (target is not null)
+        {
+            await LoadQuestionnaireDetailAsync(target.Id);
+        }
+        else
+        {
+            ActiveQuestionnaire = null;
+            Questions.Clear();
+            Respondents.Clear();
+            Revisions.Clear();
+            DatasetSummaryLine = "No questionnaires in this workspace yet.";
+        }
+    }
+
+    private async Task RefreshListOnlyAsync(Guid currentId)
+    {
+        if (!_loadedWorkspaceId.HasValue) return;
+        var list = await _workbenchService.ListAsync(_loadedWorkspaceId.Value);
+        Questionnaires.Clear();
+        foreach (var q in list) Questionnaires.Add(q);
+        SelectedQuestionnaireSummary = Questionnaires.FirstOrDefault(q => q.Id == currentId);
+    }
+
+    private async Task LoadQuestionnaireDetailAsync(Guid questionnaireId)
+    {
+        if (!_loadedWorkspaceId.HasValue) return;
+        var detail = await _workbenchService.GetByIdAsync(_loadedWorkspaceId.Value, questionnaireId);
+        if (detail is not null) ApplyDetail(detail);
+    }
+
+    private void ApplyDetail(QuestionnaireDetailDto detail)
+    {
+        ActiveQuestionnaire = detail;
+        IsWorkspaceArchived = detail.IsWorkspaceArchived;
+        EditTitle = detail.Title;
+        EditDescription = detail.Description;
+
+        Questions.Clear();
+        foreach (var q in detail.Questions)
+        {
+            Questions.Add(new EditableQuestionnaireQuestionItem
+            {
+                Id = q.Id,
+                SectionTitle = q.SectionTitle,
+                VariableCode = q.VariableCode,
+                QuestionText = q.QuestionText,
+                QuestionType = q.QuestionType,
+                IsRequired = q.IsRequired,
+                OptionsCsv = string.Join(", ", q.Options.Select(o => o.Label)),
+                MappingCount = q.Mappings.Count
+            });
+        }
+
+        Respondents.Clear();
+        foreach (var r in detail.Respondents) Respondents.Add(r);
+
+        Revisions.Clear();
+        foreach (var rev in detail.Revisions) Revisions.Add(rev);
+
+        ValidationWarnings.Clear();
+        foreach (var w in detail.Validation.Warnings) ValidationWarnings.Add(w);
+
+        DatasetSummaryLine = $"Rev {detail.DatasetRevision} · {detail.Questions.Count} question(s) · {detail.Respondents.Count} respondent(s) · {detail.SourceType}";
+        CanRefreshConnectedResponses = !string.IsNullOrWhiteSpace(detail.ExternalResourceId) &&
+            detail.SourceType is DatasetSourceType.GoogleForms or DatasetSourceType.GoogleSheets;
+        SyncStatusSummary = detail.LastSyncedUtc.HasValue
+            ? $"Last synced {detail.LastSyncedUtc.Value.ToLocalTime():yyyy-MM-dd HH:mm} ({detail.LastSyncStatus ?? "Synced"})" +
+              (string.IsNullOrWhiteSpace(detail.LastSyncError) ? string.Empty : $" — {detail.LastSyncError}")
+            : string.Empty;
+        RebuildIndividualAnswerForm(null);
+        SelectedMappingQuestion ??= Questions.FirstOrDefault();
+        LoadMappingStateForQuestion(SelectedMappingQuestion);
+    }
+
+    private void RebuildIndividualAnswerForm(QuestionnaireRespondentDto? respondent)
+    {
+        IndividualAnswers.Clear();
+        if (ActiveQuestionnaire is null) return;
+
+        var existingByQ = respondent?.Values.ToDictionary(v => v.QuestionId) ?? [];
+        foreach (var q in ActiveQuestionnaire.Questions)
+        {
+            existingByQ.TryGetValue(q.Id, out var existing);
+            IndividualAnswers.Add(new EditableRespondentAnswerItem
+            {
+                QuestionId = q.Id,
+                VariableCode = q.VariableCode,
+                QuestionText = q.QuestionText,
+                QuestionType = q.QuestionType,
+                IsRequired = q.IsRequired,
+                OptionHint = q.Options.Count > 0 ? $"Options: {string.Join(" | ", q.Options.Select(o => o.Label))}" : q.QuestionType.ToString(),
+                RawValue = existing?.RawValue ?? string.Empty,
+                ValidationWarning = existing?.ValidationWarning
+            });
+        }
+    }
+
+    private void LoadMappingStateForQuestion(EditableQuestionnaireQuestionItem? questionItem)
+    {
+        foreach (var o in AvailableObjectives) o.IsSelected = false;
+        foreach (var q in AvailableResearchQuestions) q.IsSelected = false;
+        SelectedTemplateSectionOption = AvailableTemplateSections.FirstOrDefault();
+        MappingNotes = string.Empty;
+
+        if (questionItem is null || ActiveQuestionnaire is null) return;
+        var dto = ActiveQuestionnaire.Questions.FirstOrDefault(q => q.Id == questionItem.Id);
+        if (dto is null) return;
+
+        var mappedObjs = dto.Mappings.Where(m => m.ResearchObjectiveId.HasValue).Select(m => m.ResearchObjectiveId!.Value).ToHashSet();
+        var mappedRqs = dto.Mappings.Where(m => m.ResearchQuestionId.HasValue).Select(m => m.ResearchQuestionId!.Value).ToHashSet();
+        var mappedSec = dto.Mappings.FirstOrDefault(m => m.TemplateSectionId.HasValue)?.TemplateSectionId;
+
+        foreach (var o in AvailableObjectives) o.IsSelected = mappedObjs.Contains(o.Id);
+        foreach (var q in AvailableResearchQuestions) q.IsSelected = mappedRqs.Contains(q.Id);
+        SelectedTemplateSectionOption = AvailableTemplateSections.FirstOrDefault(s => s.SectionId == mappedSec) ?? AvailableTemplateSections.FirstOrDefault();
+        MappingNotes = dto.Mappings.FirstOrDefault(m => !string.IsNullOrWhiteSpace(m.MappingNotes))?.MappingNotes ?? string.Empty;
+    }
+
+    private void OnWorkspaceContextChanged(object? sender, EventArgs e)
+    {
+        System.Windows.Application.Current?.Dispatcher?.BeginInvoke(async () => await LoadForActiveWorkspaceAsync());
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _importCts?.Cancel();
+        _importCts?.Dispose();
+        _workspaceContext.Changed -= OnWorkspaceContextChanged;
+    }
+}

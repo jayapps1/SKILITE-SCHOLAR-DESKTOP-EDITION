@@ -65,7 +65,7 @@ public sealed class NavigationStateTests
     public void Catalog_ContainsAllThirteenRequiredDestinations()
     {
         // Phase 6F-A added dedicated AI Providers and Plans & Billing destinations (13 -> 15).
-        Assert.Equal(15, NavigationCatalog.All.Count);
+        Assert.Equal(16, NavigationCatalog.All.Count);
         Assert.Equal(5, NavigationCatalog.Grouped().Count());
     }
 }

@@ -51,13 +51,20 @@ public sealed class ResearchStarterContextService(
                 var includedFields = starter.CustomFields
                     .Where(f => f.Status == CustomFieldStatus.Active && f.IncludeInAiContext)
                     .OrderBy(f => f.DisplayOrder)
-                    .Select(f => new ContextCustomFieldEntry(
-                        f.Id,
-                        f.Name,
-                        f.FieldType,
-                        FormatFieldValue(f.FieldType, f.SerializedValue),
-                        IsMissing: string.IsNullOrWhiteSpace(f.SerializedValue),
-                        f.TargetTemplateSectionId))
+                    .Select(f =>
+                    {
+                        var formatted = FormatFieldValue(f.FieldType, f.SerializedValue);
+                        var effectiveValue = !string.IsNullOrWhiteSpace(formatted)
+                            ? formatted
+                            : string.IsNullOrWhiteSpace(f.Description) ? null : f.Description.Trim();
+                        return new ContextCustomFieldEntry(
+                            f.Id,
+                            f.Name,
+                            f.FieldType,
+                            effectiveValue,
+                            IsMissing: string.IsNullOrWhiteSpace(effectiveValue),
+                            f.TargetTemplateSectionId);
+                    })
                     .ToList();
 
                 var warnings = new List<string>(starter.Readiness.MissingRequirements);

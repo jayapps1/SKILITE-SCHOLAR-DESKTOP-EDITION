@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using SkiliteScholar.Application.AI;
 using SkiliteScholar.Application.Assistant;
 using SkiliteScholar.Application.Auth;
+using SkiliteScholar.Application.Questionnaires;
 using SkiliteScholar.Application.ResearchStarter;
 using SkiliteScholar.Application.Retrieval;
 using SkiliteScholar.Application.Sources;
@@ -31,7 +32,8 @@ public sealed class ResearchContextEngine(
     IContextBudgetService budgetService,
     TimeProvider timeProvider,
     IAiModelRoutingService? routingService = null,
-    IAiProviderProfileService? profileService = null) : IResearchContextEngine
+    IAiProviderProfileService? profileService = null,
+    IQuestionnaireWorkbenchService? questionnaireService = null) : IResearchContextEngine
 {
     public async Task<AssembledResearchContext> BuildContextAsync(
         BuildResearchContextRequest request,
@@ -152,16 +154,45 @@ public sealed class ResearchContextEngine(
             history.AddRange(recent.Select(m => new ConversationHistoryTurn(m.Role, m.Content)));
         }
 
-        // 6. Apply deterministic token budget (reserving core prompt + starter + section guidance).
+        // 6. Relevance-rank and budget custom project fields without silent exclusions.
+        var customFieldTokens = 0;
+        var customFieldsTrimmed = false;
+        if (starterSnapshot is not null && starterSnapshot.IncludedCustomFields.Count > 0)
+        {
+            var (keptCustomFields, cfTokens, cfTrimmed, cfExcluded) = SelectAndBudgetCustomFields(
+                starterSnapshot.IncludedCustomFields,
+                request.SelectedSectionId,
+                request.UserPrompt,
+                sectionSnapshot,
+                request.MaxInputTokenBudget,
+                budgetService);
+
+            customFieldTokens = cfTokens;
+            customFieldsTrimmed = cfTrimmed;
+            excludedNotes.AddRange(cfExcluded);
+
+            // Create an updated immutable copy for this request without mutating the cached snapshot.
+            starterSnapshot = starterSnapshot with { IncludedCustomFields = keptCustomFields };
+        }
+
+        // 7. Apply deterministic token budget (reserving core prompt + starter + custom fields + section guidance).
         var coreTokens = 450
             + budgetService.EstimateTokens(request.UserPrompt)
-            + (starterSnapshot is not null ? budgetService.EstimateTokens(starterSnapshot.ProjectDescription) + 250 : 0)
+            + (starterSnapshot is not null ? budgetService.EstimateTokens(starterSnapshot.ProjectDescription) + 250 + customFieldTokens : 0)
             + (sectionSnapshot is not null ? 250 : 0);
 
         var (keptAcademic, keptProject, keptHistory, estTokens, wasTrimmed, budgetExcluded) = budgetService.ApplyBudget(
             request.MaxInputTokenBudget, coreTokens, academicEvidence, projectEvidence, history);
 
+        wasTrimmed |= customFieldsTrimmed;
         excludedNotes.AddRange(budgetExcluded);
+
+        // 8. PII-free questionnaire & dataset metadata (never raw respondent rows or PII).
+        IReadOnlyList<QuestionnaireContextSummaryDto> questionnaireSummaries = [];
+        if (questionnaireService is not null)
+        {
+            questionnaireSummaries = await questionnaireService.BuildContextSummariesAsync(request.WorkspaceId, cancellationToken).ConfigureAwait(false);
+        }
 
         return new AssembledResearchContext(
             WorkspaceId: request.WorkspaceId,
@@ -191,7 +222,8 @@ public sealed class ResearchContextEngine(
             ActiveProviderModeLabel: activeProviderModeLabel,
             ProviderReadinessMessage: providerReadinessMessage,
             ActiveProviderProfileId: activeProfileId,
-            DocumentType: wsDto.DocumentType);
+            DocumentType: wsDto.DocumentType,
+            QuestionnaireContextSummaries: questionnaireSummaries);
     }
 
     private async Task<(AiProviderKind Kind, string ModelId, bool IsReady, string ProviderName, string ModeLabel, string? ReadinessMessage, Guid? ProfileId)>
@@ -310,5 +342,103 @@ public sealed class ResearchContextEngine(
 
         var combined = string.Join(" — ", parts);
         return combined.Length > 350 ? combined[..350] : combined;
+    }
+
+    private static (
+        IReadOnlyList<ContextCustomFieldEntry> KeptFields,
+        int UsedTokens,
+        bool WasTrimmed,
+        IReadOnlyList<string> ExcludedNotes)
+        SelectAndBudgetCustomFields(
+            IReadOnlyList<ContextCustomFieldEntry> fields,
+            Guid? selectedSectionId,
+            string userPrompt,
+            TemplateSectionContextSnapshot? section,
+            int maxInputTokenBudget,
+            IContextBudgetService budgetService)
+    {
+        var excluded = new List<string>();
+        var candidates = new List<(ContextCustomFieldEntry Field, int OriginalIndex, int RelevanceScore)>();
+
+        var queryText = string.Join(' ', new[]
+        {
+            userPrompt,
+            section?.VisibleTitle,
+            section?.Guidance.Purpose,
+            section?.Guidance.RequiredTopics
+        }.Where(s => !string.IsNullOrWhiteSpace(s)));
+
+        var queryTerms = TokenizeForRelevance(queryText);
+
+        for (var i = 0; i < fields.Count; i++)
+        {
+            var field = fields[i];
+            if (field.TargetTemplateSectionId.HasValue &&
+                (!selectedSectionId.HasValue || field.TargetTemplateSectionId != selectedSectionId))
+            {
+                excluded.Add($"Excluded subsection-scoped custom project field \"{field.Name}\" because a different template section is active.");
+                continue;
+            }
+
+            if (field.IsMissing || string.IsNullOrWhiteSpace(field.Value))
+            {
+                excluded.Add($"Excluded custom project field \"{field.Name}\" because it has no description.");
+                continue;
+            }
+
+            var score = field.TargetTemplateSectionId.HasValue && selectedSectionId.HasValue && field.TargetTemplateSectionId == selectedSectionId
+                ? 10
+                : 0;
+
+            if (queryTerms.Count > 0)
+            {
+                var nameTerms = TokenizeForRelevance(field.Name);
+                var valueTerms = TokenizeForRelevance(field.Value);
+                score += nameTerms.Count(queryTerms.Contains) * 3;
+                score += valueTerms.Count(queryTerms.Contains);
+            }
+
+            candidates.Add((field, i, score));
+        }
+
+        // Order by relevance descending, preserving the researcher's display order on ties.
+        var ordered = candidates
+            .OrderByDescending(c => c.RelevanceScore)
+            .ThenBy(c => c.OriginalIndex)
+            .ToList();
+
+        // Allocate up to 25% of the input token budget (minimum 250 tokens) to custom project fields.
+        var customFieldBudget = Math.Max(250, (int)(Math.Max(1000, maxInputTokenBudget) * 0.25));
+        var kept = new List<ContextCustomFieldEntry>();
+        var usedTokens = 0;
+        var trimmed = false;
+
+        foreach (var item in ordered)
+        {
+            var cost = budgetService.EstimateTokens(item.Field.Name) + budgetService.EstimateTokens(item.Field.Value) + 8;
+            if (usedTokens + cost <= customFieldBudget)
+            {
+                kept.Add(item.Field);
+                usedTokens += cost;
+            }
+            else
+            {
+                trimmed = true;
+                excluded.Add($"Excluded custom project field \"{item.Field.Name}\" due to context token budget.");
+            }
+        }
+
+        return (kept, usedTokens, trimmed, excluded);
+    }
+
+    private static HashSet<string> TokenizeForRelevance(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return [];
+        return text
+            .Split([' ', '\t', '\r', '\n', ',', '.', ';', ':', '(', ')', '[', ']', '/', '\\', '-', '_', '"', '\'', '?', '!'],
+                StringSplitOptions.RemoveEmptyEntries)
+            .Select(t => t.Trim().ToLowerInvariant())
+            .Where(t => t.Length >= 3)
+            .ToHashSet(StringComparer.Ordinal);
     }
 }

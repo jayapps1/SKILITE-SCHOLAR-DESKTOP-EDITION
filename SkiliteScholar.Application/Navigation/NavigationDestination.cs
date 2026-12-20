@@ -14,6 +14,7 @@ public static class AppRoutes
     public const string ResearchWriter = "research-writer";
     public const string DiagramStudio = "diagram-studio";
     public const string LiteratureMatrix = "literature-matrix";
+    public const string QuestionnairesData = "questionnaires-data";
     public const string ReferencesCitations = "references-citations";
     public const string ExportDocuments = "export-documents";
     public const string Settings = "settings";

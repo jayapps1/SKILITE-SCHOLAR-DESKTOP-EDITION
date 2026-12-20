@@ -216,7 +216,7 @@ public sealed class ResearchStarterService(
             starter.ProjectTitle = validatedTitle;
             starter.ProjectDescription = Clean(request.ProjectDescription, 4000);
             starter.ProjectType = Clean(request.ProjectType, 120);
-            starter.TargetUsers = Clean(request.TargetUsers, 1000);
+            starter.TargetUsers = Clean(request.TargetUsers, 4000);
             starter.ProposedSolution = Clean(request.ProposedSolution, 4000);
 
             starter.ProblemDescription = Clean(request.ProblemDescription, 4000);
@@ -243,7 +243,7 @@ public sealed class ResearchStarterService(
                 starter.ResearchMethodology = Clean(ext.ResearchMethodology, 2500);
                 starter.DataCollectionMethods = Clean(ext.DataCollectionMethods, 2000);
                 starter.SoftwareDevelopmentMethodology = Clean(ext.SoftwareDevelopmentMethodology, 1500);
-                starter.TechnologyStack = Clean(ext.TechnologyStack, 1500);
+                starter.TechnologyStack = Clean(ext.TechnologyStack, 3000);
                 starter.SystemArchitecture = Clean(ext.SystemArchitecture, 2500);
                 starter.FunctionalRequirementsSummary = Clean(ext.FunctionalRequirementsSummary, 3000);
                 starter.NonFunctionalRequirementsSummary = Clean(ext.NonFunctionalRequirementsSummary, 3000);

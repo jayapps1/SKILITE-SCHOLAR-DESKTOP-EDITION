@@ -22,7 +22,7 @@ public sealed class Phase10AStabilizationAndAuditTests
     [Fact]
     public void NavigationCatalog_AllFifteenPrimaryModules_AreMarkedAvailable()
     {
-        Assert.Equal(15, NavigationCatalog.All.Count);
+        Assert.Equal(16, NavigationCatalog.All.Count);
         foreach (var dest in NavigationCatalog.All)
         {
             Assert.True(dest.IsAvailable, $"Module '{dest.Title}' ({dest.Key}) should be marked IsAvailable = true.");

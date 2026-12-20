@@ -71,17 +71,15 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <StackPanel Grid.Column="0" Orientation="Vertical" Margin="0,0,6,0">
-                    <TextBlock Text="{Binding DisplayHeading}"
-                               Foreground="{DynamicResource Brush.Text.Primary}"
-                               FontSize="12.5"
-                               FontWeight="Medium"
-                               TextWrapping="Wrap"
-                               ToolTip="{Binding DisplayHeading}" />
-                    <TextBlock Text="{Binding StatusBadgeText}"
-                               Foreground="{DynamicResource Brush.Text.Secondary}"
-                               FontSize="10.5" />
-                </StackPanel>
+                <TextBlock Grid.Column="0"
+                           Text="{Binding DisplayHeading}"
+                           Foreground="{DynamicResource Brush.Text.Primary}"
+                           FontSize="12.5"
+                           FontWeight="Medium"
+                           TextWrapping="Wrap"
+                           VerticalAlignment="Center"
+                           Margin="0,0,6,0"
+                           ToolTip="{Binding DisplayHeading}" />
                 <Border Grid.Column="1"
                         Background="{DynamicResource Brush.SurfaceAlt}"
                         BorderBrush="{DynamicResource Brush.Border}"

@@ -81,12 +81,23 @@
                             <TextBox Text="{Binding ProjectDescription, UpdateSourceTrigger=PropertyChanged}"
                                      AcceptsReturn="True" TextWrapping="Wrap" MinHeight="88" VerticalContentAlignment="Top" Margin="0,0,0,12" />
 
-                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Target users and stakeholders" />
-                            <TextBox Text="{Binding TargetUsers, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,12" />
+                            <Grid Margin="0,0,0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="3. Target users and stakeholders (one per line, bulleted, numbered, or comma/semicolon-separated)" VerticalAlignment="Center" />
+                                <Button Grid.Column="1" Style="{StaticResource Button.Secondary}" Content="Clean &amp; Deduplicate" Padding="8,2" FontSize="11"
+                                        Command="{Binding NormalizeTargetUsersCommand}" />
+                            </Grid>
+                            <TextBox Text="{Binding TargetUsers, UpdateSourceTrigger=PropertyChanged}"
+                                     AcceptsReturn="True" TextWrapping="Wrap" MinHeight="88" MaxHeight="220"
+                                     VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" Margin="0,0,0,12" />
 
-                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Proposed software solution" />
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="4. Proposed software solution" />
                             <TextBox Text="{Binding ProposedSolution, UpdateSourceTrigger=PropertyChanged}"
-                                     AcceptsReturn="True" TextWrapping="Wrap" MinHeight="80" VerticalContentAlignment="Top" />
+                                     AcceptsReturn="True" TextWrapping="Wrap" MinHeight="84" MaxHeight="220"
+                                     VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" />
                         </StackPanel>
                     </Border>
 
@@ -109,35 +120,73 @@
                     </Border>
                 </StackPanel>
 
-                <!-- ==================== STEP 2: RESEARCH PROBLEM ==================== -->
+                <!-- ==================== STEP 2: PROBLEM STATEMENT, BACKGROUND, SCOPE & SIGNIFICANCE ==================== -->
                 <Border Style="{StaticResource Card}" Visibility="{Binding IsStep2, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel IsEnabled="{Binding IsEditable}">
-                        <TextBlock Style="{StaticResource Text.CardTitle}" Text="Step 2 · Research Problem" />
-                        <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,16"
-                                   Text="Capture rough, honest notes about the real-world problem. Polished academic problem statements will be drafted later in the Research Writer." />
+                        <TextBlock Style="{StaticResource Text.CardTitle}" Text="Step 2 · Problem Statement, Background, Scope &amp; Significance" />
+                        <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,16" TextWrapping="Wrap"
+                                   Text="Provide clear, factual notes about the problem, background, scope, and significance. Detailed sub-fields are available in the optional sections below." />
 
-                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Initial problem description *" />
+                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="2. Background of the study (recommended)" />
+                        <TextBox Text="{Binding BackgroundOfStudy, UpdateSourceTrigger=PropertyChanged}"
+                                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="80" MaxHeight="220"
+                                 VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" Margin="0,0,0,12" />
+
+                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Problem statement *" />
                         <TextBox Text="{Binding ProblemDescription, UpdateSourceTrigger=PropertyChanged}"
-                                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="96" VerticalContentAlignment="Top" Margin="0,0,0,12" />
+                                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="96" MaxHeight="240"
+                                 VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" Margin="0,0,0,12" />
 
-                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Existing situation" />
-                        <TextBox Text="{Binding ExistingSituation, UpdateSourceTrigger=PropertyChanged}"
-                                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72" VerticalContentAlignment="Top" Margin="0,0,0,12" />
+                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="7. Project scope (recommended)" />
+                        <TextBox Text="{Binding Scope, UpdateSourceTrigger=PropertyChanged}"
+                                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72" MaxHeight="200"
+                                 VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" Margin="0,0,0,12" />
 
-                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Challenges and limitations of current approaches" />
-                        <TextBox Text="{Binding CurrentChallenges, UpdateSourceTrigger=PropertyChanged}"
-                                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72" VerticalContentAlignment="Top" Margin="0,0,0,12" />
-
-                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Affected stakeholders" />
-                        <TextBox Text="{Binding AffectedStakeholders, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,12" />
-
-                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Proposed improvement" />
-                        <TextBox Text="{Binding ProposedImprovement, UpdateSourceTrigger=PropertyChanged}"
-                                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72" VerticalContentAlignment="Top" Margin="0,0,0,12" />
-
-                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Significance of the project" />
+                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Significance of the study" />
                         <TextBox Text="{Binding Significance, UpdateSourceTrigger=PropertyChanged}"
-                                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72" VerticalContentAlignment="Top" />
+                                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72" MaxHeight="200"
+                                 VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" Margin="0,0,0,12" />
+
+                        <Expander Header="Optional: Additional Problem Details (Existing Situation, Challenges &amp; Proposed Improvement)" Margin="0,4,0,10">
+                            <StackPanel Margin="0,10,0,0">
+                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Existing situation" />
+                                <TextBox Text="{Binding ExistingSituation, UpdateSourceTrigger=PropertyChanged}"
+                                         AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" Margin="0,0,0,10" />
+
+                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Challenges and limitations of current approaches" />
+                                <TextBox Text="{Binding CurrentChallenges, UpdateSourceTrigger=PropertyChanged}"
+                                         AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" Margin="0,0,0,10" />
+
+                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Proposed improvement" />
+                                <TextBox Text="{Binding ProposedImprovement, UpdateSourceTrigger=PropertyChanged}"
+                                         AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" />
+                            </StackPanel>
+                        </Expander>
+
+                        <Expander Header="Optional: Limitations, Delimitations, Study Area &amp; Expected Outcomes">
+                            <StackPanel Margin="0,10,0,0">
+                                <controls:ResponsiveUniformGrid MinItemWidth="240" MaxColumns="2" Spacing="12" Margin="0,0,0,10">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Limitations" />
+                                        <TextBox Text="{Binding Limitations, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" />
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Delimitations" />
+                                        <TextBox Text="{Binding Delimitations, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" />
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Study area" />
+                                        <TextBox Text="{Binding StudyArea, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="48" VerticalContentAlignment="Top" />
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Target population" />
+                                        <TextBox Text="{Binding TargetPopulation, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="48" VerticalContentAlignment="Top" />
+                                    </StackPanel>
+                                </controls:ResponsiveUniformGrid>
+                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Assumptions &amp; expected outcomes" />
+                                <TextBox Text="{Binding ExpectedOutcomes, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" />
+                            </StackPanel>
+                        </Expander>
                     </StackPanel>
                 </Border>
 
@@ -159,6 +208,8 @@
                             <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,12"
                                        Text="Write specific, measurable and achievable objectives (e.g. 'To design...', 'To implement...', 'To evaluate...'). Each objective keeps a stable ID for downstream mapping." />
 
+                            <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,8" TextWrapping="Wrap"
+                                       Text="Enter one objective or paste multiple lines (bulleted or numbered) at once — each objective receives its own stable ID." />
                             <Grid Margin="0,0,0,12">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="2*" />
@@ -166,11 +217,14 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <TextBox Text="{Binding NewObjectiveStatement, UpdateSourceTrigger=PropertyChanged}"
-                                         ToolTip="Objective statement" Margin="0,0,8,0" />
+                                         AcceptsReturn="True" TextWrapping="Wrap" MinHeight="56" MaxHeight="160"
+                                         VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto"
+                                         ToolTip="Enter one objective or paste multiple lines" Margin="0,0,8,0" />
                                 <TextBox Grid.Column="1" Text="{Binding NewObjectiveCategory, UpdateSourceTrigger=PropertyChanged}"
+                                         VerticalAlignment="Top"
                                          ToolTip="Optional category (e.g. Design, Implementation, Evaluation)" Margin="0,0,8,0" />
-                                <Button Grid.Column="2" Style="{StaticResource Button.Primary}" Content="Add Objective"
-                                        Command="{Binding AddObjectiveCommand}" />
+                                <Button Grid.Column="2" Style="{StaticResource Button.Primary}" Content="Add Objective(s)"
+                                        VerticalAlignment="Top" Command="{Binding AddObjectiveCommand}" />
                             </Grid>
 
                             <ItemsControl ItemsSource="{Binding Objectives}" Focusable="False">
@@ -205,14 +259,18 @@
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
                             <TextBlock Style="{StaticResource Text.CardTitle}" Text="Research Questions (Optional)" />
-                            <Grid Margin="0,8,0,12">
+                            <TextBlock Style="{StaticResource Text.Caption}" Margin="0,2,0,8" TextWrapping="Wrap"
+                                       Text="Enter one question or paste multiple lines (bulleted or numbered) at once — each question receives its own stable ID." />
+                            <Grid Margin="0,0,0,12">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBox Text="{Binding NewQuestionText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0" />
-                                <Button Grid.Column="1" Style="{StaticResource Button.Secondary}" Content="Add Question"
-                                        Command="{Binding AddQuestionCommand}" />
+                                <TextBox Text="{Binding NewQuestionText, UpdateSourceTrigger=PropertyChanged}"
+                                         AcceptsReturn="True" TextWrapping="Wrap" MinHeight="56" MaxHeight="160"
+                                         VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0" />
+                                <Button Grid.Column="1" Style="{StaticResource Button.Secondary}" Content="Add Question(s)"
+                                        VerticalAlignment="Top" Command="{Binding AddQuestionCommand}" />
                             </Grid>
 
                             <ItemsControl ItemsSource="{Binding Questions}" Focusable="False">
@@ -242,71 +300,38 @@
                     </Border>
                 </StackPanel>
 
-                <!-- ==================== STEP 4: SCOPE, TECHNICAL SUGGESTIONS & WRITING PREFERENCES ==================== -->
+                <!-- ==================== STEP 4: METHODOLOGY & TECHNICAL INFORMATION ==================== -->
                 <StackPanel Visibility="{Binding IsStep4, Converter={StaticResource BoolToVisibility}}" IsEnabled="{Binding IsEditable}">
                     <Border Style="{StaticResource Card}" Margin="0,0,0,20">
                         <StackPanel>
-                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Step 4 · Scope, Methodology, Software Stack &amp; Implementation Status" />
-                            <TextBlock Style="{StaticResource Text.Caption}" Margin="0,2,0,10" TextWrapping="Wrap"
-                                       Text="All fields below are recommended or optional — fill in what applies to your document type and save at any time." />
-
-                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Background of the study (recommended)" />
-                            <TextBox Text="{Binding BackgroundOfStudy, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="68" VerticalContentAlignment="Top" Margin="0,0,0,12" />
+                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Step 4 · Research Methodology &amp; Technical Information" />
+                            <TextBlock Style="{StaticResource Text.Caption}" Margin="0,2,0,12" TextWrapping="Wrap"
+                                       Text="Sections 8 &amp; 9 · Describe your research methodology, software development approach, technologies, architecture, and system requirements." />
 
                             <controls:ResponsiveUniformGrid MinItemWidth="240" MaxColumns="2" Spacing="12" Margin="0,0,0,12">
                                 <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Project scope (recommended)" />
-                                    <TextBox Text="{Binding Scope, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" VerticalContentAlignment="Top" />
-                                </StackPanel>
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Delimitations (optional)" />
-                                    <TextBox Text="{Binding Delimitations, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" VerticalContentAlignment="Top" />
-                                </StackPanel>
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Limitations (optional)" />
-                                    <TextBox Text="{Binding Limitations, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="56" VerticalContentAlignment="Top" />
-                                </StackPanel>
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Assumptions &amp; expected outcomes (optional)" />
-                                    <TextBox Text="{Binding ExpectedOutcomes, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="56" VerticalContentAlignment="Top" />
-                                </StackPanel>
-                            </controls:ResponsiveUniformGrid>
-
-                            <controls:ResponsiveUniformGrid MinItemWidth="240" MaxColumns="2" Spacing="12" Margin="0,0,0,12">
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Study area (optional)" />
-                                    <TextBox Text="{Binding StudyArea, UpdateSourceTrigger=PropertyChanged}" />
-                                </StackPanel>
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Target population (optional)" />
-                                    <TextBox Text="{Binding TargetPopulation, UpdateSourceTrigger=PropertyChanged}" />
-                                </StackPanel>
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Research methodology (recommended)" />
-                                    <TextBox Text="{Binding ResearchMethodology, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="52" VerticalContentAlignment="Top" />
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="8. Research methodology (recommended)" />
+                                    <TextBox Text="{Binding ResearchMethodology, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" />
                                 </StackPanel>
                                 <StackPanel>
                                     <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Data collection methods (optional)" />
-                                    <TextBox Text="{Binding DataCollectionMethods, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="52" VerticalContentAlignment="Top" />
+                                    <TextBox Text="{Binding DataCollectionMethods, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" />
                                 </StackPanel>
-                            </controls:ResponsiveUniformGrid>
-
-                            <controls:ResponsiveUniformGrid MinItemWidth="240" MaxColumns="2" Spacing="12" Margin="0,0,0,12">
                                 <StackPanel>
                                     <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Software development methodology (recommended)" />
-                                    <TextBox Text="{Binding SoftwareDevelopmentMethodology, UpdateSourceTrigger=PropertyChanged}" />
+                                    <TextBox Text="{Binding SoftwareDevelopmentMethodology, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" />
                                 </StackPanel>
                                 <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Programming languages, frameworks &amp; databases" />
-                                    <TextBox Text="{Binding TechnologyStack, UpdateSourceTrigger=PropertyChanged}" />
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="9. Technologies, frameworks &amp; databases (multiline)" />
+                                    <TextBox Text="{Binding TechnologyStack, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" />
                                 </StackPanel>
                                 <StackPanel>
                                     <TextBlock Style="{StaticResource Text.FieldLabel}" Text="System architecture &amp; deployment environment" />
-                                    <TextBox Text="{Binding SystemArchitecture, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="56" VerticalContentAlignment="Top" />
+                                    <TextBox Text="{Binding SystemArchitecture, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="68" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" />
                                 </StackPanel>
                                 <StackPanel>
                                     <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Functional &amp; non-functional requirements summary" />
-                                    <TextBox Text="{Binding FunctionalRequirementsSummary, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="56" VerticalContentAlignment="Top" />
+                                    <TextBox Text="{Binding FunctionalRequirementsSummary, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="68" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" />
                                 </StackPanel>
                             </controls:ResponsiveUniformGrid>
 
@@ -322,28 +347,29 @@
                                 </StackPanel>
                             </controls:ResponsiveUniformGrid>
 
-                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Implementation, testing &amp; evaluation facts (optional — AI will never fabricate missing results)" />
-                            <TextBox Text="{Binding ImplementationEvaluationNotes, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="56" VerticalContentAlignment="Top" Margin="0,0,0,12" />
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Implementation, testing &amp; evaluation facts (optional — AI never fabricates missing results)" />
+                            <TextBox Text="{Binding ImplementationEvaluationNotes, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" Margin="0,0,0,12" />
 
-                            <TextBlock Style="{StaticResource Text.Overline}" Text="PROJECT-SPECIFIC ACADEMIC OVERRIDES (OPTIONAL — DEFAULTS TO YOUR PROFILE)" Margin="0,4,0,6" />
-                            <controls:ResponsiveUniformGrid MinItemWidth="200" MaxColumns="4" Spacing="10">
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Institution" />
-                                    <TextBox Text="{Binding ProjectInstitution, UpdateSourceTrigger=PropertyChanged}" />
-                                </StackPanel>
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Department" />
-                                    <TextBox Text="{Binding ProjectDepartment, UpdateSourceTrigger=PropertyChanged}" />
-                                </StackPanel>
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Programme" />
-                                    <TextBox Text="{Binding ProjectProgramme, UpdateSourceTrigger=PropertyChanged}" />
-                                </StackPanel>
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Academic level" />
-                                    <TextBox Text="{Binding ProjectAcademicLevel, UpdateSourceTrigger=PropertyChanged}" />
-                                </StackPanel>
-                            </controls:ResponsiveUniformGrid>
+                            <Expander Header="Optional: Project-Specific Academic Overrides (Defaults to My Profile)">
+                                <controls:ResponsiveUniformGrid MinItemWidth="200" MaxColumns="4" Spacing="10" Margin="0,10,0,0">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Institution" />
+                                        <TextBox Text="{Binding ProjectInstitution, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Department" />
+                                        <TextBox Text="{Binding ProjectDepartment, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Programme" />
+                                        <TextBox Text="{Binding ProjectProgramme, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Academic level" />
+                                        <TextBox Text="{Binding ProjectAcademicLevel, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
+                                </controls:ResponsiveUniformGrid>
+                            </Expander>
                         </StackPanel>
                     </Border>
 
@@ -408,37 +434,22 @@
                     </Border>
                 </StackPanel>
 
-                <!-- ==================== STEP 5: DYNAMIC CUSTOM FIELDS ==================== -->
+                <!-- ==================== STEP 5: CUSTOM PROJECT FIELDS ==================== -->
                 <StackPanel Visibility="{Binding IsStep5, Converter={StaticResource BoolToVisibility}}" IsEnabled="{Binding IsEditable}">
                     <Border Style="{StaticResource Card}" Margin="0,0,0,20">
                         <StackPanel>
                             <TextBlock Style="{StaticResource Text.CardTitle}" Text="Step 5 · Add Custom Project Field" />
-                            <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,12"
-                                       Text="Create project-specific fields with typed validation. Field names must be unique within this workspace." />
+                            <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,12" TextWrapping="Wrap"
+                                       Text="Add custom project or research information (for example: hardware constraints, deployment environment, dataset details, or evaluation criteria). Saved custom fields are automatically available to the AI research assistant." />
 
-                            <controls:ResponsiveUniformGrid MinItemWidth="200" MaxColumns="3" Spacing="12" Margin="0,0,0,10">
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Field name *" />
-                                    <TextBox Text="{Binding NewFieldName, UpdateSourceTrigger=PropertyChanged}" />
-                                </StackPanel>
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Field type" />
-                                    <ComboBox ItemsSource="{Binding CustomFieldTypes}" SelectedItem="{Binding NewFieldType}"
-                                              ItemTemplate="{StaticResource EnumDisplayItemTemplate}" />
-                                </StackPanel>
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Choice options (comma-separated)" />
-                                    <TextBox Text="{Binding NewFieldOptionsCsv, UpdateSourceTrigger=PropertyChanged}" />
-                                </StackPanel>
-                            </controls:ResponsiveUniformGrid>
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Field Name *" />
+                            <TextBox Text="{Binding NewFieldName, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,10" />
 
-                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Optional description" />
-                            <TextBox Text="{Binding NewFieldDescription, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,10" />
-
-                            <WrapPanel Margin="0,0,0,12">
-                                <CheckBox Content="Required for Ready status" IsChecked="{Binding NewFieldIsRequired}" Margin="0,0,20,6" />
-                                <CheckBox Content="Include in future AI context" IsChecked="{Binding NewFieldIncludeInAi}" Margin="0,0,0,6" />
-                            </WrapPanel>
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Description *" />
+                            <TextBox Text="{Binding NewFieldDescription, UpdateSourceTrigger=PropertyChanged}"
+                                     AcceptsReturn="True" TextWrapping="Wrap" MinHeight="84"
+                                     VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto"
+                                     Margin="0,0,0,12" />
 
                             <Button Style="{StaticResource Button.Primary}" Content="Add Custom Field"
                                     Command="{Binding AddCustomFieldCommand}" HorizontalAlignment="Left" />
@@ -447,7 +458,7 @@
 
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
-                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Configured Custom Fields" Margin="0,0,0,12" />
+                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Saved Custom Project Fields" Margin="0,0,0,12" />
                             <ItemsControl ItemsSource="{Binding CustomFields}" Focusable="False">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type pages:EditableCustomFieldItem}">
@@ -458,46 +469,24 @@
                                                         <ColumnDefinition Width="*" />
                                                         <ColumnDefinition Width="Auto" />
                                                     </Grid.ColumnDefinitions>
-                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                        <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding Name}" Margin="0,0,8,0" />
-                                                        <Border Style="{StaticResource Badge.Info}" Margin="0,0,6,0">
-                                                            <TextBlock Text="{Binding TypeLabel}" />
-                                                        </Border>
-                                                        <Border Style="{StaticResource Badge.Warning}" Visibility="{Binding IsRequired, Converter={StaticResource BoolToVisibility}}">
-                                                            <TextBlock Text="Required" />
-                                                        </Border>
+                                                    <StackPanel Margin="0,0,10,0">
+                                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Field Name *" />
+                                                        <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" />
                                                     </StackPanel>
-                                                    <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                                        <CheckBox Content="AI Context" IsChecked="{Binding IncludeInAiContext}" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Bottom">
                                                         <Button Style="{StaticResource Button.Icon}" Content="&#xE70E;" ToolTip="Move up"
                                                                 Command="{Binding DataContext.MoveCustomFieldUpCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
                                                         <Button Style="{StaticResource Button.Icon}" Content="&#xE70D;" ToolTip="Move down"
                                                                 Command="{Binding DataContext.MoveCustomFieldDownCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
-                                                        <Button Style="{StaticResource Button.Icon}" Content="&#xE8C8;" ToolTip="Duplicate"
-                                                                Command="{Binding DataContext.DuplicateCustomFieldCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
-                                                        <Button Style="{StaticResource Button.Icon}" Content="&#xE711;" ToolTip="Clear value"
-                                                                Command="{Binding DataContext.ClearCustomFieldValueCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
-                                                        <Button Style="{StaticResource Button.Icon}" Content="&#xE74D;" ToolTip="Remove field"
+                                                        <Button Style="{StaticResource Button.Icon}" Content="&#xE74D;" ToolTip="Delete field"
                                                                 Command="{Binding DataContext.RemoveCustomFieldCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
                                                     </StackPanel>
                                                 </Grid>
 
-                                                <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,6" Text="{Binding ValueHint}"
-                                                           Visibility="{Binding ValueHint, Converter={StaticResource NullToVisibility}}" />
-
-                                                <!-- Dynamic input control per field type -->
-                                                <CheckBox Content="Yes / Enabled" IsChecked="{Binding BoolValue}"
-                                                          Visibility="{Binding IsBooleanType, Converter={StaticResource BoolToVisibility}}" />
-
-                                                <ComboBox ItemsSource="{Binding Options}" SelectedItem="{Binding Value}"
-                                                          Visibility="{Binding IsSingleChoiceType, Converter={StaticResource BoolToVisibility}}" />
-
+                                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Description *" />
                                                 <TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}"
-                                                         AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" VerticalContentAlignment="Top"
-                                                         Visibility="{Binding IsMultilineType, Converter={StaticResource BoolToVisibility}}" />
-
-                                                <TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}"
-                                                         Visibility="{Binding IsStandardTextInput, Converter={StaticResource BoolToVisibility}}" />
+                                                         AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72"
+                                                         VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" />
                                             </StackPanel>
                                         </Border>
                                     </DataTemplate>

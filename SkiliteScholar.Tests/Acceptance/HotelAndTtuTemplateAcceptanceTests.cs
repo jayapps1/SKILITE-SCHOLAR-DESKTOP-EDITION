@@ -239,9 +239,9 @@ public sealed class HotelAndTtuTemplateAcceptanceTests
         // 4. All 5 chapters and their numbered/lettered subsections appear in hierarchy
         var chapters = preview.DetectedHeadings.Where(h => h.Title.StartsWith("CHAPTER ", StringComparison.OrdinalIgnoreCase)).ToList();
         Assert.Equal(5, chapters.Count);
-        Assert.Contains(preview.DetectedHeadings, h => h.Title.Contains("1.1 Background", StringComparison.OrdinalIgnoreCase) && h.Level == 1);
-        Assert.Contains(preview.DetectedHeadings, h => h.Title.Contains("a. General Objective", StringComparison.OrdinalIgnoreCase) && h.Level >= 1);
-        Assert.Contains(preview.DetectedHeadings, h => h.Title.Contains("3.2.1 Functional Requirements", StringComparison.OrdinalIgnoreCase) && h.Level == 2);
+        Assert.Contains(preview.DetectedHeadings, h => h.Title == "Background of the Study" && h.Level == 1 && h.PreviewNumber == "1.1");
+        Assert.Contains(preview.DetectedHeadings, h => h.Title.Contains("General Objective", StringComparison.OrdinalIgnoreCase) && h.Level >= 1);
+        Assert.Contains(preview.DetectedHeadings, h => h.Title.Contains("Functional Requirements", StringComparison.OrdinalIgnoreCase) && h.Level == 2);
 
         // Commit & activate the reviewed TTU template
         var committed = await templates.SaveImportedTemplateAsync(ws.Id, new CommitDocxImportRequest(

@@ -20,11 +20,14 @@ public sealed partial class DocxTemplateImporter(ILogger<DocxTemplateImporter> l
     public const long MaxExpandedZipBytes = 100 * 1024 * 1024; // 100 MB ZIP-bomb guard
     public const int MaxZipEntries = 500;
 
-    [GeneratedRegex(@"^CHAPTER\s+(?:\d+|[IVXLCDM]+|ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
+    [GeneratedRegex(@"^(?:CHAPTER|PART|SECTION)\s+(?:\d+|[IVXLCDM]+|ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
     private static partial Regex ChapterHeadingRegex();
 
     [GeneratedRegex(@"^(\d+(?:\.\d+){0,3})\.?\s+\S", RegexOptions.Compiled)]
     private static partial Regex NumberedHeadingRegex();
+
+    [GeneratedRegex(@"^(?:\(([a-zA-Z])\)|([a-zA-Z])[\.\)])\s+([A-Z].+)$", RegexOptions.Compiled)]
+    private static partial Regex LetteredSubsectionRegex();
 
     [GeneratedRegex(@"\t\s*\d+\s*$", RegexOptions.Compiled)]
     private static partial Regex TocPageNumberSuffixRegex();
@@ -152,15 +155,17 @@ public sealed partial class DocxTemplateImporter(ILogger<DocxTemplateImporter> l
             var styleMap = BuildStyleHeadingLevelMap(mainPart.StyleDefinitionsPart?.Styles);
             var formatting = ExtractFormatting(mainPart, body, warnings);
 
-            var rawCandidates = new List<(string Title, int Level, HeadingDetectionConfidence Confidence, string Source, string? Instruction)>();
+            var rawCandidates = new List<(string Title, string OriginalText, int Level, HeadingDetectionConfidence Confidence, string Source, string? Instruction, SectionClassification Classification)>();
             var bodyParagraphCount = 0;
             var totalBodyWords = 0;
+            var hasSeenFirstChapter = false;
+            var currentLetteredLevel = 1;
 
             foreach (var paragraph in body.Elements<Paragraph>())
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var text = NormalizeText(paragraph.InnerText);
-                if (string.IsNullOrWhiteSpace(text))
+                var fullText = NormalizeText(paragraph.InnerText);
+                if (string.IsNullOrWhiteSpace(fullText))
                 {
                     continue;
                 }
@@ -174,24 +179,49 @@ public sealed partial class DocxTemplateImporter(ILogger<DocxTemplateImporter> l
                     continue;
                 }
 
-                var detected = TryDetectHeading(paragraph, text, styleId, styleMap);
-                if (detected is { } h)
+                foreach (var text in TemplateHeadingNormalizer.SplitMultiMarkerLine(fullText))
                 {
-                    rawCandidates.Add((h.Title, Math.Clamp(h.Level, 0, ResearchTemplateSection.MaxNestingDepth), h.Confidence, h.Source, null));
-                }
-                else
-                {
-                    bodyParagraphCount++;
-                    var wordCount = text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
-                    totalBodyWords += wordCount;
-
-                    // Capture short bracketed or italicized institutional instructions right after a heading.
-                    if (rawCandidates.Count > 0
-                        && rawCandidates[^1].Instruction is null
-                        && IsLikelyInstructionParagraph(paragraph, text))
+                    var detected = TryDetectHeading(paragraph, text, styleId, styleMap, hasSeenFirstChapter, currentLetteredLevel);
+                    if (detected is { } h)
                     {
-                        var prev = rawCandidates[^1];
-                        rawCandidates[^1] = (prev.Title, prev.Level, prev.Confidence, prev.Source, text.Length > 600 ? text[..600] : text);
+                        var level = Math.Clamp(h.Level, 0, ResearchTemplateSection.MaxNestingDepth);
+                        var normalized = TemplateHeadingNormalizer.Normalize(h.Title, isChapterOrTopLevel: level == 0);
+
+                        if (level == 0 && normalized.Classification != SectionClassification.PreliminaryPage)
+                        {
+                            hasSeenFirstChapter = true;
+                            currentLetteredLevel = 1;
+                        }
+                        else if (h.IsExplicitNumbered)
+                        {
+                            currentLetteredLevel = Math.Clamp(level + 1, 1, ResearchTemplateSection.MaxNestingDepth);
+                        }
+
+                        rawCandidates.Add((
+                            normalized.DisplayTitle,
+                            normalized.OriginalExtractedText,
+                            level,
+                            h.Confidence,
+                            h.Source,
+                            normalized.ExtractedGuidance,
+                            normalized.Classification));
+                    }
+                    else
+                    {
+                        bodyParagraphCount++;
+                        var wordCount = text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+                        totalBodyWords += wordCount;
+
+                        // Capture short bracketed or italicized institutional instructions right after a heading.
+                        if (rawCandidates.Count > 0 && IsLikelyInstructionParagraph(paragraph, text))
+                        {
+                            var prev = rawCandidates[^1];
+                            var clipped = text.Length > 600 ? text[..600] : text;
+                            var combined = string.IsNullOrWhiteSpace(prev.Instruction)
+                                ? clipped
+                                : $"{prev.Instruction}\n{clipped}";
+                            rawCandidates[^1] = prev with { Instruction = combined };
+                        }
                     }
                 }
             }
@@ -269,44 +299,54 @@ public sealed partial class DocxTemplateImporter(ILogger<DocxTemplateImporter> l
         return map;
     }
 
-    private static (string Title, int Level, HeadingDetectionConfidence Confidence, string Source)? TryDetectHeading(
+    private static (string Title, int Level, HeadingDetectionConfidence Confidence, string Source, bool IsExplicitNumbered)? TryDetectHeading(
         Paragraph paragraph,
         string text,
         string? styleId,
-        Dictionary<string, (int Level, string Name)> styleMap)
+        Dictionary<string, (int Level, string Name)> styleMap,
+        bool hasSeenFirstChapter,
+        int currentLetteredLevel)
     {
-        if (text.Length > 180)
+        if (text.Length > 350)
         {
             return null;
         }
 
         // 1. Style map (Word Heading1..6 or custom style with OutlineLevel / heading name).
-        if (!string.IsNullOrEmpty(styleId) && styleMap.TryGetValue(styleId, out var styleInfo))
+        if (text.Length <= 220 && !string.IsNullOrEmpty(styleId) && styleMap.TryGetValue(styleId, out var styleInfo))
         {
-            return (text, styleInfo.Level, HeadingDetectionConfidence.High, $"Word style ({styleInfo.Name})");
+            return (text, styleInfo.Level, HeadingDetectionConfidence.High, $"Word style ({styleInfo.Name})", styleInfo.Level > 0);
         }
 
         // 2. Explicit paragraph OutlineLevel.
         var paraOutline = paragraph.ParagraphProperties?.OutlineLevel?.Val?.Value;
-        if (paraOutline.HasValue && paraOutline.Value >= 0 && paraOutline.Value <= 5)
+        if (text.Length <= 220 && paraOutline.HasValue && paraOutline.Value >= 0 && paraOutline.Value <= 5)
         {
-            return (text, paraOutline.Value, HeadingDetectionConfidence.High, $"Outline level {paraOutline.Value + 1}");
+            return (text, paraOutline.Value, HeadingDetectionConfidence.High, $"Outline level {paraOutline.Value + 1}", paraOutline.Value > 0);
         }
 
-        // 3. Explicit Chapter heading pattern ("CHAPTER ONE", "CHAPTER 1").
-        if (ChapterHeadingRegex().IsMatch(text))
+        // 3. Explicit Chapter / Part / Section heading pattern.
+        if (text.Length <= 180 && ChapterHeadingRegex().IsMatch(text))
         {
-            return (text, 0, HeadingDetectionConfidence.High, "Chapter pattern");
+            return (text, 0, HeadingDetectionConfidence.High, "Chapter pattern", false);
         }
 
         // 4. Numbered section heading ("1.1 Background", "3.3.1 Functional Requirements").
         var numMatch = NumberedHeadingRegex().Match(text);
-        if (numMatch.Success && text.Length <= 120 && !text.EndsWith('.'))
+        if (numMatch.Success && text.Length <= 260 && (!text.EndsWith('.') || text.Contains('(') || text.Contains(':')))
         {
             var dots = numMatch.Groups[1].Value.Count(c => c == '.');
             var level = Math.Clamp(dots, 0, 3);
-            return (text, level, HeadingDetectionConfidence.Medium, "Numbered section pattern");
+            return (text, level, HeadingDetectionConfidence.Medium, "Numbered section pattern", dots > 0);
         }
+
+        // 4b. Lettered subsections ("(a) Background (overview...)", "b. Statement of the Problem") as siblings.
+        if (hasSeenFirstChapter && LetteredSubsectionRegex().IsMatch(text))
+        {
+            return (text, Math.Clamp(currentLetteredLevel, 1, ResearchTemplateSection.MaxNestingDepth), HeadingDetectionConfidence.Medium, "Lettered subsection pattern", false);
+        }
+
+        if (text.Length > 180) return null;
 
         // 5. Conservative fallback: short standalone ALL-CAPS + bold recognized academic heading (never arbitrary bold sentences!).
         var runs = paragraph.Elements<Run>().Where(r => !string.IsNullOrWhiteSpace(r.InnerText)).ToList();
@@ -316,7 +356,7 @@ public sealed partial class DocxTemplateImporter(ILogger<DocxTemplateImporter> l
         if (allBold && isAllCaps && text.Length <= 70 && !text.EndsWith('.')
             && TemplateHierarchyEngine.InferClassification(text) != SectionClassification.Custom)
         {
-            return (text, 0, HeadingDetectionConfidence.Low, "Bold uppercase academic label");
+            return (text, 0, HeadingDetectionConfidence.Low, "Bold uppercase academic label", false);
         }
 
         return null;
@@ -335,10 +375,12 @@ public sealed partial class DocxTemplateImporter(ILogger<DocxTemplateImporter> l
     }
 
     private static List<DocxImportCandidateHeading> BuildHierarchyCandidates(
-        List<(string Title, int Level, HeadingDetectionConfidence Confidence, string Source, string? Instruction)> raw)
+        List<(string Title, string OriginalText, int Level, HeadingDetectionConfidence Confidence, string Source, string? Instruction, SectionClassification Classification)> raw)
     {
         var result = new List<DocxImportCandidateHeading>(raw.Count);
-        var stack = new Stack<(Guid Id, int Level)>();
+        var stack = new Stack<(Guid Id, int Level, string NumberPrefix)>();
+        var chapterCounter = 0;
+        var childCounters = new Dictionary<Guid, int>();
 
         foreach (var item in raw)
         {
@@ -349,7 +391,27 @@ public sealed partial class DocxTemplateImporter(ILogger<DocxTemplateImporter> l
 
             var parentId = stack.Count > 0 ? (Guid?)stack.Peek().Id : null;
             var id = Guid.NewGuid();
-            var cls = TemplateHierarchyEngine.InferClassification(item.Title);
+            string previewNumber;
+
+            if (parentId is null)
+            {
+                if (item.Classification is SectionClassification.PreliminaryPage or SectionClassification.References or SectionClassification.Appendix)
+                {
+                    previewNumber = string.Empty;
+                }
+                else
+                {
+                    chapterCounter++;
+                    previewNumber = chapterCounter.ToString();
+                }
+            }
+            else
+            {
+                var parentPrefix = stack.Peek().NumberPrefix;
+                var nextChild = childCounters.GetValueOrDefault(parentId.Value) + 1;
+                childCounters[parentId.Value] = nextChild;
+                previewNumber = string.IsNullOrEmpty(parentPrefix) ? nextChild.ToString() : $"{parentPrefix}.{nextChild}";
+            }
 
             result.Add(new DocxImportCandidateHeading(
                 TempId: id,
@@ -358,12 +420,14 @@ public sealed partial class DocxTemplateImporter(ILogger<DocxTemplateImporter> l
                 Level: parentId.HasValue ? stack.Count : 0,
                 Confidence: item.Confidence,
                 DetectionSource: item.Source,
-                Classification: cls,
+                Classification: item.Classification,
                 CandidateInstruction: item.Instruction,
-                IncludeInstruction: false,
-                IsSelected: true));
+                IncludeInstruction: !string.IsNullOrWhiteSpace(item.Instruction),
+                IsSelected: true,
+                OriginalExtractedText: item.OriginalText,
+                PreviewNumber: previewNumber));
 
-            stack.Push((id, item.Level));
+            stack.Push((id, item.Level, previewNumber));
         }
 
         return result;

@@ -158,7 +158,9 @@ public sealed record DocxImportCandidateHeading(
     SectionClassification Classification,
     string? CandidateInstruction,
     bool IncludeInstruction,
-    bool IsSelected = true);
+    bool IsSelected = true,
+    string? OriginalExtractedText = null,
+    string? PreviewNumber = null);
 
 public sealed record DocxImportPreviewResult(
     bool Succeeded,

@@ -159,16 +159,20 @@
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
                                                     <ColumnDefinition Width="*" />
                                                     <ColumnDefinition Width="150" />
                                                     <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
                                                 <CheckBox IsChecked="{Binding IsSelected}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                                <TextBox Grid.Column="1" Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0" />
-                                                <ComboBox Grid.Column="2"
+                                                <Border Grid.Column="1" Style="{StaticResource Badge.Info}" Margin="0,0,8,0" VerticalAlignment="Center" MinWidth="36">
+                                                    <TextBlock Text="{Binding PreviewNumber}" HorizontalAlignment="Center" FontWeight="SemiBold" />
+                                                </Border>
+                                                <TextBox Grid.Column="2" Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0" />
+                                                <ComboBox Grid.Column="3"
                                                           ItemsSource="{Binding DataContext.ClassificationOptions, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                           SelectedItem="{Binding Classification}" Margin="0,0,8,0" />
-                                                <StackPanel Grid.Column="3" Orientation="Horizontal">
+                                                <StackPanel Grid.Column="4" Orientation="Horizontal">
                                                     <Border Style="{StaticResource Badge.Info}" Margin="0,0,6,0" VerticalAlignment="Center">
                                                         <TextBlock Text="{Binding ConfidenceLabel}" />
                                                     </Border>
@@ -191,11 +195,23 @@
                                                             CommandParameter="{Binding}" />
                                                 </StackPanel>
                                             </Grid>
-                                            <TextBlock Style="{StaticResource Text.Caption}" Margin="26,4,0,0"
-                                                       Text="{Binding DetectionSource, StringFormat='Detected via: {0}'}" />
-                                            <CheckBox Margin="26,4,0,0" IsChecked="{Binding IncludeInstruction}"
-                                                      Visibility="{Binding HasInstruction, Converter={StaticResource BoolToVisibility}}"
-                                                      Content="{Binding CandidateInstruction, StringFormat='Keep institutional instruction as guidance: {0}'}" />
+                                            <TextBlock Style="{StaticResource Text.Caption}" Margin="26,4,0,0" TextWrapping="Wrap">
+                                                <Run Text="Parent: " FontWeight="SemiBold" />
+                                                <Run Text="{Binding ParentPreviewTitle, Mode=OneWay}" />
+                                                <Run Text="  ·  Level " />
+                                                <Run Text="{Binding Level, Mode=OneWay}" />
+                                                <Run Text="  ·  " />
+                                                <Run Text="{Binding DetectionSource, Mode=OneWay}" />
+                                            </TextBlock>
+                                            <TextBlock Style="{StaticResource Text.Caption}" Margin="26,2,0,0" TextWrapping="Wrap"
+                                                       Visibility="{Binding HasOriginalText, Converter={StaticResource BoolToVisibility}}"
+                                                       Text="{Binding OriginalExtractedText, StringFormat='Original extracted text: {0}'}" />
+                                            <StackPanel Margin="26,4,0,0" Visibility="{Binding HasInstruction, Converter={StaticResource BoolToVisibility}}">
+                                                <CheckBox IsChecked="{Binding IncludeInstruction}" Content="Preserve institutional writing guidance:" Margin="0,0,0,4" />
+                                                <TextBox Text="{Binding CandidateInstruction, UpdateSourceTrigger=PropertyChanged}"
+                                                         AcceptsReturn="True" TextWrapping="Wrap" MinHeight="42" MaxHeight="120"
+                                                         VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" />
+                                            </StackPanel>
                                         </StackPanel>
                                     </Border>
                                 </DataTemplate>

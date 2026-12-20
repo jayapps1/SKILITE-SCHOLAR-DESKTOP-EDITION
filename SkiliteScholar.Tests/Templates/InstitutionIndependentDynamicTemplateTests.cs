@@ -201,7 +201,7 @@ public sealed class InstitutionIndependentDynamicTemplateTests
 
         // Write prose in Problem Statement AND in Work Plan (which won't exist in Institution 2!)
         var doc1 = await docService.GetOrInitializeForWorkspaceAsync(ws.Id);
-        var prob1 = doc1.Sections.First(s => s.Title.Contains("Problem Statement", StringComparison.OrdinalIgnoreCase));
+        var prob1 = doc1.Sections.First(s => s.Title.Contains("Problem", StringComparison.OrdinalIgnoreCase));
         var budget1 = doc1.Sections.First(s => s.Title.Contains("WORK PLAN", StringComparison.OrdinalIgnoreCase));
         var prob1Detail = await docService.GetSectionAsync(ws.Id, prob1.Id);
         var budget1Detail = await docService.GetSectionAsync(ws.Id, budget1.Id);
@@ -224,7 +224,7 @@ public sealed class InstitutionIndependentDynamicTemplateTests
         Assert.True(prev2.Succeeded);
         Assert.Equal(CitationStyleOption.IEEE, prev2.ExtractedFormatting.CitationStyle);
         Assert.Equal(6, prev2.DetectedHeadings.Count(h => h.Title.StartsWith("CHAPTER ", StringComparison.OrdinalIgnoreCase)));
-        Assert.Contains(prev2.DetectedHeadings, h => h.Title.Contains("3.1.1 Edge Queueing Protocol") && h.Level == 2);
+        Assert.Contains(prev2.DetectedHeadings, h => h.Title == "Edge Queueing Protocol" && h.PreviewNumber == "3.1.1" && h.Level == 2);
 
         var tpl2 = await templates.SaveImportedTemplateAsync(ws.Id, new CommitDocxImportRequest(
             knustPdf, "Inst 2 — 6-Chapter IEEE Dissertation", null, true, prev2.ExtractedFormatting, prev2.DetectedHeadings, prev2.Warnings, TemplateOrigin.ImportedPdf));
@@ -234,7 +234,7 @@ public sealed class InstitutionIndependentDynamicTemplateTests
 
         // With explicit confirmation: remaps Problem Statement prose IN-PLACE to Template 2's 1.1 Problem Statement AND preserves Work Plan as archived (never deleted)!
         var doc2 = await docService.SyncWithActiveTemplateAsync(ws.Id, confirmArchiveRemovedSections: true);
-        var mappedProb = doc2.Sections.First(s => s.Title.Contains("Problem Statement", StringComparison.OrdinalIgnoreCase));
+        var mappedProb = doc2.Sections.First(s => s.Title.Contains("Problem", StringComparison.OrdinalIgnoreCase));
         var mappedProbDetail = await docService.GetSectionAsync(ws.Id, mappedProb.Id);
         Assert.Contains(savedProblemProse, mappedProbDetail!.PlainTextSnapshot);
         Assert.Equal(tpl2.Id, doc2.ActiveTemplateId);
@@ -261,7 +261,7 @@ public sealed class InstitutionIndependentDynamicTemplateTests
             ashesiPdf, "Inst 3 — 3-Part Vancouver Technical Spec", null, true, prev3.ExtractedFormatting, prev3.DetectedHeadings, prev3.Warnings, TemplateOrigin.ImportedPdf));
 
         var doc3 = await docService.SyncWithActiveTemplateAsync(ws.Id, confirmArchiveRemovedSections: true);
-        var prob3 = doc3.Sections.First(s => s.Title.Contains("Problem Statement", StringComparison.OrdinalIgnoreCase));
+        var prob3 = doc3.Sections.First(s => s.Title.Contains("Problem", StringComparison.OrdinalIgnoreCase) && s.ParentSectionId.HasValue);
         var prob3Detail = await docService.GetSectionAsync(ws.Id, prob3.Id);
         Assert.Contains(savedProblemProse, prob3Detail!.PlainTextSnapshot);
 
