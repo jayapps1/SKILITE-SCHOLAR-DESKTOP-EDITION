@@ -11,10 +11,17 @@ using SkiliteScholar.Application.Questionnaires;
 namespace SkiliteScholar.Infrastructure.Questionnaires;
 
 /// <summary>
-/// Browser-based Google OAuth 2.0 Authorization Code + PKCE (S256) service for native Windows desktop.
-/// Stores tokens encrypted via Windows DPAPI (<see cref="ISecureCredentialStore"/>) isolated strictly
-/// per local researcher profile, completely independent of local TOTP authentication.
-/// Requests only minimal read-only Forms/Sheets scopes and never logs secrets or tokens.
+/// Browser-based Google OAuth 2.0 Authorization Code + PKCE (S256) service for native Windows desktop
+/// using centrally managed OAuth client configuration supplied by the deployment environment.
+///
+/// Security model:
+/// - Native desktop OAuth clients are treated as public clients (PKCE + loopback redirect + OAuth state).
+/// - Access and refresh tokens are encrypted per local researcher profile via Windows DPAPI
+///   (<see cref="ISecureCredentialStore"/>), completely isolated between local researchers and independent
+///   of the local phone-number + TOTP authentication system.
+/// - Requests only minimal read-only Google Forms and Google Sheets scopes.
+/// - Never logs access tokens, refresh tokens, client secrets, or personal respondent details.
+/// - Gracefully falls back to offline operation when centrally managed configuration is absent or offline.
 /// </summary>
 public sealed class GoogleOAuthService(
     GoogleOAuthOptions options,
@@ -46,36 +53,48 @@ public sealed class GoogleOAuthService(
                 GrantedScopes: [],
                 AccessTokenExpiresUtc: null,
                 HasRefreshToken: false,
-                StatusMessage: "Google OAuth Desktop Client ID is not configured. Set SKILITE_GOOGLE_OAUTH_CLIENT_ID (see docs/GOOGLE_FORMS_SHEETS_SETUP.md).");
+                StatusMessage: GoogleOAuthOptions.IntegrationUnavailableMessage,
+                State: GoogleIntegrationState.IntegrationUnavailable);
         }
 
         if (!TryGetAuthorizedResearcherId(out var researcherId))
         {
-            return new GoogleConnectionStatusDto(true, false, null, [], null, false, "Sign in to your local Skilite Scholar profile first.");
+            return new GoogleConnectionStatusDto(
+                true, false, null, [], null, false,
+                "Sign in to your local Skilite Scholar profile first.",
+                GoogleIntegrationState.NotConnected);
         }
 
         var stored = await ReadStoredTokenAsync(researcherId, cancellationToken).ConfigureAwait(false);
         if (stored is null)
         {
-            return new GoogleConnectionStatusDto(true, false, null, [], null, false, "Not connected to Google.");
+            return new GoogleConnectionStatusDto(
+                true, false, null, [], null, false,
+                "Not connected. Sign in with your Google account to import authorised Google Forms or Sheets.",
+                GoogleIntegrationState.NotConnected);
         }
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
         var isExpired = stored.ExpiresUtc <= now.AddMinutes(1);
-        var msg = !isExpired
-            ? $"Connected as {stored.ConnectedEmail ?? "Google account"}."
-            : !string.IsNullOrWhiteSpace(stored.RefreshToken)
-                ? $"Connected as {stored.ConnectedEmail ?? "Google account"} (token will refresh automatically)."
-                : "Google session expired. Please reconnect.";
+        var hasRefresh = !string.IsNullOrWhiteSpace(stored.RefreshToken);
+        var state = !isExpired || hasRefresh
+            ? GoogleIntegrationState.Connected
+            : GoogleIntegrationState.ConnectionExpired;
+        var msg = state == GoogleIntegrationState.Connected
+            ? (!isExpired
+                ? $"Connected as {stored.ConnectedEmail ?? "Google account"}."
+                : $"Connected as {stored.ConnectedEmail ?? "Google account"} (session will refresh automatically).")
+            : "Your Google connection has expired. Click Reconnect to authorise again.";
 
         return new GoogleConnectionStatusDto(
             IsClientConfigured: true,
-            IsConnected: !isExpired || !string.IsNullOrWhiteSpace(stored.RefreshToken),
+            IsConnected: state == GoogleIntegrationState.Connected,
             ConnectedEmail: stored.ConnectedEmail,
             GrantedScopes: stored.GrantedScopes,
             AccessTokenExpiresUtc: stored.ExpiresUtc,
-            HasRefreshToken: !string.IsNullOrWhiteSpace(stored.RefreshToken),
-            StatusMessage: msg);
+            HasRefreshToken: hasRefresh,
+            StatusMessage: msg,
+            State: state);
     }
 
     public async Task<GoogleSignInResult> SignInAsync(
@@ -84,8 +103,7 @@ public sealed class GoogleOAuthService(
     {
         if (!options.IsConfigured)
         {
-            return new GoogleSignInResult(false, null, [],
-                "Google OAuth Desktop client is not configured. Configure SKILITE_GOOGLE_OAUTH_CLIENT_ID before signing in.");
+            return new GoogleSignInResult(false, null, [], GoogleOAuthOptions.IntegrationUnavailableMessage);
         }
 
         var researcherId = RequireAuthorizedResearcherId();
@@ -235,6 +253,237 @@ public sealed class GoogleOAuthService(
 
         await credentialStore.DeleteSecretAsync(researcherId, CredentialKey, cancellationToken).ConfigureAwait(false);
         logger.LogInformation("Disconnected Google credentials for researcher {ResearcherId}", researcherId);
+    }
+
+    /// <summary>
+    /// Performs a live, non-destructive verification of Google authentication, token refresh,
+    /// granted read-only scopes, Google API reachability, and optional access to a specific Form or Sheet.
+    /// Explicitly distinguishes Google authentication status from resource-level authorization.
+    /// </summary>
+    public async Task<GoogleConnectionTestResult> TestConnectionAsync(
+        string? optionalFormUrlOrId = null,
+        string? optionalSpreadsheetUrlOrId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var utcNow = timeProvider.GetUtcNow().UtcDateTime;
+        if (!options.IsConfigured)
+        {
+            return new GoogleConnectionTestResult(
+                Succeeded: false,
+                ResultingState: GoogleIntegrationState.IntegrationUnavailable,
+                AuthenticationVerified: false,
+                ResourceAccessVerified: null,
+                ConnectedEmail: null,
+                GrantedScopes: [],
+                SummaryMessage: GoogleOAuthOptions.IntegrationUnavailableMessage,
+                DetailMessage: null,
+                TestedUtc: utcNow);
+        }
+
+        if (!TryGetAuthorizedResearcherId(out var researcherId))
+        {
+            return new GoogleConnectionTestResult(
+                false, GoogleIntegrationState.NotConnected, false, null, null, [],
+                "Sign in to your local Skilite Scholar profile before testing Google connectivity.", null, utcNow);
+        }
+
+        var stored = await ReadStoredTokenAsync(researcherId, cancellationToken).ConfigureAwait(false);
+        if (stored is null)
+        {
+            return new GoogleConnectionTestResult(
+                false, GoogleIntegrationState.NotConnected, false, null, null, [],
+                "No Google account is connected yet. Click 'Connect Google Account' first.", null, utcNow);
+        }
+
+        // 1. Obtain a live access token (refreshing automatically if expired).
+        string accessToken;
+        try
+        {
+            if (stored.ExpiresUtc <= utcNow.AddMinutes(2))
+            {
+                if (string.IsNullOrWhiteSpace(stored.RefreshToken))
+                {
+                    return new GoogleConnectionTestResult(
+                        false, GoogleIntegrationState.ConnectionExpired, false, null, stored.ConnectedEmail, stored.GrantedScopes,
+                        "Your Google access session has expired. Click Reconnect to sign in again.", null, utcNow);
+                }
+
+                stored = await RefreshAccessTokenAsync(stored, cancellationToken).ConfigureAwait(false);
+                await SaveStoredTokenAsync(researcherId, stored, cancellationToken).ConfigureAwait(false);
+            }
+            accessToken = stored.AccessToken;
+        }
+        catch (OperationCanceledException)
+        {
+            return new GoogleConnectionTestResult(
+                false, GoogleIntegrationState.ConnectionFailed, false, null, stored.ConnectedEmail, stored.GrantedScopes,
+                "Connection verification was cancelled.", null, utcNow);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return new GoogleConnectionTestResult(
+                false, GoogleIntegrationState.AccessRevoked, false, null, stored.ConnectedEmail, stored.GrantedScopes,
+                "Google access appears to have been revoked or expired. Click Reconnect to authorise again.", null, utcNow);
+        }
+        catch (HttpRequestException)
+        {
+            return new GoogleConnectionTestResult(
+                false, GoogleIntegrationState.ConnectionFailed, false, null, stored.ConnectedEmail, stored.GrantedScopes,
+                "Could not reach Google servers. Check your internet connection; previously imported research data remains available offline.", null, utcNow);
+        }
+
+        // 2. Live non-destructive check against Google UserInfo endpoint to confirm token has not been revoked remotely.
+        string? verifiedEmail = stored.ConnectedEmail;
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, options.UserInfoEndpoint);
+            req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+            using var resp = await httpClient.SendAsync(req, cancellationToken).ConfigureAwait(false);
+
+            if (resp.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                return new GoogleConnectionTestResult(
+                    false, GoogleIntegrationState.AccessRevoked, false, null, stored.ConnectedEmail, stored.GrantedScopes,
+                    "Google rejected the saved access token (access may have been revoked). Click Reconnect to sign in again.", null, utcNow);
+            }
+
+            if (!resp.IsSuccessStatusCode)
+            {
+                return new GoogleConnectionTestResult(
+                    false, GoogleIntegrationState.ConnectionFailed, false, null, stored.ConnectedEmail, stored.GrantedScopes,
+                    $"Google verification service returned HTTP {(int)resp.StatusCode}. Please try again shortly.", null, utcNow);
+            }
+
+            var body = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.TryGetProperty("email", out var em) && !string.IsNullOrWhiteSpace(em.GetString()))
+            {
+                verifiedEmail = em.GetString();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return new GoogleConnectionTestResult(
+                false, GoogleIntegrationState.ConnectionFailed, false, null, stored.ConnectedEmail, stored.GrantedScopes,
+                "Connection verification was cancelled.", null, utcNow);
+        }
+        catch (HttpRequestException)
+        {
+            return new GoogleConnectionTestResult(
+                false, GoogleIntegrationState.ConnectionFailed, false, null, stored.ConnectedEmail, stored.GrantedScopes,
+                "Network error while contacting Google services. Previously imported research data remains accessible offline.", null, utcNow);
+        }
+
+        // 3. Check granted read-only permissions.
+        var hasForms = stored.GrantedScopes.Contains(GoogleOAuthScopes.FormsBodyReadOnly, StringComparer.OrdinalIgnoreCase) &&
+                       stored.GrantedScopes.Contains(GoogleOAuthScopes.FormsResponsesReadOnly, StringComparer.OrdinalIgnoreCase);
+        var hasSheets = stored.GrantedScopes.Contains(GoogleOAuthScopes.SpreadsheetsReadOnly, StringComparer.OrdinalIgnoreCase);
+        if (!hasForms && !hasSheets)
+        {
+            return new GoogleConnectionTestResult(
+                false, GoogleIntegrationState.AccessRevoked, true, null, verifiedEmail, stored.GrantedScopes,
+                "Google sign-in succeeded, but required read-only Forms/Sheets permissions were not granted. Click Reconnect to grant access.", null, utcNow);
+        }
+
+        // 4. Optional non-destructive resource-level permission verification (distinguishing auth vs resource access!).
+        if (!string.IsNullOrWhiteSpace(optionalFormUrlOrId))
+        {
+            if (!GoogleFormsAndSheetsService.TryParseGoogleFormId(optionalFormUrlOrId, out var formId, out var parseErr))
+            {
+                return new GoogleConnectionTestResult(
+                    false, GoogleIntegrationState.Connected, true, false, verifiedEmail, stored.GrantedScopes,
+                    "Google authentication succeeded, but the selected Google Form link is not valid for API access.", parseErr, utcNow);
+            }
+
+            return await VerifyResourceEndpointAsync(
+                $"https://forms.googleapis.com/v1/forms/{Uri.EscapeDataString(formId)}?fields=formId,info.title",
+                "Google Form", accessToken, verifiedEmail, stored.GrantedScopes, utcNow, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (!string.IsNullOrWhiteSpace(optionalSpreadsheetUrlOrId))
+        {
+            if (!GoogleFormsAndSheetsService.TryParseGoogleSpreadsheetId(optionalSpreadsheetUrlOrId, out var sheetId, out var parseErr))
+            {
+                return new GoogleConnectionTestResult(
+                    false, GoogleIntegrationState.Connected, true, false, verifiedEmail, stored.GrantedScopes,
+                    "Google authentication succeeded, but the selected Google Sheet link is not valid.", parseErr, utcNow);
+            }
+
+            return await VerifyResourceEndpointAsync(
+                $"https://sheets.googleapis.com/v4/spreadsheets/{Uri.EscapeDataString(sheetId)}?fields=spreadsheetId,properties.title",
+                "Google Sheet", accessToken, verifiedEmail, stored.GrantedScopes, utcNow, cancellationToken).ConfigureAwait(false);
+        }
+
+        var scopeLabels = new List<string>();
+        if (hasForms) scopeLabels.Add("Google Forms (read-only)");
+        if (hasSheets) scopeLabels.Add("Google Sheets (read-only)");
+
+        return new GoogleConnectionTestResult(
+            Succeeded: true,
+            ResultingState: GoogleIntegrationState.Connected,
+            AuthenticationVerified: true,
+            ResourceAccessVerified: null,
+            ConnectedEmail: verifiedEmail,
+            GrantedScopes: stored.GrantedScopes,
+            SummaryMessage: $"Verified live Google connection for {verifiedEmail ?? "your Google account"}.",
+            DetailMessage: $"Authorised permissions: {string.Join(", ", scopeLabels)}.",
+            TestedUtc: utcNow);
+    }
+
+    private async Task<GoogleConnectionTestResult> VerifyResourceEndpointAsync(
+        string url,
+        string resourceLabel,
+        string accessToken,
+        string? verifiedEmail,
+        IReadOnlyList<string> grantedScopes,
+        DateTime utcNow,
+        CancellationToken ct)
+    {
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+            using var resp = await httpClient.SendAsync(req, ct).ConfigureAwait(false);
+
+            if (resp.IsSuccessStatusCode)
+            {
+                return new GoogleConnectionTestResult(
+                    true, GoogleIntegrationState.Connected, true, true, verifiedEmail, grantedScopes,
+                    $"Google authentication and read-only access to the selected {resourceLabel} succeeded.", null, utcNow);
+            }
+
+            if (resp.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
+            {
+                return new GoogleConnectionTestResult(
+                    false, GoogleIntegrationState.Connected, AuthenticationVerified: true, ResourceAccessVerified: false,
+                    verifiedEmail, grantedScopes,
+                    $"Google authentication succeeded for {verifiedEmail ?? "your account"}, but you do not have permission to access this {resourceLabel} (or it does not exist).",
+                    "Ask the resource owner to share it with your connected Google account.", utcNow);
+            }
+
+            if (resp.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                return new GoogleConnectionTestResult(
+                    false, GoogleIntegrationState.AccessRevoked, false, false, verifiedEmail, grantedScopes,
+                    "Google access was revoked or expired. Click Reconnect to sign in again.", null, utcNow);
+            }
+
+            return new GoogleConnectionTestResult(
+                false, GoogleIntegrationState.ConnectionFailed, true, false, verifiedEmail, grantedScopes,
+                $"Google authentication succeeded, but {resourceLabel} verification returned HTTP {(int)resp.StatusCode}.", null, utcNow);
+        }
+        catch (OperationCanceledException)
+        {
+            return new GoogleConnectionTestResult(
+                false, GoogleIntegrationState.ConnectionFailed, true, false, verifiedEmail, grantedScopes,
+                $"{resourceLabel} verification was cancelled.", null, utcNow);
+        }
+        catch (HttpRequestException)
+        {
+            return new GoogleConnectionTestResult(
+                false, GoogleIntegrationState.ConnectionFailed, true, false, verifiedEmail, grantedScopes,
+                $"Network interruption while verifying {resourceLabel} access.", null, utcNow);
+        }
     }
 
     public static bool ValidateOAuthState(string expectedState, string? returnedState)

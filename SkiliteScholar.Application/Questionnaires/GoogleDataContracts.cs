@@ -36,11 +36,31 @@ public static class GoogleOAuthScopes
 }
 
 /// <summary>
-/// Configuration for Google OAuth 2.0 Desktop Application client.
-/// Never commit ClientSecret or user tokens to source control.
+/// User-facing connection states for the centrally managed Google Forms &amp; Sheets integration.
+/// </summary>
+public enum GoogleIntegrationState
+{
+    IntegrationUnavailable = 0,
+    NotConnected = 1,
+    Connecting = 2,
+    Connected = 3,
+    ConnectionExpired = 4,
+    AccessRevoked = 5,
+    ConnectionFailed = 6
+}
+
+/// <summary>
+/// Configuration for the centrally managed Google OAuth 2.0 Desktop Application client.
+/// Supplied exclusively by the platform administrator or deployment environment via environment variables
+/// (<c>SKILITE_GOOGLE_OAUTH_CLIENT_ID</c> and optional <c>SKILITE_GOOGLE_OAUTH_CLIENT_SECRET</c>).
+/// Native desktop OAuth clients are treated as public clients; embedded secrets are never a security boundary
+/// and sensitive configuration values are never displayed in the desktop UI.
 /// </summary>
 public sealed class GoogleOAuthOptions
 {
+    public const string IntegrationUnavailableMessage =
+        "Google integration is currently unavailable. Contact the platform administrator or import an Excel or CSV file instead.";
+
     public string? ClientId { get; set; }
     public string? ClientSecret { get; set; }
     public string AuthorizationEndpoint { get; set; } = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -51,6 +71,18 @@ public sealed class GoogleOAuthOptions
     public TimeSpan SignInTimeout { get; set; } = TimeSpan.FromMinutes(3);
 
     public bool IsConfigured => !string.IsNullOrWhiteSpace(ClientId);
+
+    public static string GetDisplayLabel(GoogleIntegrationState state) => state switch
+    {
+        GoogleIntegrationState.IntegrationUnavailable => "Integration unavailable",
+        GoogleIntegrationState.NotConnected => "Not connected",
+        GoogleIntegrationState.Connecting => "Connecting",
+        GoogleIntegrationState.Connected => "Connected",
+        GoogleIntegrationState.ConnectionExpired => "Connection expired",
+        GoogleIntegrationState.AccessRevoked => "Access revoked",
+        GoogleIntegrationState.ConnectionFailed => "Connection failed",
+        _ => "Not connected"
+    };
 }
 
 public sealed record GoogleConnectionStatusDto(
@@ -60,7 +92,19 @@ public sealed record GoogleConnectionStatusDto(
     IReadOnlyList<string> GrantedScopes,
     DateTime? AccessTokenExpiresUtc,
     bool HasRefreshToken,
-    string? StatusMessage);
+    string? StatusMessage,
+    GoogleIntegrationState State = GoogleIntegrationState.NotConnected);
+
+public sealed record GoogleConnectionTestResult(
+    bool Succeeded,
+    GoogleIntegrationState ResultingState,
+    bool AuthenticationVerified,
+    bool? ResourceAccessVerified,
+    string? ConnectedEmail,
+    IReadOnlyList<string> GrantedScopes,
+    string SummaryMessage,
+    string? DetailMessage,
+    DateTime TestedUtc);
 
 public sealed record GoogleSignInResult(
     bool Succeeded,
@@ -78,6 +122,16 @@ public interface IGoogleOAuthService
 
     Task<string> GetValidAccessTokenAsync(
         GoogleScopeSelection requiredScopes,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Verifies live Google OAuth configuration, token validity/refresh, granted read-only scopes,
+    /// live Google API connectivity, and optional non-destructive access to a specific Form or Sheet.
+    /// Never reports success based solely on local configuration checks.
+    /// </summary>
+    Task<GoogleConnectionTestResult> TestConnectionAsync(
+        string? optionalFormUrlOrId = null,
+        string? optionalSpreadsheetUrlOrId = null,
         CancellationToken cancellationToken = default);
 
     Task DisconnectAndRevokeAsync(CancellationToken cancellationToken = default);

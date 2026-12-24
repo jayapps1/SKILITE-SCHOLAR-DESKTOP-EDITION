@@ -81,6 +81,12 @@ public sealed class GoogleFormsSheetsAndTeamMergeTests
             ShouldFailWithUnauthorized
                 ? throw new UnauthorizedAccessException("Google access token expired or revoked.")
                 : Task.FromResult(accessToken);
+        public Task<GoogleConnectionTestResult> TestConnectionAsync(string? f = null, string? s = null, CancellationToken ct = default) =>
+            Task.FromResult(new GoogleConnectionTestResult(!ShouldFailWithUnauthorized,
+                ShouldFailWithUnauthorized ? GoogleIntegrationState.AccessRevoked : GoogleIntegrationState.Connected,
+                !ShouldFailWithUnauthorized, null, email,
+                [GoogleOAuthScopes.FormsBodyReadOnly, GoogleOAuthScopes.FormsResponsesReadOnly, GoogleOAuthScopes.SpreadsheetsReadOnly],
+                "Stub verified", null, DateTime.UtcNow));
         public Task DisconnectAndRevokeAsync(CancellationToken ct = default) => Task.CompletedTask;
     }
 

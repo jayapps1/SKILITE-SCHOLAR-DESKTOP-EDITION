@@ -1,77 +1,81 @@
-# Google Forms & Google Sheets Integration Setup Guide
+# Google Forms & Google Sheets Integration — Managed OAuth Guide
 
-Skilite Scholar Desktop Edition integrates with **Google Forms** and **Google Sheets** using browser-based **OAuth 2.0 Authorization Code flow with PKCE (S256)** and a loopback redirect (`http://127.0.0.1:<ephemeral-port>/callback/`).
+Skilite Scholar Desktop Edition uses a **centrally managed Google OAuth 2.0 Desktop Application client** configured by the platform administrator or deployment environment.
 
-> **Security & Privacy Notice**
-> - Never commit OAuth client secrets, access tokens, or refresh tokens to GitHub.
-> - Tokens are stored encrypted per local researcher profile via **Windows DPAPI**, completely separate from your local phone-number + TOTP login.
-> - Skilite Scholar requests **read-only** Forms and Sheets scopes only (`forms.body.readonly`, `forms.responses.readonly`, `spreadsheets.readonly`). Full Google Drive access is never requested.
-> - Previously imported questionnaires and responses remain accessible offline.
+> **Key Security & Usability Principles**
+> - **No Researcher Cloud Setup Required:** Researchers never create Google Cloud projects, enable APIs, enter OAuth Client IDs/Secrets, or import JSON credential files.
+> - **Public Native Desktop Client Model:** A Windows desktop OAuth client is treated as a public client protected by **Authorization Code + PKCE (S256)**, ephemeral loopback redirects (`http://127.0.0.1:<port>/callback/`), and constant-time OAuth `state` validation. Embedded client secrets are never treated as a security boundary and are never displayed in the UI.
+> - **Per-Researcher DPAPI Token Isolation:** Access and refresh tokens are encrypted via **Windows DPAPI** (`ISecureCredentialStore`) per local researcher profile, completely independent of local phone-number + TOTP authentication.
+> - **Read-Only Minimal Scopes:** Only `openid`, `email`, `forms.body.readonly`, `forms.responses.readonly`, and `spreadsheets.readonly` are requested. Full Google Drive access is never requested.
+> - **Offline Fallback & Data Preservation:** If Google OAuth is not configured or the device is offline, Skilite Scholar displays `"Google integration is currently unavailable. Contact the platform administrator or import an Excel or CSV file instead."` All previously imported questionnaires, datasets, objective mappings, and manuscripts remain accessible offline. Disconnecting Google never deletes imported research data.
 
 ---
 
-## 1. Create or Select a Google Cloud Project
+## Part A — Platform Administrator / Deployment Configuration
 
+### 1. Create or Select a Google Cloud Project
 1. Open [Google Cloud Console](https://console.cloud.google.com/).
-2. Create a new project (e.g., `skilite-scholar-desktop`) or select an existing project.
+2. Create or select the project managed for Skilite Scholar Desktop.
 
-## 2. Enable Required Google APIs
-
+### 2. Enable Required Read-Only APIs
 Navigate to **APIs & Services → Library** and enable:
 1. **Google Forms API** (`forms.googleapis.com`)
 2. **Google Sheets API** (`sheets.googleapis.com`)
 
-## 3. Configure the OAuth Consent Screen
-
+### 3. Configure the OAuth Consent Screen
 Navigate to **Google Auth Platform → Branding / Audience** (or **APIs & Services → OAuth consent screen**):
-1. Choose **External** (or **Internal** if restricted to a single Google Workspace university domain).
-2. Enter:
-   - App name: `Skilite Scholar Desktop`
-   - User support email & developer contact email.
-3. Under **Data Access / Scopes**, add only these read-only scopes:
+1. Select **External** (or **Internal** for a single-organisation Google Workspace deployment).
+2. Add only these minimal read-only scopes:
    - `openid`
    - `email`
    - `https://www.googleapis.com/auth/forms.body.readonly`
    - `https://www.googleapis.com/auth/forms.responses.readonly`
    - `https://www.googleapis.com/auth/spreadsheets.readonly`
-4. **Development Test Users:** While publishing status is **Testing**, add every researcher / team test Google account under **Test users**.
-5. **Production Verification:** Before publishing to general external users outside your test list, submit Google's OAuth app verification (privacy policy URL, homepage URL, and short scope justification video demonstrating read-only import of research questionnaires and survey responses).
+3. **Development / Testing:** While in **Testing** mode, add authorized Google test accounts under **Test users**.
+4. **Production Consent Verification:** Before publishing for general external researchers, complete Google's OAuth consent verification (homepage URL, privacy policy URL, and read-only scope justification demonstrating research survey import).
 
-## 4. Register a Desktop App OAuth Client
-
+### 4. Register a Desktop App OAuth Client
 1. Go to **APIs & Services → Credentials → Create Credentials → OAuth client ID**.
 2. Application type: **Desktop app**.
-3. Name: `Skilite Scholar Windows Desktop`.
-4. Copy the generated **Client ID** (and optional **Client Secret** for installed desktop apps).
-   - Google automatically allows loopback redirects (`http://127.0.0.1:<port>/callback/`) for Desktop App clients.
+3. Copy the **Client ID** (and optional **Client Secret** only if required by Google's Desktop client configuration).
+4. Never commit credentials, access tokens, or refresh tokens to GitHub.
 
-## 5. Configure Skilite Scholar Desktop Locally
-
-Set the environment variables on your development machine (never commit these values to source control):
+### 5. Supply Environment Configuration to the Desktop Deployment
 
 ```powershell
-$env:SKILITE_GOOGLE_OAUTH_CLIENT_ID = "<YOUR_DESKTOP_CLIENT_ID>.apps.googleusercontent.com"
-# Optional if required by your Google Cloud Desktop client:
-$env:SKILITE_GOOGLE_OAUTH_CLIENT_SECRET = "<YOUR_DESKTOP_CLIENT_SECRET>"
+$env:SKILITE_GOOGLE_OAUTH_CLIENT_ID = "<MANAGED_DESKTOP_CLIENT_ID>.apps.googleusercontent.com"
+# Optional — only where required by the configured Google Desktop OAuth client:
+$env:SKILITE_GOOGLE_OAUTH_CLIENT_SECRET = "<MANAGED_DESKTOP_CLIENT_SECRET>"
 dotnet run --project SkiliteScholar.Desktop
 ```
 
 ---
 
-## 6. Live Integration Test Procedure (Requires Authorized Google Test Account)
+## Part B — Researcher Connection Instructions
 
-Automated unit and acceptance tests run offline against deterministic mocked Google HTTP responses. To verify live Google connectivity with an actual authorized account:
+1. Sign in to your local Skilite Scholar Desktop profile (phone number + TOTP, or Guest for offline work).
+2. Open **Settings → Google Forms & Sheets Integration** (or open **Questionnaires and Data** directly).
+3. Click **Connect Google Account** and approve the read-only Forms and Sheets permissions in your browser.
+4. Click **Test Connection** to verify live Google authentication and granted read-only permissions.
+5. Open **Questionnaires and Data** to import owned or shared Google Forms (`/forms/d/<FORM_ID>/edit`) or Google Sheets (`/spreadsheets/d/<SPREADSHEET_ID>/edit`), preview questions and responses, and use **Refresh Responses** to synchronise new submissions safely.
+6. To revoke access at any time, click **Disconnect** in Settings or the Workbench. Your previously imported questionnaires and datasets remain safely stored offline.
 
-1. Configure `SKILITE_GOOGLE_OAUTH_CLIENT_ID` (and optional `SKILITE_GOOGLE_OAUTH_CLIENT_SECRET`) from Section 5.
-2. Launch `SkiliteScholar.Desktop`, sign in to a local researcher profile, and open a workspace.
-3. Navigate to **Questionnaires and Data**.
-4. Click **Sign in with Google** and authorize read-only Forms/Sheets access in the system browser.
-5. **Google Forms Test:**
-   - Paste an authorized Google Forms editor URL (`/forms/d/<FORM_ID>/edit`) owned by or shared with your test account.
-   - Verify **Preview Google Form** shows the title, question count, response count, and flags any PII fields (e.g., Email/Name) for default exclusion.
-   - Confirm import, submit 1 new response in Google Forms, click **Refresh Responses**, and verify the response count increments without creating duplicates.
-6. **Google Sheets Test:**
-   - Paste an authorized Google Sheets URL (`/spreadsheets/d/<SPREADSHEET_ID>/edit`) owned by or shared with your test account.
-   - Select a worksheet tab and optional unique Row ID column, preview, and commit import.
-   - Verify offline access by disconnecting from the internet and reopening the dataset.
-7. Click **Disconnect Google** to revoke tokens and clear local DPAPI credentials.
+---
+
+## Part C — Live Integration Testing Procedure (Authorized Google Test Account)
+
+Automated unit and acceptance tests run deterministically offline against mocked HTTP responses. To verify live Google connectivity with an actual authorized test account:
+
+1. Configure `SKILITE_GOOGLE_OAUTH_CLIENT_ID` (and optional `SKILITE_GOOGLE_OAUTH_CLIENT_SECRET`) as described in Part A.
+2. Launch `SkiliteScholar.Desktop` and sign in to a local researcher profile.
+3. Navigate to **Settings → Google Forms & Sheets Integration**:
+   - Confirm status displays **Not connected** (not **Integration unavailable**).
+   - Click **Connect Google Account** and complete browser PKCE consent with a configured Test User account.
+   - Confirm status displays **Connected** along with the connected Google email and read-only scopes.
+   - Click **Test Connection** and verify live authentication succeeds.
+4. Navigate to **Questionnaires and Data**:
+   - Paste an authorized owned or shared Google Form editor URL and click **Test Connection** (verifies both auth and resource permission), then **Preview Google Form** and **Confirm & Import Google Form**.
+   - Paste an authorized owned or shared Google Sheet URL, preview tabs/rows, and commit import.
+   - Submit 1 additional response remotely, click **Refresh Responses**, and verify idempotent upsert without duplicating respondents.
+5. Disconnect internet access and verify all imported questionnaires, responses, and objective mappings remain fully accessible offline.
+6. Click **Disconnect** and confirm local DPAPI tokens are removed while imported datasets remain intact.

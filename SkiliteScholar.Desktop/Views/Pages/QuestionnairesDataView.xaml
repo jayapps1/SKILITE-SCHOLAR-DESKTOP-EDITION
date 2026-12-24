@@ -67,18 +67,28 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding GoogleStatusText}" TextWrapping="Wrap" />
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
+                                        <Border Style="{StaticResource Badge.Info}" Margin="0,0,8,0" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding GoogleStatusBadgeText}" FontWeight="SemiBold" />
+                                        </Border>
+                                        <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding GoogleStatusText}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                    </StackPanel>
                                     <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding SyncStatusSummary}"
                                                Visibility="{Binding SyncStatusSummary, Converter={StaticResource NullToVisibility}}" />
                                 </StackPanel>
-                                <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                    <Button Style="{StaticResource Button.Secondary}" Content="Sign in with Google" Padding="10,4" Margin="8,0,0,0"
-                                            Command="{Binding SignInWithGoogleCommand}"
+                                <WrapPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <Button Style="{StaticResource Button.Primary}" Content="Connect Google Account" Padding="10,4" Margin="8,0,0,0"
+                                            Command="{Binding SignInWithGoogleCommand}" IsEnabled="{Binding IsGoogleAvailable}"
                                             Visibility="{Binding IsGoogleConnected, Converter={StaticResource InverseBoolToVisibility}}" />
-                                    <Button Style="{StaticResource Button.Secondary}" Content="Disconnect Google" Padding="10,4" Margin="8,0,0,0"
+                                    <Button Style="{StaticResource Button.Secondary}" Content="Test Connection" Padding="10,4" Margin="8,0,0,0"
+                                            Command="{Binding TestGoogleConnectionCommand}"
+                                            Visibility="{Binding IsGoogleConnected, Converter={StaticResource BoolToVisibility}}" />
+                                    <Button Style="{StaticResource Button.Secondary}" Content="Disconnect" Padding="10,4" Margin="8,0,0,0"
                                             Command="{Binding DisconnectGoogleCommand}"
                                             Visibility="{Binding IsGoogleConnected, Converter={StaticResource BoolToVisibility}}" />
-                                </StackPanel>
+                                    <Button Style="{StaticResource Button.Secondary}" Content="Google Settings" Padding="10,4" Margin="8,0,0,0"
+                                            Command="{Binding OpenGoogleSettingsCommand}" />
+                                </WrapPanel>
                             </Grid>
                         </Border>
 

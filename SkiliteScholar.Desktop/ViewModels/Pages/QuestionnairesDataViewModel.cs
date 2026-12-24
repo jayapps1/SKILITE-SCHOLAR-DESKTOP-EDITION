@@ -136,6 +136,11 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
     public ObservableCollection<string> GooglePreviewWarnings { get; } = [];
 
     [ObservableProperty] public partial bool IsGoogleConnected { get; set; }
+    [ObservableProperty] public partial bool IsGoogleAvailable { get; set; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(GoogleStatusBadgeText))]
+    public partial GoogleIntegrationState GoogleState { get; set; } = GoogleIntegrationState.NotConnected;
+    public string GoogleStatusBadgeText => GoogleOAuthOptions.GetDisplayLabel(GoogleState);
     [ObservableProperty] public partial string GoogleStatusText { get; set; } = "Google account not connected (optional).";
     [ObservableProperty] public partial string GoogleFormUrlInput { get; set; } = string.Empty;
     [ObservableProperty] public partial bool GoogleExcludePii { get; set; } = true;
@@ -247,6 +252,7 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
     }
 
     [RelayCommand] private void OpenWorkspaces() => _navigationService.NavigateTo(AppRoutes.Workspaces);
+    [RelayCommand] private void OpenGoogleSettings() => _navigationService.NavigateTo(AppRoutes.Settings);
     [RelayCommand] private void SelectTab(string? indexStr) { if (int.TryParse(indexStr, out var i)) ActiveTabIndex = i; }
     [RelayCommand] private void SetEntryMode(string? mode) => IsIndividualEntryMode = !string.Equals(mode, "spreadsheet", StringComparison.OrdinalIgnoreCase);
 
@@ -640,6 +646,8 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
     {
         _importCts?.Cancel();
         _importCts = new CancellationTokenSource();
+        GoogleState = GoogleIntegrationState.Connecting;
+        GoogleStatusText = "Complete Google sign-in in your browser…";
         await RunBusyAsync(async () =>
         {
             var res = await _googleOAuth.SignInAsync(GoogleScopeSelection.FormsAndSheets, _importCts.Token);
@@ -653,6 +661,34 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
             }
             await RefreshGoogleStatusAsync();
         }, "Opening Google sign-in in your browser…", "Google sign-in failed.", _logger);
+    }
+
+    [RelayCommand]
+    private async Task TestGoogleConnectionAsync()
+    {
+        _importCts?.Cancel();
+        _importCts = new CancellationTokenSource();
+        await RunBusyAsync(async () =>
+        {
+            var formTarget = string.IsNullOrWhiteSpace(GoogleFormUrlInput) ? null : GoogleFormUrlInput.Trim();
+            var sheetTarget = formTarget is null && !string.IsNullOrWhiteSpace(GoogleSheetUrlInput) ? GoogleSheetUrlInput.Trim() : null;
+
+            var result = await _googleOAuth.TestConnectionAsync(formTarget, sheetTarget, _importCts.Token);
+            GoogleState = result.ResultingState;
+            IsGoogleConnected = result.ResultingState == GoogleIntegrationState.Connected;
+            GoogleStatusText = result.SummaryMessage;
+
+            if (result.Succeeded)
+            {
+                _notifications.ShowSuccess("Google connection verified", result.SummaryMessage);
+            }
+            else
+            {
+                ErrorMessage = string.IsNullOrWhiteSpace(result.DetailMessage)
+                    ? result.SummaryMessage
+                    : $"{result.SummaryMessage} {result.DetailMessage}";
+            }
+        }, "Testing live Google connection…", "Google connection verification failed.", _logger);
     }
 
     [RelayCommand]
@@ -879,8 +915,10 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
     private async Task RefreshGoogleStatusAsync()
     {
         var status = await _googleOAuth.GetConnectionStatusAsync();
+        IsGoogleAvailable = status.IsClientConfigured;
         IsGoogleConnected = status.IsConnected;
-        GoogleStatusText = status.StatusMessage ?? (status.IsConnected ? $"Connected as {status.ConnectedEmail}" : "Not connected to Google.");
+        GoogleState = status.State;
+        GoogleStatusText = status.StatusMessage ?? GoogleOAuthOptions.GetDisplayLabel(status.State);
     }
 
     private async Task LoadForActiveWorkspaceAsync()

@@ -710,6 +710,63 @@
                 </StackPanel>
             </Border>
 
+            <!-- Google Forms & Sheets Integration (Centrally Managed OAuth) -->
+            <Border Style="{StaticResource Card}" Margin="0,0,0,20">
+                <StackPanel>
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Style="{StaticResource Text.CardTitle}" Text="Google Forms &amp; Sheets Integration" VerticalAlignment="Center" />
+                        <Border Grid.Column="1" Style="{StaticResource Badge.Info}" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding GoogleStatusBadgeText}" FontWeight="SemiBold" />
+                        </Border>
+                    </Grid>
+                    <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,12" TextWrapping="Wrap"
+                               Text="Connect your Google account with read-only permissions to import authorised Google Forms and Google Sheets into Questionnaires &amp; Data. Local TOTP sign-in and previously imported offline datasets are never affected." />
+
+                    <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.Body}" Text="{Binding GoogleStatusMessage}" TextWrapping="Wrap" />
+                            <TextBlock Style="{StaticResource Text.Caption}" Margin="0,4,0,0"
+                                       Text="{Binding GoogleConnectedEmail, StringFormat='Connected Google account: {0}'}"
+                                       Visibility="{Binding GoogleConnectedEmail, Converter={StaticResource NullToVisibility}}" />
+                            <TextBlock Style="{StaticResource Text.Caption}" Margin="0,2,0,0"
+                                       Text="{Binding GooglePermissionsSummary}"
+                                       Visibility="{Binding GooglePermissionsSummary, Converter={StaticResource NullToVisibility}}" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,12"
+                            Visibility="{Binding GoogleTestResultSummary, Converter={StaticResource NullToVisibility}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding GoogleTestResultSummary}" TextWrapping="Wrap" />
+                            <TextBlock Style="{StaticResource Text.Caption}" Margin="0,2,0,0"
+                                       Text="{Binding GoogleTestResultDetail}" TextWrapping="Wrap"
+                                       Visibility="{Binding GoogleTestResultDetail, Converter={StaticResource NullToVisibility}}" />
+                        </StackPanel>
+                    </Border>
+
+                    <WrapPanel>
+                        <Button Style="{StaticResource Button.Primary}" Content="Connect Google Account" Margin="0,0,8,6"
+                                Command="{Binding ConnectGoogleAccountCommand}"
+                                Visibility="{Binding CanConnectGoogle, Converter={StaticResource BoolToVisibility}}" />
+                        <Button Style="{StaticResource Button.Primary}" Content="Test Connection" Margin="0,0,8,6"
+                                Command="{Binding TestGoogleConnectionCommand}"
+                                Visibility="{Binding CanTestGoogleConnection, Converter={StaticResource BoolToVisibility}}" />
+                        <Button Style="{StaticResource Button.Secondary}" Content="Reconnect" Margin="0,0,8,6"
+                                Command="{Binding ConnectGoogleAccountCommand}"
+                                Visibility="{Binding CanReconnectGoogle, Converter={StaticResource BoolToVisibility}}" />
+                        <Button Style="{StaticResource Button.Secondary}" Content="Disconnect" Margin="0,0,8,6"
+                                Command="{Binding DisconnectGoogleAccountCommand}"
+                                Visibility="{Binding CanDisconnectGoogle, Converter={StaticResource BoolToVisibility}}" />
+                        <Button Style="{StaticResource Button.Secondary}" Content="Open Questionnaires &amp; Data" Margin="0,0,0,6"
+                                Command="{Binding OpenQuestionnairesWorkbenchCommand}" />
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+
             <!-- Application information -->
             <Border Style="{StaticResource Card}">
                 <StackPanel>

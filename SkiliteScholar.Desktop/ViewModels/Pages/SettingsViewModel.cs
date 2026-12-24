@@ -10,6 +10,7 @@ using SkiliteScholar.Application.Abstractions.Storage;
 using SkiliteScholar.Application.AI;
 using SkiliteScholar.Application.Cloud;
 using SkiliteScholar.Application.Navigation;
+using SkiliteScholar.Application.Questionnaires;
 using SkiliteScholar.Application.Settings;
 using SkiliteScholar.Desktop.Services;
 using SkiliteScholar.Domain.Settings;
@@ -37,6 +38,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     private readonly ICloudUsageService _cloudUsageService;
     private readonly ICloudBillingService _cloudBillingService;
     private readonly IDesktopWorkspaceSyncService _desktopSyncService;
+    private readonly IGoogleOAuthService? _googleOAuthService;
     private readonly INavigationService _navigationService;
     private readonly IFolderLauncher _folderLauncher;
     private readonly IDialogService _dialogService;
@@ -66,9 +68,11 @@ public sealed partial class SettingsViewModel : PageViewModel
         INotificationService notifications,
         IApplicationPaths paths,
         ApplicationInfo applicationInfo,
-        ILogger<SettingsViewModel> logger)
+        ILogger<SettingsViewModel> logger,
+        IGoogleOAuthService? googleOAuthService = null)
         : base(AppRoutes.Settings)
     {
+        _googleOAuthService = googleOAuthService;
         _settingsService = settingsService;
         _memoryCacheService = memoryCacheService;
         _diskCacheService = diskCacheService;
@@ -252,10 +256,12 @@ public sealed partial class SettingsViewModel : PageViewModel
         await LoadCloudStateAsync();
         await LoadBillingDashboardAsync();
         await LoadCloudStorageDashboardAsync();
+        await LoadGoogleIntegrationStateAsync();
     }
 
     public override void OnNavigatedFrom()
     {
+        _googleSettingsCts?.Cancel();
         _settingsService.PreferencesChanged -= OnPreferencesChanged;
         _cacheCleanupService.CleanupCompleted -= OnCleanupCompleted;
         ClearPendingApiKeyInput();
