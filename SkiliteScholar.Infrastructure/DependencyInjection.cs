@@ -284,6 +284,7 @@ public static class DependencyInjection
         services.AddSingleton<IDocumentExportOrchestrator, DocumentExportOrchestrator>();
         services.AddSingleton<IDocxRoundTripService, DocxRoundTripService>();
         services.AddSingleton<IDocumentComparisonService, DocumentComparisonService>();
+        services.AddSingleton<IManuscriptCitationRepairService, ManuscriptCitationRepairService>();
 
         return services;
     }

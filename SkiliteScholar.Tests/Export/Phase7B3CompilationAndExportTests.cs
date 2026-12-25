@@ -271,10 +271,17 @@ public sealed class Phase7B3CompilationAndExportTests : IDisposable
 
         Assert.DoesNotMatch(new Regex(@"#[0-9A-Fa-f]{6,8}\b"), xaml);
         Assert.Contains("EnumDisplayItemTemplate", xaml);
+        Assert.Contains("IsEntireProjectSelected", xaml);
+        Assert.Contains("IsSelectedContentMode", xaml);
         Assert.Contains("ShowSingleSectionSelector", xaml);
         Assert.Contains("ShowMultiChapterSelector", xaml);
         Assert.Contains("ToggleConfigPanelCommand", xaml);
         Assert.Contains("ToggleValidationPanelCommand", xaml);
+        Assert.Contains("OpenCitationRepairDialogCommand", xaml);
+        Assert.Contains("ApplyApprovedCitationRepairsCommand", xaml);
+        Assert.Contains("ExportDraftDocxCommand", xaml);
+        Assert.Contains("ExportFinalSubmissionDocxCommand", xaml);
+        Assert.Contains("SyncWorkspaceCitationStyleCommand", xaml);
         Assert.Contains("FitPageZoomCommand", xaml);
         Assert.Contains("FitWidthZoomCommand", xaml);
         Assert.Contains("OpenLastExportedDocumentCommand", xaml);

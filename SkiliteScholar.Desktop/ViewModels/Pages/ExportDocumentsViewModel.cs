@@ -9,6 +9,7 @@ using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
 using SkiliteScholar.Application.Auth;
+using SkiliteScholar.Application.Citations;
 using SkiliteScholar.Application.Export;
 using SkiliteScholar.Application.Literature;
 using SkiliteScholar.Application.Navigation;
@@ -62,6 +63,9 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
     private readonly IDialogService _dialogService;
     private readonly INotificationService _notifications;
     private readonly ILogger<ExportDocumentsViewModel> _logger;
+    private readonly IManuscriptCitationRepairService? _citationRepairService;
+    private readonly IUnifiedReferenceLibraryService? _referenceLibrary;
+    private readonly IDocumentCitationService? _citationService;
     private CancellationTokenSource? _exportCts;
     private bool _disposed;
 
@@ -76,7 +80,10 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
         INavigationService navigationService,
         IDialogService dialogService,
         INotificationService notifications,
-        ILogger<ExportDocumentsViewModel> logger)
+        ILogger<ExportDocumentsViewModel> logger,
+        IManuscriptCitationRepairService? citationRepairService = null,
+        IUnifiedReferenceLibraryService? referenceLibrary = null,
+        IDocumentCitationService? citationService = null)
         : base(AppRoutes.ExportDocuments)
     {
         _workspaceContext = workspaceContext;
@@ -90,6 +97,9 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
         _dialogService = dialogService;
         _notifications = notifications;
         _logger = logger;
+        _citationRepairService = citationRepairService;
+        _referenceLibrary = referenceLibrary;
+        _citationService = citationService;
 
         InstitutionalPresets = _profileService.GetInstitutionalPresets();
         _workspaceContext.Changed += OnWorkspaceChanged;

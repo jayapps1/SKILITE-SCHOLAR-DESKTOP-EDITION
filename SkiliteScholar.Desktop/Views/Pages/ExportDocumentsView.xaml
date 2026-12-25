@@ -8,38 +8,68 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Header & Primary Actions -->
-        <DockPanel Grid.Row="0" Margin="{StaticResource Thickness.SectionMargin}">
-            <StackPanel DockPanel.Dock="Left">
-                <TextBlock Text="Documents — Export, Import &amp; Compare"
-                           Style="{StaticResource Text.Title}" />
-                <TextBlock FontSize="12.5" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,2,0,0">
-                    <Run Text="Active Workspace: " />
-                    <Run Text="{Binding WorkspaceTitle, Mode=OneWay}" FontWeight="SemiBold" />
-                    <Run Text="   •   " />
-                    <Run Text="{Binding ReadinessSummary, Mode=OneWay}" />
-                </TextBlock>
-            </StackPanel>
+        <!-- Compact Two-Row Header (Zero Truncation, Zero Blank Vertical Gap) -->
+        <Border Grid.Row="0" Style="{StaticResource Card.Compact}" Padding="16,12" Margin="0,0,0,10">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
 
-            <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
-                <Button Content="{Binding ConfigPanelToggleLabel}" Style="{StaticResource Button.Ghost}" Margin="0,0,6,4"
-                        Command="{Binding ToggleConfigPanelCommand}" />
-                <Button Content="{Binding ValidationPanelToggleLabel}" Style="{StaticResource Button.Ghost}" Margin="0,0,6,4"
-                        Command="{Binding ToggleValidationPanelCommand}" />
-                <Button Content="Compile &amp; Preview" Style="{StaticResource Button.Secondary}" Margin="0,0,6,4"
-                        Command="{Binding CompilePreviewCommand}" />
-                <Button Content="Open Exported File" Style="{StaticResource Button.Secondary}" Margin="0,0,6,4"
-                        Visibility="{Binding HasLastExportedFile, Converter={StaticResource BoolToVisibility}}"
-                        Command="{Binding OpenLastExportedDocumentCommand}" />
-                <Button Content="Print..." Style="{StaticResource Button.Secondary}" Margin="0,0,6,4"
-                        Command="{Binding PrintDocumentCommand}" />
-                <Button Content="Export Document" Style="{StaticResource Button.Primary}" Margin="0,0,0,4"
-                        Command="{Binding ExportDocumentCommand}" />
-                <Button Content="Cancel" Style="{StaticResource Button.Secondary}" Margin="6,0,0,4"
-                        Visibility="{Binding IsExporting, Converter={StaticResource BoolToVisibility}}"
-                        Command="{Binding CancelExportCommand}" />
-            </WrapPanel>
-        </DockPanel>
+                <!-- Row 0: Title, Active Workspace & Status -->
+                <Grid Grid.Row="0" Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                        <TextBlock Text="Project Report &amp; Document Studio" Style="{StaticResource Text.Title}" />
+                        <TextBlock Style="{StaticResource Text.Caption}" Margin="0,2,0,0">
+                            <Run Text="Workspace: " />
+                            <Run Text="{Binding WorkspaceTitle, Mode=OneWay}" FontWeight="SemiBold" />
+                            <Run Text="   ·   " />
+                            <Run Text="{Binding ReadinessSummary, Mode=OneWay}" />
+                        </TextBlock>
+                    </StackPanel>
+                    <WrapPanel Grid.Column="1" VerticalAlignment="Center">
+                        <ComboBox Width="195" ItemsSource="{Binding CitationStyles}" SelectedItem="{Binding SelectedCitationStyle}"
+                                  ItemTemplate="{StaticResource EnumDisplayItemTemplate}"
+                                  ToolTip="Active workspace citation style" Margin="0,0,6,0" />
+                        <Button Content="Apply Style" Style="{StaticResource Button.Secondary}" Padding="10,5"
+                                Command="{Binding SyncWorkspaceCitationStyleCommand}"
+                                ToolTip="Synchronize all manuscript citations, preview, and bibliography to the selected style" />
+                    </WrapPanel>
+                </Grid>
+
+                <!-- Row 1: Primary Unclipped Action Bar -->
+                <WrapPanel Grid.Row="1" VerticalAlignment="Center">
+                    <Button Content="Compile &amp; Preview" Style="{StaticResource Button.Primary}" Padding="12,5" Margin="0,0,8,4"
+                            Command="{Binding CompilePreviewCommand}" />
+                    <Button Content="Review &amp; Repair Citations" Style="{StaticResource Button.Secondary}" Padding="12,5" Margin="0,0,8,4"
+                            Command="{Binding OpenCitationRepairDialogCommand}"
+                            ToolTip="Inspect and resolve legacy [E1], [E2] markers into structured academic citations" />
+                    <Button Content="{Binding ValidationPanelToggleLabel}" Style="{StaticResource Button.Secondary}" Padding="12,5" Margin="0,0,8,4"
+                            Command="{Binding ToggleValidationPanelCommand}"
+                            ToolTip="Open Academic Quality Review findings" />
+                    <Button Content="Draft DOCX…" Style="{StaticResource Button.Secondary}" Padding="12,5" Margin="0,0,8,4"
+                            Command="{Binding ExportDraftDocxCommand}"
+                            ToolTip="Export an Editable Research Document (.docx) working draft for supervisor review" />
+                    <Button Content="Final DOCX…" Style="{StaticResource Button.Primary}" Padding="12,5" Margin="0,0,8,4"
+                            Command="{Binding ExportFinalSubmissionDocxCommand}"
+                            ToolTip="Validate and export a clean Academic Submission (.docx) document" />
+                    <Button Content="Open Exported File" Style="{StaticResource Button.Secondary}" Padding="10,5" Margin="0,0,8,4"
+                            Visibility="{Binding HasLastExportedFile, Converter={StaticResource BoolToVisibility}}"
+                            Command="{Binding OpenLastExportedDocumentCommand}" />
+                    <Button Content="{Binding ConfigPanelToggleLabel}" Style="{StaticResource Button.Ghost}" Padding="8,5" Margin="0,0,8,4"
+                            Command="{Binding ToggleConfigPanelCommand}" />
+                    <Button Content="Open Writer" Style="{StaticResource Button.Ghost}" Padding="8,5" Margin="0,0,0,4"
+                            Command="{Binding OpenResearchWriterCommand}" />
+                    <Button Content="Cancel" Style="{StaticResource Button.Secondary}" Padding="10,5" Margin="8,0,0,4"
+                            Visibility="{Binding IsExporting, Converter={StaticResource BoolToVisibility}}"
+                            Command="{Binding CancelExportCommand}" />
+                </WrapPanel>
+            </Grid>
+        </Border>
 
         <!-- No Workspace State -->
         <Border Grid.Row="1" Padding="24" CornerRadius="10"
@@ -59,100 +89,34 @@
         <!-- Main Export Tabs -->
         <TabControl Grid.Row="1"
                     Visibility="{Binding HasActiveWorkspace, Converter={StaticResource BoolToVisibility}}">
-            <!-- TAB 1: Export Scope, Preview & Pre-Export Validation -->
-            <TabItem Header="Compile, Preview &amp; Export">
-                <Grid Margin="0,10,0,0">
+            <!-- TAB 1: Two-Column A4 Preview & Exports (Java Web Aligned) -->
+            <TabItem Header="A4 Preview &amp; Exports">
+                <Grid Margin="0,8,0,0">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
-                    <!-- Left: Collapsible Export Scope & Format Configuration -->
-                    <Border Grid.Column="0" Width="285"
-                            Visibility="{Binding IsConfigPanelVisible, Converter={StaticResource BoolToVisibility}}"
-                            Background="{DynamicResource Brush.Surface}"
-                            BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,10,0">
-                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                            <StackPanel>
-                                <TextBlock Text="Export Scope &amp; Format" FontWeight="SemiBold" FontSize="13.5"
-                                           Foreground="{DynamicResource Brush.Text.Primary}" Margin="0,0,0,8" />
-
-                                <TextBlock Text="File Format" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" />
-                                <ComboBox ItemsSource="{Binding ExportFormats}" SelectedItem="{Binding SelectedFormat}"
-                                          ItemTemplate="{StaticResource EnumDisplayItemTemplate}" Margin="0,3,0,8" />
-
-                                <StackPanel Visibility="{Binding ShowDocxExportModeSelector, Converter={StaticResource BoolToVisibility}}">
-                                    <TextBlock Text="Word Export Mode" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" />
-                                    <ComboBox ItemsSource="{Binding DocxExportModes}" SelectedItem="{Binding SelectedDocxExportMode}"
-                                              ItemTemplate="{StaticResource EnumDisplayItemTemplate}"
-                                              AutomationProperties.Name="Word Export Mode" Margin="0,3,0,4" />
-                                    <TextBlock Text="Academic Submission produces clean institutional output; Editable Research Document preserves round-trip metadata for Word review and reimport."
-                                               FontSize="10.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,8" />
-                                </StackPanel>
-
-                                <TextBlock Text="Export Scope" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" />
-                                <ComboBox ItemsSource="{Binding ExportScopes}" SelectedItem="{Binding SelectedScope}"
-                                          ItemTemplate="{StaticResource EnumDisplayItemTemplate}" Margin="0,3,0,8" />
-
-                                <!-- Context-Aware: Shown ONLY for Single Chapter / Section Scope -->
-                                <StackPanel Visibility="{Binding ShowSingleSectionSelector, Converter={StaticResource BoolToVisibility}}">
-                                    <TextBlock Text="Target Section / Chapter" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" />
-                                    <ComboBox ItemsSource="{Binding AllSections}" SelectedItem="{Binding SelectedTargetSection}"
-                                              DisplayMemberPath="DisplayHeading" Margin="0,3,0,6" />
-                                    <CheckBox Content="Include nested subsections" IsChecked="{Binding IncludeSubsections}" Margin="0,0,0,10" />
-                                </StackPanel>
-
-                                <!-- Context-Aware: Shown ONLY for Multi-Chapter Scope -->
-                                <StackPanel Visibility="{Binding ShowMultiChapterSelector, Converter={StaticResource BoolToVisibility}}">
-                                    <TextBlock Text="Select Chapters to Export" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,4" />
-                                    <ItemsControl ItemsSource="{Binding TopChapters}" MaxHeight="130" Margin="0,0,0,10">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <CheckBox IsChecked="{Binding IsSelected}" Content="{Binding Section.DisplayHeading}" Margin="0,2" />
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </StackPanel>
-
-                                <Separator Margin="0,0,0,8" />
-                                <TextBlock Text="Citations &amp; Document Parts" FontWeight="SemiBold" FontSize="13"
-                                           Foreground="{DynamicResource Brush.Text.Primary}" Margin="0,0,0,6" />
-                                <TextBlock Text="Citation Style" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" />
-                                <ComboBox ItemsSource="{Binding CitationStyles}" SelectedItem="{Binding SelectedCitationStyle}"
-                                          ItemTemplate="{StaticResource EnumDisplayItemTemplate}" Margin="0,3,0,8" />
-
-                                <TextBlock Text="Partial Export Citation Policy" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" />
-                                <ComboBox ItemsSource="{Binding CitationPolicies}" SelectedItem="{Binding SelectedCitationPolicy}"
-                                          ItemTemplate="{StaticResource EnumDisplayItemTemplate}" Margin="0,3,0,8" />
-
-                                <CheckBox Content="Include Cover Page" IsChecked="{Binding IncludeCoverPage}" Margin="0,2" />
-                                <CheckBox Content="Include Table of Contents" IsChecked="{Binding IncludeTableOfContents}" Margin="0,2" />
-                                <CheckBox Content="Include List of Figures" IsChecked="{Binding IncludeListOfFigures}" Margin="0,2" />
-                                <CheckBox Content="Include List of Tables" IsChecked="{Binding IncludeListOfTables}" Margin="0,2" />
-                                <CheckBox Content="Include References / Bibliography" IsChecked="{Binding IncludeReferences}" Margin="0,2" />
-                                <CheckBox Content="Include Appendices" IsChecked="{Binding IncludeAppendices}" Margin="0,2" />
-                                <CheckBox Content="Include Draft Watermark" IsChecked="{Binding IncludeDraftWatermark}" Margin="0,2,0,10" />
-                            </StackPanel>
-                        </ScrollViewer>
-                    </Border>
-
-                    <!-- Center: Primary Academic Document Preview (Main Focus) -->
-                    <Border Grid.Column="1" Background="{DynamicResource Brush.Surface}"
-                            BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,10,0">
+                    <!-- LEFT (~70% Width): Primary A4 Document Preview -->
+                    <Border Grid.Column="0" Background="{DynamicResource Brush.Surface}"
+                            BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8" Padding="12">
                         <DockPanel>
-                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-                                <TextBlock Text="Document Preview" FontWeight="SemiBold" FontSize="14"
-                                           Foreground="{DynamicResource Brush.Text.Primary}" VerticalAlignment="Center" />
-                                <WrapPanel DockPanel.Dock="Right">
+                            <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="A4 Document Preview" Style="{StaticResource Text.CardTitle}" Margin="0" VerticalAlignment="Center" />
+                                <WrapPanel Grid.Column="1" VerticalAlignment="Center">
                                     <Button Content="Prev" Style="{StaticResource Button.Secondary}" Padding="10,4" Margin="0,0,4,0" Command="{Binding PreviousPageCommand}" />
                                     <Button Content="Next" Style="{StaticResource Button.Secondary}" Padding="10,4" Margin="0,0,8,0" Command="{Binding NextPageCommand}" />
                                     <Button Content="Fit Page" Style="{StaticResource Button.Secondary}" Padding="8,4" Margin="0,0,4,0" Command="{Binding FitPageZoomCommand}" />
                                     <Button Content="Fit Width" Style="{StaticResource Button.Secondary}" Padding="8,4" Margin="0,0,4,0" Command="{Binding FitWidthZoomCommand}" />
                                     <Button Content="−" Style="{StaticResource Button.Secondary}" Padding="8,4" Margin="0,0,4,0" Command="{Binding ZoomOutCommand}" />
-                                    <Button Content="+" Style="{StaticResource Button.Secondary}" Padding="8,4" Command="{Binding ZoomInCommand}" />
+                                    <Button Content="+" Style="{StaticResource Button.Secondary}" Padding="8,4" Margin="0,0,8,0" Command="{Binding ZoomInCommand}" />
+                                    <Button Content="Print…" Style="{StaticResource Button.Secondary}" Padding="10,4" Command="{Binding PrintDocumentCommand}" />
                                 </WrapPanel>
-                            </DockPanel>
+                            </Grid>
 
                             <!-- Clean Page Status & Accuracy Disclosure Footer -->
                             <Border DockPanel.Dock="Bottom" Style="{StaticResource Panel.Inset}" Margin="0,8,0,0" Padding="10,6">
@@ -162,8 +126,8 @@
                                 </StackPanel>
                             </Border>
 
-                            <!-- Page Outline / Thumbnails Strip -->
-                            <ListBox DockPanel.Dock="Left" Width="118" Margin="0,0,10,0"
+                            <!-- Compact Page Outline Strip -->
+                            <ListBox DockPanel.Dock="Left" Width="116" Margin="0,0,10,0"
                                      ItemsSource="{Binding PreviewPages}" SelectedItem="{Binding SelectedPreviewPage}">
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
@@ -180,45 +144,104 @@
                                 </ListBox.ItemTemplate>
                             </ListBox>
 
-                            <!-- Clean White Academic Paper Surface (No Raw Page Markers!) -->
-                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Background="{DynamicResource Brush.CanvasBackdrop}" Padding="16">
-                                <Border Background="{DynamicResource Brush.PaperSurface}" BorderBrush="{DynamicResource Brush.PaperBorder}" BorderThickness="1" Padding="32" MaxWidth="680" HorizontalAlignment="Center">
+                            <!-- Clean White A4 Academic Paper Surface -->
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Background="{DynamicResource Brush.CanvasBackdrop}" Padding="18">
+                                <Border Background="{DynamicResource Brush.PaperSurface}" BorderBrush="{DynamicResource Brush.PaperBorder}" BorderThickness="1" Padding="36,32" MaxWidth="740" HorizontalAlignment="Center">
                                     <Border.LayoutTransform>
                                         <ScaleTransform ScaleX="{Binding PreviewZoom}" ScaleY="{Binding PreviewZoom}" />
                                     </Border.LayoutTransform>
                                     <TextBox Text="{Binding PreviewPageRenderedText, Mode=OneWay}" IsReadOnly="True"
                                              BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Brush.PaperText}"
-                                             FontFamily="Georgia" FontSize="12.5" TextWrapping="Wrap" />
+                                             FontFamily="Georgia" FontSize="13" TextWrapping="Wrap" />
                                 </Border>
                             </ScrollViewer>
                         </DockPanel>
                     </Border>
 
-                    <!-- Right: Collapsible Pre-Export Validation Panel -->
-                    <Border Grid.Column="2" Width="265"
-                            Visibility="{Binding IsValidationPanelVisible, Converter={StaticResource BoolToVisibility}}"
+                    <!-- RIGHT (~30% Width, Collapsible): Simplified Scope & Export Controls -->
+                    <Border Grid.Column="1" Width="320" Margin="12,0,0,0"
+                            Visibility="{Binding IsConfigPanelVisible, Converter={StaticResource BoolToVisibility}}"
                             Background="{DynamicResource Brush.Surface}"
-                            BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8" Padding="10">
-                        <DockPanel>
-                            <TextBlock DockPanel.Dock="Top" Text="Pre-Export Validation" FontWeight="SemiBold" FontSize="13.5"
-                                       Foreground="{DynamicResource Brush.Text.Primary}" Margin="0,0,0,8" />
-                            <ScrollViewer VerticalScrollBarVisibility="Auto">
-                                <ItemsControl ItemsSource="{Binding ValidationIssues}">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Border Margin="0,0,0,8" Padding="8" CornerRadius="6" Background="{DynamicResource Brush.SurfaceAlt}">
-                                                <StackPanel>
-                                                    <TextBlock Text="{Binding Category}" FontWeight="SemiBold" FontSize="11.5"
-                                                               Foreground="{DynamicResource Brush.Text.Primary}" />
-                                                    <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontSize="11"
-                                                               Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,2,0,0" />
-                                                </StackPanel>
-                                            </Border>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </ScrollViewer>
-                        </DockPanel>
+                            BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8" Padding="14">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel>
+                                <TextBlock Text="Document Scope" Style="{StaticResource Text.CardTitle}" Margin="0,0,0,8" />
+
+                                <RadioButton Content="Entire Project Report" IsChecked="{Binding IsEntireProjectSelected, Mode=TwoWay}"
+                                             FontWeight="SemiBold" Margin="0,0,0,6" />
+                                <RadioButton Content="Selected Content" IsChecked="{Binding IsSelectedContentMode, Mode=TwoWay}"
+                                             FontWeight="SemiBold" Margin="0,0,0,10" />
+
+                                <!-- Selected Content Panel (Hidden when Entire Project Report is selected!) -->
+                                <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,12"
+                                        Visibility="{Binding IsSelectedContentMode, Converter={StaticResource BoolToVisibility}}">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Selection Mode" />
+                                        <ComboBox ItemsSource="{Binding ExportScopes}" SelectedItem="{Binding SelectedScope}"
+                                                  ItemTemplate="{StaticResource EnumDisplayItemTemplate}" Margin="0,0,0,8" />
+
+                                        <StackPanel Visibility="{Binding ShowSingleSectionSelector, Converter={StaticResource BoolToVisibility}}">
+                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Target Chapter / Section" />
+                                            <ComboBox ItemsSource="{Binding AllSections}" SelectedItem="{Binding SelectedTargetSection}"
+                                                      DisplayMemberPath="DisplayHeading" Margin="0,0,0,6" />
+                                            <CheckBox Content="Include nested subsections" IsChecked="{Binding IncludeSubsections}" Margin="0,0,0,8" />
+                                        </StackPanel>
+
+                                        <StackPanel Visibility="{Binding ShowMultiChapterSelector, Converter={StaticResource BoolToVisibility}}">
+                                            <DockPanel Margin="0,0,0,4">
+                                                <WrapPanel DockPanel.Dock="Right">
+                                                    <Button Content="All" Style="{StaticResource Button.Ghost}" Padding="6,2" Command="{Binding SelectAllChaptersCommand}" />
+                                                    <Button Content="Clear" Style="{StaticResource Button.Ghost}" Padding="6,2" Command="{Binding ClearSelectedChaptersCommand}" />
+                                                </WrapPanel>
+                                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Chapters" VerticalAlignment="Center" Margin="0" />
+                                            </DockPanel>
+                                            <ItemsControl ItemsSource="{Binding TopChapters}" MaxHeight="150" Margin="0,0,0,8">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <CheckBox IsChecked="{Binding IsSelected}" Content="{Binding Section.DisplayHeading}" Margin="0,2" />
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Numbering Policy" />
+                                        <ComboBox ItemsSource="{Binding CitationPolicies}" SelectedItem="{Binding SelectedCitationPolicy}"
+                                                  ItemTemplate="{StaticResource EnumDisplayItemTemplate}" Margin="0,0,0,8" />
+
+                                        <Button Content="Preview Selected Content" Style="{StaticResource Button.Secondary}"
+                                                Command="{Binding CompilePreviewCommand}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Document Parts -->
+                                <TextBlock Text="Document Parts" Style="{StaticResource Text.BodyStrong}" Margin="0,0,0,6" />
+                                <CheckBox Content="Cover Page" IsChecked="{Binding IncludeCoverPage}" Margin="0,2" />
+                                <CheckBox Content="Table of Contents" IsChecked="{Binding IncludeTableOfContents}" Margin="0,2" />
+                                <CheckBox Content="List of Figures" IsChecked="{Binding IncludeListOfFigures}" Margin="0,2" />
+                                <CheckBox Content="List of Tables" IsChecked="{Binding IncludeListOfTables}" Margin="0,2" />
+                                <CheckBox Content="References / Bibliography" IsChecked="{Binding IncludeReferences}" Margin="0,2" />
+                                <CheckBox Content="Appendices" IsChecked="{Binding IncludeAppendices}" Margin="0,2" />
+                                <CheckBox Content="Draft Watermark" IsChecked="{Binding IncludeDraftWatermark}" Margin="0,2,0,12" />
+
+                                <Border Style="{StaticResource Divider}" />
+
+                                <!-- Draft Export Group -->
+                                <TextBlock Text="Draft Export (Supervisor Review)" Style="{StaticResource Text.BodyStrong}" Margin="0,0,0,4" />
+                                <TextBlock Style="{StaticResource Text.Caption}" Text="Allows incomplete sections with warnings. Editable DOCX preserves Word round-trip metadata." Margin="0,0,0,8" />
+                                <WrapPanel Margin="0,0,0,12">
+                                    <Button Content="Save Draft DOCX…" Style="{StaticResource Button.Secondary}" Padding="10,5" Margin="0,0,6,6"
+                                            Command="{Binding ExportDraftDocxCommand}" />
+                                    <Button Content="Save Draft PDF…" Style="{StaticResource Button.Secondary}" Padding="10,5" Margin="0,0,0,6"
+                                            Command="{Binding ExportDraftPdfCommand}" />
+                                </WrapPanel>
+
+                                <!-- Final Publication Export Group -->
+                                <TextBlock Text="Final Publication Export" Style="{StaticResource Text.BodyStrong}" Margin="0,0,0,4" />
+                                <TextBlock Style="{StaticResource Text.Caption}" Text="Clean institutional Word output. Blocks unresolved internal [E#] evidence markers." Margin="0,0,0,8" />
+                                <Button Content="Export Final Submission DOCX…" Style="{StaticResource Button.Primary}"
+                                        Command="{Binding ExportFinalSubmissionDocxCommand}" HorizontalAlignment="Stretch" />
+                            </StackPanel>
+                        </ScrollViewer>
                     </Border>
                 </Grid>
             </TabItem>
@@ -700,5 +723,136 @@
                 </Border>
             </TabItem>
         </TabControl>
+
+        <!-- ==================== ON-DEMAND ACADEMIC QUALITY REVIEW DRAWER (Phase 7B.3A) ==================== -->
+        <Grid Grid.RowSpan="2"
+              Visibility="{Binding IsValidationPanelVisible, Converter={StaticResource BoolToVisibility}}"
+              Background="{DynamicResource Brush.Overlay}">
+            <Border MaxWidth="760" MaxHeight="640" Margin="28"
+                    Background="{DynamicResource Brush.Surface}"
+                    BorderBrush="{DynamicResource Brush.BorderStrong}"
+                    BorderThickness="1" CornerRadius="10">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Border Grid.Row="0" Padding="18,14" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,0,1">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="✕" Style="{StaticResource Button.Ghost}" Command="{Binding ToggleValidationPanelCommand}" />
+                            <StackPanel>
+                                <TextBlock Text="Academic Quality Review" Style="{StaticResource Text.Title}" />
+                                <TextBlock Text="{Binding ReadinessSummary}" Style="{StaticResource Text.Caption}" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="18,12">
+                        <ItemsControl ItemsSource="{Binding ValidationIssues}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,8">
+                                        <StackPanel>
+                                            <DockPanel Margin="0,0,0,4">
+                                                <Border DockPanel.Dock="Right" Style="{StaticResource Badge.Warning}"
+                                                        Visibility="{Binding IsBlockingError, Converter={StaticResource BoolToVisibility}}">
+                                                    <TextBlock Text="Blocking" />
+                                                </Border>
+                                                <TextBlock Text="{Binding Category}" Style="{StaticResource Text.BodyStrong}" />
+                                            </DockPanel>
+                                            <TextBlock Text="{Binding Message}" Style="{StaticResource Text.Body}" />
+                                            <TextBlock Text="{Binding SuggestedAction}" Style="{StaticResource Text.Caption}"
+                                                       Visibility="{Binding SuggestedAction, Converter={StaticResource NullToVisibility}}" Margin="0,4,0,0" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+
+                    <Border Grid.Row="2" Padding="18,12" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,1,0,0">
+                        <DockPanel>
+                            <WrapPanel DockPanel.Dock="Right">
+                                <Button Content="Review &amp; Repair Citations" Style="{StaticResource Button.Primary}" Margin="0,0,8,0"
+                                        Command="{Binding OpenCitationRepairDialogCommand}" />
+                                <Button Content="Open Research Writer" Style="{StaticResource Button.Secondary}" Margin="0,0,8,0"
+                                        Command="{Binding OpenResearchWriterCommand}" />
+                                <Button Content="Open Reference Library" Style="{StaticResource Button.Secondary}" Margin="0,0,8,0"
+                                        Command="{Binding OpenReferenceLibraryCommand}" />
+                                <Button Content="Close" Style="{StaticResource Button.Ghost}" Command="{Binding ToggleValidationPanelCommand}" />
+                            </WrapPanel>
+                            <TextBlock Text="Resolve blocking issues and unresolved [E#] markers before final submission." Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
+                        </DockPanel>
+                    </Border>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- ==================== REVIEW & REPAIR CITATIONS MODAL DIALOG (Phase 7B.3A) ==================== -->
+        <Grid Grid.RowSpan="2"
+              Visibility="{Binding IsCitationRepairDialogOpen, Converter={StaticResource BoolToVisibility}}"
+              Background="{DynamicResource Brush.Overlay}">
+            <Border MaxWidth="880" MaxHeight="660" Margin="28"
+                    Background="{DynamicResource Brush.Surface}"
+                    BorderBrush="{DynamicResource Brush.BorderStrong}"
+                    BorderThickness="1" CornerRadius="10">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Border Grid.Row="0" Padding="18,14" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,0,1">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="✕" Style="{StaticResource Button.Ghost}" Command="{Binding CloseCitationRepairDialogCommand}" />
+                            <StackPanel>
+                                <TextBlock Text="Review &amp; Repair Unresolved Citations" Style="{StaticResource Text.Title}" />
+                                <TextBlock Text="{Binding CitationRepairStatusText}" Style="{StaticResource Text.Caption}" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="18,12">
+                        <ItemsControl ItemsSource="{Binding UnresolvedCitationItems}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,10">
+                                        <StackPanel>
+                                            <WrapPanel Margin="0,0,0,6">
+                                                <Border Style="{StaticResource Badge.Warning}" Margin="0,0,8,0">
+                                                    <TextBlock Text="{Binding Finding.Marker}" />
+                                                </Border>
+                                                <TextBlock Text="{Binding Finding.SectionHeading}" Style="{StaticResource Text.BodyStrong}" VerticalAlignment="Center" />
+                                            </WrapPanel>
+                                            <TextBlock Text="{Binding Finding.SurroundingExcerpt}" Style="{StaticResource Text.BodySecondary}" Margin="0,0,0,6" />
+                                            <TextBlock Text="{Binding Finding.ProvenanceHint, StringFormat='Saved generation provenance: {0}'}"
+                                                       Visibility="{Binding Finding.ProvenanceHint, Converter={StaticResource NullToVisibility}}"
+                                                       Style="{StaticResource Text.Caption}" Margin="0,0,0,8" />
+                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Assign Verified Workspace Reference (never guessed automatically)" />
+                                            <ComboBox ItemsSource="{Binding DataContext.AvailableRepairReferences, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                      SelectedItem="{Binding SelectedReference, Mode=TwoWay}"
+                                                      DisplayMemberPath="Title" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+
+                    <Border Grid.Row="2" Padding="18,12" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,1,0,0">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Content="Cancel" Style="{StaticResource Button.Secondary}" Command="{Binding CloseCitationRepairDialogCommand}" Margin="0,0,8,0" />
+                                <Button Content="Apply Approved Repairs" Style="{StaticResource Button.Primary}" Command="{Binding ApplyApprovedCitationRepairsCommand}" />
+                            </StackPanel>
+                            <TextBlock Text="A backup manuscript revision is saved automatically before applying approved repairs." Style="{StaticResource Text.Caption}" VerticalAlignment="Center" />
+                        </DockPanel>
+                    </Border>
+                </Grid>
+            </Border>
+        </Grid>
     </Grid>
 </UserControl>
