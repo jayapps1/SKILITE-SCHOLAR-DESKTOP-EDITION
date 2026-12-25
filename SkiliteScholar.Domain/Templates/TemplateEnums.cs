@@ -62,5 +62,7 @@ public enum CitationStyleOption
     IEEE = 1,
     APA = 2,
     Harvard = 3,
-    Vancouver = 4
+    Vancouver = 4,
+    Chicago = 5,
+    MLA = 6
 }

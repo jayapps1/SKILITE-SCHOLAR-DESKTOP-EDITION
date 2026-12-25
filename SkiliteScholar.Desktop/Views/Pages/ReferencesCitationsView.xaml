@@ -48,20 +48,53 @@
                         <TextBlock Text="{Binding LibrarySummaryText}" FontSize="12.5" Foreground="{DynamicResource Brush.Text.Primary}" Margin="0,2,0,0" TextWrapping="Wrap" />
                     </StackPanel>
 
+                    <WrapPanel Orientation="Horizontal" Margin="0,0,0,8">
+                        <Border Style="{StaticResource Panel.Inset}" Margin="0,0,8,6" Padding="12,6">
+                            <StackPanel>
+                                <TextBlock Text="Total References" Style="{StaticResource Text.Caption}" />
+                                <TextBlock Text="{Binding TotalReferencesCount}" Style="{StaticResource Text.BodyStrong}" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Panel.Inset}" Margin="0,0,8,6" Padding="12,6">
+                            <StackPanel>
+                                <TextBlock Text="Active in Research Design" Style="{StaticResource Text.Caption}" />
+                                <TextBlock Text="{Binding ActiveResearchDesignCount}" Style="{StaticResource Text.BodyStrong}" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Panel.Inset}" Margin="0,0,8,6" Padding="12,6">
+                            <StackPanel>
+                                <TextBlock Text="Active in Report Citations" Style="{StaticResource Text.Caption}" />
+                                <TextBlock Text="{Binding ActiveReportCitationsCount}" Style="{StaticResource Text.BodyStrong}" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,6" Padding="12,6">
+                            <StackPanel>
+                                <TextBlock Text="Needs Metadata Review" Style="{StaticResource Text.Caption}" />
+                                <TextBlock Text="{Binding NeedsMetadataReviewCount}" Style="{StaticResource Text.BodyStrong}" Foreground="{DynamicResource Brush.WarningText}" />
+                            </StackPanel>
+                        </Border>
+                    </WrapPanel>
+
                     <WrapPanel Orientation="Horizontal">
-                        <Button Content="Import / Update Citation Metadata" Style="{StaticResource Button.Primary}" MinHeight="30" Padding="12,4" Margin="0,0,6,4"
+                        <Button Content="Review Reference Metadata" Style="{StaticResource Button.Primary}" MinHeight="30" Padding="12,4" Margin="0,0,6,4"
+                                ToolTip="Open the comprehensive Review Reference Metadata dialog (Citation Sources, Manual Editing, Provenance, Previews &amp; Scopes)"
+                                Command="{Binding OpenReviewDialogCommand}" />
+                        <Button Content="Import / Update Citation Metadata" Style="{StaticResource Button.Secondary}" MinHeight="30" Padding="10,4" Margin="0,0,6,4"
                                 ToolTip="Import BibTeX, RIS, or EndNote metadata to update the selected reference without creating duplicates"
                                 Command="{Binding ImportCitationMetadataForSelectedCommand}" />
                         <Button Content="Re-scan Metadata" Style="{StaticResource Button.Secondary}" MinHeight="30" Padding="10,4" Margin="0,0,6,4"
                                 Command="{Binding RescanMetadataForSelectedCommand}" />
+                        <Button Content="Bulk Re-scan PDFs" Style="{StaticResource Button.Secondary}" MinHeight="30" Padding="10,4" Margin="0,0,6,4"
+                                ToolTip="Re-extract metadata across all attached workspace PDFs while preserving manually confirmed fields"
+                                Command="{Binding BulkRescanAllPdfsCommand}" />
                         <Button Content="Open Original Paper" Style="{StaticResource Button.Secondary}" MinHeight="30" Padding="10,4" Margin="0,0,6,4"
                                 Command="{Binding ViewOriginalPaperCommand}" />
                         <Button Content="Check Duplicates" Style="{StaticResource Button.Secondary}" MinHeight="30" Padding="10,4" Margin="0,0,6,4"
                                 Command="{Binding OpenDuplicatesTabCommand}" />
                         <Button Content="Open Writer" Style="{StaticResource Button.Secondary}" MinHeight="30" Padding="10,4" Margin="0,0,6,4"
                                 Command="{Binding OpenResearchWriterCommand}" />
-                        <Button Content="More ▾" Style="{StaticResource Button.Secondary}" MinHeight="30" Padding="10,4" Margin="0,0,0,4"
-                                ToolTip="Export BibTeX/RIS, manage sources, or create a metadata-only reference">
+                        <Button Content="Export &amp; More ▾" Style="{StaticResource Button.Secondary}" MinHeight="30" Padding="10,4" Margin="0,0,0,4"
+                                ToolTip="Export BibTeX, RIS, EndNote XML, manage sources, or create a metadata-only reference">
                             <Button.ContextMenu>
                                 <ContextMenu>
                                     <MenuItem Header="Upload Papers in Sources &amp; Evidence…" Command="{Binding OpenSourcesEvidenceCommand}" />
@@ -69,6 +102,12 @@
                                     <Separator />
                                     <MenuItem Header="Export Workspace BibTeX (.bib)" Command="{Binding ExportBibTeXCommand}" />
                                     <MenuItem Header="Export Workspace RIS (.ris)" Command="{Binding ExportRisCommand}" />
+                                    <MenuItem Header="Export Workspace EndNote XML (.xml)" Command="{Binding ExportEndNoteXmlCommand}" />
+                                    <Separator />
+                                    <MenuItem Header="Export Selected Reference (BibTeX)" Command="{Binding ExportSelectedReferenceCommand}" CommandParameter="bibtex" />
+                                    <MenuItem Header="Export Selected Reference (RIS)" Command="{Binding ExportSelectedReferenceCommand}" CommandParameter="ris" />
+                                    <MenuItem Header="Export Selected Reference (EndNote XML)" Command="{Binding ExportSelectedReferenceCommand}" CommandParameter="endnote" />
+                                    <MenuItem Header="Copy Formatted Reference" Command="{Binding CopySelectedReferenceCitationCommand}" />
                                     <Separator />
                                     <MenuItem Header="Remove Incorrect DOI (Selected)" Command="{Binding RemoveIncorrectDoiCommand}" />
                                     <MenuItem Header="Archive Selected Reference" Command="{Binding ArchiveSelectedReferenceCommand}" />
@@ -204,7 +243,16 @@
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
-                                <TextBox Grid.Row="0" Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}" Height="32" Margin="0,0,0,10" ToolTip="Search references by title, filename, author, year, journal, or DOI" />
+                                <StackPanel Grid.Row="0" Margin="0,0,0,10">
+                                    <TextBox Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}" Height="32" Margin="0,0,0,6"
+                                             ToolTip="Search references by title, filename, citation key, author, year, journal, or DOI" />
+                                    <DockPanel LastChildFill="True">
+                                        <Button DockPanel.Dock="Right" Content="Clear" Style="{StaticResource Button.Ghost}" Padding="8,2"
+                                                Command="{Binding ClearReferenceFiltersCommand}" Margin="6,0,0,0" />
+                                        <ComboBox ItemsSource="{Binding ReferenceFilterOptions}" SelectedItem="{Binding SelectedReferenceFilter, Mode=TwoWay}"
+                                                  ToolTip="Filter by metadata status, scope, or project relevance" />
+                                    </DockPanel>
+                                </StackPanel>
                                 <ListBox Grid.Row="1"
                                          ItemsSource="{Binding References}"
                                          SelectedItem="{Binding SelectedReference, Mode=TwoWay}"
@@ -225,18 +273,24 @@
                                                         <Run Text=")" />
                                                     </TextBlock>
                                                     <WrapPanel Orientation="Horizontal">
-                                                        <Border Background="{DynamicResource Brush.AccentSubtle}" CornerRadius="4" Padding="6,1" Margin="0,0,5,0">
+                                                        <Border Style="{StaticResource Badge.Info}" Margin="0,0,5,3">
+                                                            <TextBlock Text="{Binding CitationKeyDisplay}" />
+                                                        </Border>
+                                                        <Border Style="{StaticResource Badge}" Margin="0,0,5,3">
+                                                            <TextBlock Text="{Binding ReadinessBadge}" />
+                                                        </Border>
+                                                        <Border Style="{StaticResource Badge}" Margin="0,0,5,3">
+                                                            <TextBlock Text="{Binding RelevanceBadge}" />
+                                                        </Border>
+                                                        <Border Background="{DynamicResource Brush.AccentSubtle}" CornerRadius="4" Padding="6,1" Margin="0,0,5,3">
                                                             <TextBlock Text="{Binding AttachmentBadge}" FontSize="10.5" Foreground="{DynamicResource Brush.Accent}" />
                                                         </Border>
-                                                        <Border Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="4" Padding="6,1" Margin="0,0,5,0">
-                                                            <TextBlock Text="{Binding RagEligibilityBadge}" FontSize="10.5" Foreground="{DynamicResource Brush.Text.Secondary}" />
-                                                        </Border>
-                                                        <TextBlock FontSize="10.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Text.Secondary}">
+                                                        <TextBlock FontSize="10.5" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,3">
                                                             <Run Text="Cited: " />
                                                             <Run Text="{Binding CitationUsageCount, Mode=OneWay}" />
                                                             <Run Text=" · " />
                                                             <Run Text="{Binding Completeness.ScorePercent, Mode=OneWay}" />
-                                                            <Run Text="% complete" />
+                                                            <Run Text="%" />
                                                         </TextBlock>
                                                     </WrapPanel>
                                                 </StackPanel>
@@ -355,18 +409,38 @@
                                         </StackPanel>
                                     </Grid>
 
-                                    <!-- Multi-Style Citation Preview Card -->
+                                    <!-- Multi-Style Citation & In-Text Preview Card (7 Styles) -->
                                     <Border Background="{DynamicResource Brush.SurfaceAlt}" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,8,0,10">
                                         <StackPanel>
-                                            <TextBlock Text="Formatted Citation Previews" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource Brush.Text.Primary}" Margin="0,0,0,6" />
-                                            <TextBlock Text="IEEE:" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Accent}" />
-                                            <TextBlock Text="{Binding SelectedReferenceIeeePreview}" TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,5" Foreground="{DynamicResource Brush.Text.Primary}" />
-                                            <TextBlock Text="APA 7th:" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Accent}" />
-                                            <TextBlock Text="{Binding SelectedReferenceApaPreview}" TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,5" Foreground="{DynamicResource Brush.Text.Primary}" />
-                                            <TextBlock Text="Harvard (Cite Them Right UK):" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Accent}" />
-                                            <TextBlock Text="{Binding SelectedReferenceHarvardPreview}" TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,5" Foreground="{DynamicResource Brush.Text.Primary}" />
-                                            <TextBlock Text="Vancouver:" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Accent}" />
-                                            <TextBlock Text="{Binding SelectedReferenceVancouverPreview}" TextWrapping="Wrap" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Primary}" />
+                                            <DockPanel Margin="0,0,0,8">
+                                                <Button DockPanel.Dock="Right" Content="Copy Citation" Style="{StaticResource Button.Ghost}" Padding="8,2"
+                                                        Command="{Binding CopySelectedReferenceCitationCommand}" />
+                                                <TextBlock Text="Citation Style &amp; Live Printing Preview" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource Brush.Text.Primary}" VerticalAlignment="Center" />
+                                            </DockPanel>
+                                            <WrapPanel Margin="0,0,0,8">
+                                                <ComboBox ItemsSource="{Binding CitationStyles}" SelectedItem="{Binding ActiveCitationStyle, Mode=TwoWay}"
+                                                          ItemTemplate="{StaticResource EnumDisplayItemTemplate}" Width="140" Margin="0,0,8,4" ToolTip="Citation style" />
+                                                <ComboBox ItemsSource="{Binding InTextFormatOptions}" SelectedItem="{Binding SelectedInTextFormat, Mode=TwoWay}"
+                                                          Width="130" Margin="0,0,8,4" ToolTip="In-text citation format" />
+                                                <TextBlock VerticalAlignment="Center" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Primary}" Margin="0,0,0,4">
+                                                    <Run Text="In-Text: " FontWeight="SemiBold" />
+                                                    <Run Text="{Binding SelectedReferenceInTextPreview, Mode=OneWay}" />
+                                                </TextBlock>
+                                            </WrapPanel>
+                                            <TextBlock Text="Active Style Bibliography:" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Accent}" />
+                                            <TextBlock Text="{Binding SelectedReferenceActiveBibPreview}" TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,6" Foreground="{DynamicResource Brush.Text.Primary}" />
+                                            <TextBlock Text="APA 7th:" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text.Secondary}" />
+                                            <TextBlock Text="{Binding SelectedReferenceApaPreview}" TextWrapping="Wrap" FontSize="11" Margin="0,0,0,4" Foreground="{DynamicResource Brush.Text.Primary}" />
+                                            <TextBlock Text="IEEE:" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text.Secondary}" />
+                                            <TextBlock Text="{Binding SelectedReferenceIeeePreview}" TextWrapping="Wrap" FontSize="11" Margin="0,0,0,4" Foreground="{DynamicResource Brush.Text.Primary}" />
+                                            <TextBlock Text="Harvard:" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text.Secondary}" />
+                                            <TextBlock Text="{Binding SelectedReferenceHarvardPreview}" TextWrapping="Wrap" FontSize="11" Margin="0,0,0,4" Foreground="{DynamicResource Brush.Text.Primary}" />
+                                            <TextBlock Text="Chicago (Author-Date):" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text.Secondary}" />
+                                            <TextBlock Text="{Binding SelectedReferenceChicagoPreview}" TextWrapping="Wrap" FontSize="11" Margin="0,0,0,4" Foreground="{DynamicResource Brush.Text.Primary}" />
+                                            <TextBlock Text="MLA 9:" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text.Secondary}" />
+                                            <TextBlock Text="{Binding SelectedReferenceMlaPreview}" TextWrapping="Wrap" FontSize="11" Margin="0,0,0,4" Foreground="{DynamicResource Brush.Text.Primary}" />
+                                            <TextBlock Text="Vancouver:" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text.Secondary}" />
+                                            <TextBlock Text="{Binding SelectedReferenceVancouverPreview}" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource Brush.Text.Primary}" />
                                         </StackPanel>
                                     </Border>
 
@@ -522,6 +596,356 @@
                     </ScrollViewer>
                 </TabItem>
             </TabControl>
+        </Grid>
+
+        <!-- ==================== COMPREHENSIVE REVIEW REFERENCE METADATA DIALOG (Phase 7B.2) ==================== -->
+        <Grid Visibility="{Binding IsReviewDialogOpen, Converter={StaticResource BoolToVisibility}}"
+              Background="{DynamicResource Brush.Overlay}">
+            <Border MaxWidth="920" MaxHeight="700" Margin="28"
+                    Background="{DynamicResource Brush.Surface}"
+                    BorderBrush="{DynamicResource Brush.BorderStrong}"
+                    BorderThickness="1" CornerRadius="10">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Fixed Dialog Header -->
+                    <Border Grid.Row="0" Padding="18,14" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,0,1">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="✕" Style="{StaticResource Button.Ghost}"
+                                    Command="{Binding CloseReviewDialogCommand}" ToolTip="Close dialog" />
+                            <StackPanel>
+                                <TextBlock Text="Review Reference Metadata" Style="{StaticResource Text.Title}" />
+                                <TextBlock Style="{StaticResource Text.Caption}" Margin="0,2,0,0">
+                                    <Run Text="{Binding SelectedReference.Title, Mode=OneWay}" />
+                                    <Run Text=" · " />
+                                    <Run Text="{Binding SelectedReference.CitationKeyDisplay, Mode=OneWay}" />
+                                    <Run Text=" · " />
+                                    <Run Text="{Binding SelectedReference.OriginalFileNameDisplay, Mode=OneWay}" />
+                                </TextBlock>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <!-- Tabbed Dialog Body -->
+                    <TabControl Grid.Row="1" SelectedIndex="{Binding ReviewDialogTabIndex, Mode=TwoWay}" Background="Transparent" BorderThickness="0" Padding="14,10">
+
+                        <!-- Tab 0: Citation Metadata Sources -->
+                        <TabItem Header="Citation Metadata Sources">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="4,8">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.BodySecondary}" Margin="0,0,0,10"
+                                               Text="Enrich this reference from scholarly registries, DOI, RIS, BibTeX, EndNote, publisher URL, or PDF re-scan without creating duplicate records. Your original document is always preserved." />
+
+                                    <WrapPanel Margin="0,0,0,10">
+                                        <Button Content="Look Up Metadata" Style="{StaticResource Button.Secondary}" Command="{Binding SelectMetadataSourceActionCommand}" CommandParameter="LOOKUP" Margin="0,0,6,6" />
+                                        <Button Content="Add / Replace DOI" Style="{StaticResource Button.Secondary}" Command="{Binding SelectMetadataSourceActionCommand}" CommandParameter="DOI" Margin="0,0,6,6" />
+                                        <Button Content="Remove DOI" Style="{StaticResource Button.Secondary}" Command="{Binding SelectMetadataSourceActionCommand}" CommandParameter="REMOVE_DOI" Margin="0,0,6,6" />
+                                        <Button Content="Import RIS" Style="{StaticResource Button.Secondary}" Command="{Binding SelectMetadataSourceActionCommand}" CommandParameter="RIS" Margin="0,0,6,6" />
+                                        <Button Content="Import BibTeX" Style="{StaticResource Button.Secondary}" Command="{Binding SelectMetadataSourceActionCommand}" CommandParameter="BIBTEX" Margin="0,0,6,6" />
+                                        <Button Content="Import EndNote" Style="{StaticResource Button.Secondary}" Command="{Binding SelectMetadataSourceActionCommand}" CommandParameter="ENDNOTE" Margin="0,0,6,6" />
+                                        <Button Content="Add Publisher URL" Style="{StaticResource Button.Secondary}" Command="{Binding SelectMetadataSourceActionCommand}" CommandParameter="SOURCE_URL" Margin="0,0,6,6" />
+                                        <Button Content="Re-scan PDF" Style="{StaticResource Button.Secondary}" Command="{Binding SelectMetadataSourceActionCommand}" CommandParameter="PDF_RESCAN" Margin="0,0,0,6" />
+                                    </WrapPanel>
+
+                                    <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding ReviewSourceActionHint}" Margin="0,0,0,8" />
+
+                                    <StackPanel Visibility="{Binding IsReviewEndNoteSubFormatVisible, Converter={StaticResource BoolToVisibility}}" Margin="0,0,0,8">
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="EndNote Format" />
+                                        <ComboBox Width="240" HorizontalAlignment="Left" ItemsSource="{Binding EndNoteImportSubFormats}" SelectedItem="{Binding SelectedEndNoteSubFormat, Mode=TwoWay}" />
+                                    </StackPanel>
+
+                                    <WrapPanel Visibility="{Binding IsReviewFileUploadVisible, Converter={StaticResource BoolToVisibility}}" Margin="0,0,0,8">
+                                        <Button Content="Upload Citation File (.ris / .bib / .xml / .enw)…" Style="{StaticResource Button.Secondary}"
+                                                Command="{Binding BrowseMetadataSourceFileCommand}" />
+                                    </WrapPanel>
+
+                                    <TextBox Visibility="{Binding IsReviewInputTextVisible, Converter={StaticResource BoolToVisibility}}"
+                                             Text="{Binding ReviewSourceInputText, UpdateSourceTrigger=PropertyChanged}"
+                                             AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72" MaxHeight="140"
+                                             VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" Margin="0,0,0,10" />
+
+                                    <WrapPanel Margin="0,0,0,12">
+                                        <Button Content="Compare Metadata" Style="{StaticResource Button.Primary}" Command="{Binding CompareMetadataForSelectedCommand}" Margin="0,0,8,0" />
+                                        <Button Content="Apply Selected" Style="{StaticResource Button.Secondary}" Command="{Binding ApplyRecommendedMetadataProposalCommand}"
+                                                Visibility="{Binding HasActiveReviewProposal, Converter={StaticResource BoolToVisibility}}" Margin="0,0,8,0" />
+                                        <Button Content="Apply All Available" Style="{StaticResource Button.Secondary}" Command="{Binding ApplyAllAvailableMetadataProposalCommand}"
+                                                Visibility="{Binding HasActiveReviewProposal, Converter={StaticResource BoolToVisibility}}" Margin="0,0,8,0" />
+                                        <Button Content="Keep Current" Style="{StaticResource Button.Ghost}" Command="{Binding DismissReviewProposalCommand}"
+                                                Visibility="{Binding HasActiveReviewProposal, Converter={StaticResource BoolToVisibility}}" />
+                                    </WrapPanel>
+
+                                    <CheckBox Content="Allow replacing stronger or user-confirmed metadata values in this comparison"
+                                              IsChecked="{Binding AllowReplaceProtectedMetadata}"
+                                              Visibility="{Binding HasActiveReviewProposal, Converter={StaticResource BoolToVisibility}}"
+                                              Margin="0,0,0,8" />
+
+                                    <!-- Structured Side-by-Side Comparison Table -->
+                                    <Border Style="{StaticResource Panel.Inset}" Visibility="{Binding HasActiveReviewProposal, Converter={StaticResource BoolToVisibility}}" Margin="0,0,0,12">
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding ReviewProposalSummary}" Margin="0,0,0,8" />
+                                            <ItemsControl ItemsSource="{Binding ReviewFieldDiffs}" Focusable="False">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Grid Margin="0,0,0,5">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="Auto" />
+                                                                <ColumnDefinition Width="125" />
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="105" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                                            <TextBlock Grid.Column="1" Text="{Binding Diff.DisplayLabel}" Style="{StaticResource Text.BodyStrong}" VerticalAlignment="Center" />
+                                                            <TextBlock Grid.Column="2" Text="{Binding Diff.CurrentValue, TargetNullValue='(empty)'}" Style="{StaticResource Text.Caption}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                                            <TextBlock Grid.Column="3" Text="{Binding Diff.ProposedValue, TargetNullValue='(empty)'}" Style="{StaticResource Text.Body}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                                            <Border Grid.Column="4" Style="{StaticResource Badge.Info}" VerticalAlignment="Center">
+                                                                <TextBlock Text="{Binding StatusBadge}" />
+                                                            </Border>
+                                                        </Grid>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Scholarly Lookup Candidates -->
+                                    <ItemsControl ItemsSource="{Binding EnrichmentCandidates}" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,8">
+                                                    <DockPanel>
+                                                        <Button DockPanel.Dock="Right" Content="Apply Candidate" Style="{StaticResource Button.Primary}" Padding="10,4" VerticalAlignment="Center" Margin="10,0,0,0"
+                                                                Command="{Binding DataContext.ApplyEnrichmentCandidateCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                CommandParameter="{Binding}" />
+                                                        <StackPanel>
+                                                            <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding Title}" />
+                                                            <TextBlock Style="{StaticResource Text.Caption}">
+                                                                <Run Text="{Binding ProviderName, Mode=OneWay}" />
+                                                                <Run Text=" · " />
+                                                                <Run Text="{Binding PublicationYear, Mode=OneWay, TargetNullValue='n.d.'}" />
+                                                                <Run Text=" · " />
+                                                                <Run Text="{Binding JournalOrConference, Mode=OneWay, TargetNullValue='Venue not specified'}" />
+                                                                <Run Text=" · DOI: " />
+                                                                <Run Text="{Binding Doi, Mode=OneWay, TargetNullValue='—'}" />
+                                                            </TextBlock>
+                                                        </StackPanel>
+                                                    </DockPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </TabItem>
+
+                        <!-- Tab 1: Manual Metadata Editing -->
+                        <TabItem Header="Manual Metadata">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="4,8">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Publication Title *" />
+                                    <TextBox Text="{Binding EditTitle, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" />
+
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Ordered Authors (semicolon-separated)" />
+                                    <TextBox Text="{Binding EditAuthorsText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" />
+
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="8" />
+                                            <ColumnDefinition Width="100" />
+                                            <ColumnDefinition Width="8" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Publication Type" />
+                                            <ComboBox ItemsSource="{Binding SourceTypes}" SelectedItem="{Binding EditSourceType, Mode=TwoWay}" ItemTemplate="{StaticResource EnumDisplayItemTemplate}" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Year" />
+                                            <TextBox Text="{Binding EditYear, UpdateSourceTrigger=PropertyChanged}" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="4">
+                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Citation Key" />
+                                            <TextBox Text="{Binding EditCitationKey, UpdateSourceTrigger=PropertyChanged}" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="8" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Journal / Conference / Container Title" />
+                                            <TextBox Text="{Binding EditJournal, UpdateSourceTrigger=PropertyChanged}" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Publisher" />
+                                            <TextBox Text="{Binding EditPublisher, UpdateSourceTrigger=PropertyChanged}" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="8" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="8" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Volume" />
+                                            <TextBox Text="{Binding EditVolume, UpdateSourceTrigger=PropertyChanged}" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Issue" />
+                                            <TextBox Text="{Binding EditIssue, UpdateSourceTrigger=PropertyChanged}" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="4">
+                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Pages / Article Number" />
+                                            <TextBox Text="{Binding EditPageRange, UpdateSourceTrigger=PropertyChanged}" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="8" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="DOI" />
+                                            <TextBox Text="{Binding EditDoi, UpdateSourceTrigger=PropertyChanged}" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Publisher / Repository URL" />
+                                            <TextBox Text="{Binding EditUrl, UpdateSourceTrigger=PropertyChanged}" />
+                                        </StackPanel>
+                                    </Grid>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </TabItem>
+
+                        <!-- Tab 2: Metadata Provenance & DOI Candidates -->
+                        <TabItem Header="Provenance &amp; DOI Candidates">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="4,8">
+                                <StackPanel>
+                                    <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,10">
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource Text.BodyStrong}" Text="Current Record Provenance &amp; Readiness" Margin="0,0,0,4" />
+                                            <TextBlock Style="{StaticResource Text.Caption}">
+                                                <Run Text="Provenance: " />
+                                                <Run Text="{Binding SelectedReference.MetadataProvenance, Converter={StaticResource EnumDisplay}, Mode=OneWay}" />
+                                                <Run Text=" · Status: " />
+                                                <Run Text="{Binding SelectedReference.ReadinessBadge, Mode=OneWay}" />
+                                                <Run Text=" · Verification: " />
+                                                <Run Text="{Binding SelectedReference.VerificationStatus, Converter={StaticResource EnumDisplay}, Mode=OneWay}" />
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Extracted DOI Candidates (Run 'Re-scan PDF' in Tab 1 to inspect)" />
+                                    <ItemsControl ItemsSource="{Binding ReviewDoiCandidates}" Focusable="False" Margin="0,0,0,10">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,6">
+                                                    <StackPanel>
+                                                        <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding NormalizedDoi}" />
+                                                        <TextBlock Style="{StaticResource Text.Caption}">
+                                                            <Run Text="Location: " /><Run Text="{Binding Location, Converter={StaticResource EnumDisplay}, Mode=OneWay}" />
+                                                            <Run Text=" · Auto-eligible: " /><Run Text="{Binding IsEligibleForAutoProposal, Mode=OneWay}" />
+                                                        </TextBlock>
+                                                        <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding ContextSnippet}" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Explicitly Rejected DOIs (never restored by PDF re-scan)" />
+                                    <ItemsControl ItemsSource="{Binding ReviewRejectedDois}" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding}" Margin="0,0,0,3" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </TabItem>
+
+                        <!-- Tab 3: Citation Preview -->
+                        <TabItem Header="Citation Preview">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="4,8">
+                                <StackPanel>
+                                    <WrapPanel Margin="0,0,0,10">
+                                        <ComboBox ItemsSource="{Binding CitationStyles}" SelectedItem="{Binding ActiveCitationStyle, Mode=TwoWay}"
+                                                  ItemTemplate="{StaticResource EnumDisplayItemTemplate}" Width="160" Margin="0,0,8,0" />
+                                        <ComboBox ItemsSource="{Binding InTextFormatOptions}" SelectedItem="{Binding SelectedInTextFormat, Mode=TwoWay}" Width="140" Margin="0,0,8,0" />
+                                        <Button Content="Copy Formatted Reference" Style="{StaticResource Button.Secondary}" Command="{Binding CopySelectedReferenceCitationCommand}" />
+                                    </WrapPanel>
+
+                                    <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,10">
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource Text.Overline}" Text="IN-TEXT CITATION PREVIEW" />
+                                            <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding SelectedReferenceInTextPreview}" Margin="0,4,0,8" />
+                                            <TextBlock Style="{StaticResource Text.Overline}" Text="ACTIVE STYLE BIBLIOGRAPHY ENTRY" />
+                                            <TextBlock Style="{StaticResource Text.Body}" Text="{Binding SelectedReferenceActiveBibPreview}" Margin="0,4,0,0" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding SelectedReferenceNumberedPreview, StringFormat='Custom Numbered: {0}'}" Margin="0,0,0,6" />
+                                    <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding SelectedReferenceChicagoPreview, StringFormat='Chicago: {0}'}" Margin="0,0,0,6" />
+                                    <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding SelectedReferenceMlaPreview, StringFormat='MLA 9: {0}'}" />
+                                </StackPanel>
+                            </ScrollViewer>
+                        </TabItem>
+
+                        <!-- Tab 4: Active Scopes & Project Relevance -->
+                        <TabItem Header="Active Scopes &amp; Relevance">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="4,8">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.BodySecondary}" Margin="0,0,0,12"
+                                               Text="Control independently whether this source grounds AI research design and whether it is active for report citations. Changing scopes never silently deletes existing citations in your manuscript." />
+
+                                    <CheckBox Content="Grounds Research Design (available to Research Context Engine &amp; AI retrieval)"
+                                              IsChecked="{Binding EditGroundsResearchDesign}" Margin="0,0,0,10" />
+
+                                    <CheckBox Content="Active in Report Citations (eligible for new manuscript citations &amp; bibliography)"
+                                              IsChecked="{Binding EditActiveInReportCitations}" Margin="0,0,0,10" />
+
+                                    <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,12"
+                                            Visibility="{Binding ScopeWarningNotice, Converter={StaticResource NullToVisibility}}">
+                                        <TextBlock Style="{StaticResource Text.Caption}" Foreground="{DynamicResource Brush.WarningText}" Text="{Binding ScopeWarningNotice}" />
+                                    </Border>
+
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Project Relevance" />
+                                    <ComboBox Width="240" HorizontalAlignment="Left" ItemsSource="{Binding RelevanceOptions}"
+                                              SelectedItem="{Binding EditProjectRelevance, Mode=TwoWay}"
+                                              ItemTemplate="{StaticResource EnumDisplayItemTemplate}" />
+                                </StackPanel>
+                            </ScrollViewer>
+                        </TabItem>
+                    </TabControl>
+
+                    <!-- Fixed Dialog Footer -->
+                    <Border Grid.Row="2" Padding="18,12" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,1,0,0">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Content="Cancel" Style="{StaticResource Button.Secondary}" Command="{Binding CloseReviewDialogCommand}" Margin="0,0,8,0" />
+                                <Button Content="Save Reference" Style="{StaticResource Button.Primary}" Command="{Binding SaveReviewDialogCommand}" />
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource Text.Caption}" VerticalAlignment="Center"
+                                       Text="Saved manual values are marked user-confirmed and protected from automatic overwrite." />
+                        </DockPanel>
+                    </Border>
+                </Grid>
+            </Border>
         </Grid>
     </Grid>
 </UserControl>

@@ -98,7 +98,7 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
     public IReadOnlyList<AcademicSourceType> SourceTypes { get; } = Enum.GetValues<AcademicSourceType>();
     public IReadOnlyList<EvidenceVerificationStatus> VerificationStatuses { get; } = Enum.GetValues<EvidenceVerificationStatus>();
     public IReadOnlyList<CitationStyleOption> CitationStyles { get; } =
-        [CitationStyleOption.IEEE, CitationStyleOption.APA, CitationStyleOption.Harvard, CitationStyleOption.Vancouver];
+        [CitationStyleOption.APA, CitationStyleOption.IEEE, CitationStyleOption.Harvard, CitationStyleOption.Chicago, CitationStyleOption.Vancouver, CitationStyleOption.MLA, CitationStyleOption.Numbered];
 
     public ObservableCollection<WorkspaceReferenceDto> References { get; } = [];
     public ObservableCollection<DuplicateReferenceGroupDto> DuplicateGroups { get; } = [];
@@ -196,6 +196,7 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
         }
 
         LoadReferenceIntoEditor(value);
+        SyncScopeFieldsFromReference(value);
         SelectedReferenceIeeePreview = _formattingEngine.FormatBibliographyEntry(CitationStyleOption.IEEE, value, 1);
         SelectedReferenceApaPreview = _formattingEngine.FormatBibliographyEntry(CitationStyleOption.APA, value);
         SelectedReferenceHarvardPreview = _formattingEngine.FormatBibliographyEntry(CitationStyleOption.Harvard, value);
@@ -226,10 +227,12 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
 
         await RunBusyAsync(async () =>
         {
-            var list = await _referenceLibrary.ListForWorkspaceAsync(active.Id, SearchQuery);
+            var allList = await _referenceLibrary.ListForWorkspaceAsync(active.Id, SearchQuery);
+            UpdateLibraryMetricsAndFilter(allList);
+            var filtered = ApplyReferenceFilter(allList);
             var selectedId = SelectedReference?.Id;
             References.Clear();
-            foreach (var r in list) References.Add(r);
+            foreach (var r in filtered) References.Add(r);
 
             var report = await _citationService.BuildBibliographyReportAsync(active.Id);
             ActiveCitationStyle = report.CitationStyle;
@@ -252,7 +255,7 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
             DuplicateGroups.Clear();
             foreach (var d in report.DuplicateGroups) DuplicateGroups.Add(d);
 
-            LibrarySummaryText = $"{list.Count} total · {report.CitedReferences.Count} cited · {report.UncitedReferences.Count} uncited · {report.MissingMetadataReferences.Count} incomplete · {report.DuplicateGroups.Count} duplicate group(s)";
+            LibrarySummaryText = $"{allList.Count} total · {ActiveResearchDesignCount} research design · {ActiveReportCitationsCount} report citations · {NeedsMetadataReviewCount} need review · {report.DuplicateGroups.Count} duplicate group(s)";
             SelectedReference = selectedId.HasValue ? References.FirstOrDefault(r => r.Id == selectedId.Value) : References.FirstOrDefault();
         }, "Loading reference library…", "Could not load references for this workspace.", _logger);
     }

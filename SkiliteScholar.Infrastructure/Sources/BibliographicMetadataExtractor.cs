@@ -577,7 +577,7 @@ public sealed partial class BibliographicMetadataExtractor : IBibliographicMetad
         Regex.IsMatch(line, @"(?:available\s+online|contents\s+lists\s+available|journal\s+homepage|issn|vol(?:ume)?\.?\s*\d+|page\s+\d+|www\.|http://|https://|^(?:international\s+journal|journal\s+of|proceedings\s+of|procedia|ieee\s+transactions|acm\s+transactions|springer|elsevier)\b)", RegexOptions.IgnoreCase);
 
     private static bool IsContaminatedTitle(string title) =>
-        Regex.IsMatch(title, @"(?:\.(?:pdf|docx?|txt)$|microsoft\s+word|untitled|journal\s+homepage|available\s+online)", RegexOptions.IgnoreCase);
+        Regex.IsMatch(title, @"(?:\.(?:pdf|docx?|txt)$|microsoft\s+word|untitled|journal\s+homepage|available\s+online|creativecommons\.org|creative\s+commons|https?://|www\.|all\s+rights\s+reserved|open\s+access\s+article\s+distributed|licensed?\s+under)", RegexOptions.IgnoreCase);
 
     private static string? CleanSingleLine(string? value)
     {

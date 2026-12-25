@@ -61,9 +61,15 @@ public sealed record WorkspaceReferenceDto(
     IReadOnlyList<ReferenceAuthorDto> Authors,
     DateTime CreatedUtc,
     DateTime UpdatedUtc,
-    string? OriginalFileName = null)
+    string? OriginalFileName = null,
+    string CitationKey = "",
+    bool GroundsResearchDesign = true,
+    bool ActiveInReportCitations = true,
+    ReferenceRelevanceStatus ProjectRelevance = ReferenceRelevanceStatus.Unreviewed,
+    CitationReadinessStatus CitationReadinessStatus = CitationReadinessStatus.Incomplete)
 {
     public string OriginalFileNameDisplay => string.IsNullOrWhiteSpace(OriginalFileName) ? "Metadata only (no paper attached)" : OriginalFileName;
+    public string CitationKeyDisplay => string.IsNullOrWhiteSpace(CitationKey) ? "—" : $"@{CitationKey}";
     public string AuthorsDisplay => Authors.Count == 0
         ? "Unknown author"
         : string.Join(", ", Authors.OrderBy(a => a.DisplayOrder).Select(a => a.DisplayName));
@@ -75,6 +81,25 @@ public sealed record WorkspaceReferenceDto(
     public string RagEligibilityBadge => IsEligibleForRagEvidence
         ? (SemanticIndexingStatus == SemanticIndexingStatus.Indexed ? "RAG Indexed" : "Text Extracted")
         : "No Full-Text RAG";
+
+    public string RelevanceBadge => ProjectRelevance switch
+    {
+        ReferenceRelevanceStatus.Relevant => "Relevant",
+        ReferenceRelevanceStatus.PartiallyRelevant => "Partially Relevant",
+        ReferenceRelevanceStatus.Irrelevant => "Irrelevant",
+        _ => "Unreviewed"
+    };
+
+    public string ReadinessBadge => CitationReadinessStatus switch
+    {
+        CitationReadinessStatus.Verified => "Verified",
+        CitationReadinessStatus.Resolved => "Citation Ready",
+        CitationReadinessStatus.NeedsReview => "Needs Review",
+        CitationReadinessStatus.Invalid => "Invalid Metadata",
+        _ => "Incomplete Metadata"
+    };
+
+    public bool RequiresMetadataReview => !Completeness.IsComplete || CitationReadinessStatus is not (CitationReadinessStatus.Resolved or CitationReadinessStatus.Verified);
 }
 
 public sealed record SaveReferenceRequest(
@@ -101,7 +126,11 @@ public sealed record SaveReferenceRequest(
     string? Language = null,
     string? Institution = null,
     EvidenceVerificationStatus VerificationStatus = EvidenceVerificationStatus.Unverified,
-    MetadataProvenance? ProvenanceOverride = null);
+    MetadataProvenance? ProvenanceOverride = null,
+    string? CitationKey = null,
+    bool? GroundsResearchDesign = null,
+    bool? ActiveInReportCitations = null,
+    ReferenceRelevanceStatus? ProjectRelevance = null);
 
 public sealed record ReferenceImportCandidatePreviewDto(
     Guid TempId,
@@ -300,6 +329,17 @@ public interface IUnifiedReferenceLibraryService
     Task<string> ExportBibTeXAsync(Guid workspaceId, IReadOnlyList<Guid>? referenceIds = null, CancellationToken cancellationToken = default);
 
     Task<string> ExportRisAsync(Guid workspaceId, IReadOnlyList<Guid>? referenceIds = null, CancellationToken cancellationToken = default);
+
+    Task<string> ExportEndNoteXmlAsync(Guid workspaceId, IReadOnlyList<Guid>? referenceIds = null, CancellationToken cancellationToken = default);
+
+    Task<WorkspaceReferenceDto> UpdateReferenceScopesAsync(
+        Guid workspaceId,
+        Guid referenceId,
+        bool groundsResearchDesign,
+        bool activeInReportCitations,
+        ReferenceRelevanceStatus relevance,
+        string? citationKey = null,
+        CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<DuplicateReferenceGroupDto>> DetectDuplicatesAsync(Guid workspaceId, CancellationToken cancellationToken = default);
 

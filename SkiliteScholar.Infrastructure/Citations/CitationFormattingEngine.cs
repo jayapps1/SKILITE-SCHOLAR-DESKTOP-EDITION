@@ -55,6 +55,8 @@ public sealed class CitationFormattingEngine : ICitationFormattingEngine
             CitationStyleOption.Vancouver => FormatVancouverInText(items),
             CitationStyleOption.APA => FormatAuthorDateInText(items, isNarrative, useAmpersand: true),
             CitationStyleOption.Harvard => FormatAuthorDateInText(items, isNarrative, useAmpersand: false),
+            CitationStyleOption.Chicago => FormatChicagoInText(items, isNarrative),
+            CitationStyleOption.MLA => FormatMlaInText(items, isNarrative),
             _ => FormatIeeeInText(items)
         };
     }
@@ -67,10 +69,13 @@ public sealed class CitationFormattingEngine : ICitationFormattingEngine
     {
         return style switch
         {
-            CitationStyleOption.IEEE or CitationStyleOption.Numbered => FormatIeeeBibliography(r, assignedNumber),
+            CitationStyleOption.Numbered => $"[{(assignedNumber.HasValue ? assignedNumber.Value.ToString() : "?")}] {FormatApaBibliography(r, yearSuffix)}",
+            CitationStyleOption.IEEE => FormatIeeeBibliography(r, assignedNumber),
             CitationStyleOption.Vancouver => FormatVancouverBibliography(r, assignedNumber),
             CitationStyleOption.APA => FormatApaBibliography(r, yearSuffix),
             CitationStyleOption.Harvard => FormatHarvardBibliography(r, yearSuffix),
+            CitationStyleOption.Chicago => FormatChicagoBibliography(r, yearSuffix),
+            CitationStyleOption.MLA => FormatMlaBibliography(r),
             _ => FormatIeeeBibliography(r, assignedNumber)
         };
     }
@@ -119,6 +124,130 @@ public sealed class CitationFormattingEngine : ICitationFormattingEngine
             return $"{author}, {year}{loc}";
         });
         return $"({string.Join("; ", parts)})";
+    }
+
+    private static string FormatChicagoInText(
+        IReadOnlyList<(WorkspaceReferenceDto Reference, int? AssignedNumber, string? YearSuffix, string? Locator)> items,
+        bool isNarrative)
+    {
+        if (isNarrative && items.Count == 1)
+        {
+            var item = items[0];
+            var author = FormatInTextAuthorLabel(item.Reference, useAmpersand: false);
+            var year = FormatYearWithSuffix(item.Reference, item.YearSuffix);
+            var loc = string.IsNullOrWhiteSpace(item.Locator) ? string.Empty : $", {item.Locator.Trim()}";
+            return $"{author} ({year}{loc})";
+        }
+
+        // Chicago Author-Date omits the comma between author and year: (Smith 2023)
+        var parts = items.Select(item =>
+        {
+            var author = FormatInTextAuthorLabel(item.Reference, useAmpersand: false);
+            var year = FormatYearWithSuffix(item.Reference, item.YearSuffix);
+            var loc = string.IsNullOrWhiteSpace(item.Locator) ? string.Empty : $", {item.Locator.Trim()}";
+            return $"{author} {year}{loc}";
+        });
+        return $"({string.Join("; ", parts)})";
+    }
+
+    private static string FormatMlaInText(
+        IReadOnlyList<(WorkspaceReferenceDto Reference, int? AssignedNumber, string? YearSuffix, string? Locator)> items,
+        bool isNarrative)
+    {
+        if (isNarrative && items.Count == 1)
+        {
+            var item = items[0];
+            var author = FormatInTextAuthorLabel(item.Reference, useAmpersand: false);
+            return string.IsNullOrWhiteSpace(item.Locator) ? author : $"{author} ({item.Locator.Trim()})";
+        }
+
+        // MLA 9 uses author + page locator without year: (Smith 45) or (Smith)
+        var parts = items.Select(item =>
+        {
+            var author = FormatInTextAuthorLabel(item.Reference, useAmpersand: false);
+            var loc = string.IsNullOrWhiteSpace(item.Locator) ? string.Empty : $" {item.Locator.Trim()}";
+            return $"{author}{loc}";
+        });
+        return $"({string.Join("; ", parts)})";
+    }
+
+    private static string FormatChicagoBibliography(WorkspaceReferenceDto r, string? yearSuffix)
+    {
+        var sb = new StringBuilder();
+        var authors = FormatFullNameAuthors(r.Authors);
+        if (!string.IsNullOrWhiteSpace(authors)) sb.Append(authors).Append(". ");
+        sb.Append(FormatYearWithSuffix(r, yearSuffix)).Append(". ");
+        sb.Append('"').Append(r.Title.TrimEnd('.')).Append(".\" ");
+        if (!string.IsNullOrWhiteSpace(r.JournalOrConference))
+        {
+            sb.Append(r.JournalOrConference.Trim().TrimEnd('.'));
+            if (!string.IsNullOrWhiteSpace(r.Volume))
+            {
+                sb.Append($" {r.Volume.Trim()}");
+                if (!string.IsNullOrWhiteSpace(r.Issue)) sb.Append($", no. {r.Issue.Trim()}");
+            }
+            if (!string.IsNullOrWhiteSpace(r.PageRange)) sb.Append($": {r.PageRange.Trim()}");
+            sb.Append('.');
+        }
+        else if (!string.IsNullOrWhiteSpace(r.Publisher))
+        {
+            sb.Append(r.Publisher.Trim().TrimEnd('.')).Append('.');
+        }
+        if (!string.IsNullOrWhiteSpace(r.Doi))
+        {
+            sb.Append($" https://doi.org/{r.Doi.Trim()}.");
+        }
+        else if (!string.IsNullOrWhiteSpace(r.Url))
+        {
+            sb.Append($" {r.Url.Trim()}.");
+        }
+        return sb.ToString().Trim();
+    }
+
+    private static string FormatMlaBibliography(WorkspaceReferenceDto r)
+    {
+        var sb = new StringBuilder();
+        var authors = FormatFullNameAuthors(r.Authors);
+        if (!string.IsNullOrWhiteSpace(authors)) sb.Append(authors).Append(". ");
+        sb.Append('"').Append(r.Title.TrimEnd('.')).Append(".\" ");
+        if (!string.IsNullOrWhiteSpace(r.JournalOrConference))
+        {
+            sb.Append(r.JournalOrConference.Trim().TrimEnd(','));
+            if (!string.IsNullOrWhiteSpace(r.Volume)) sb.Append($", vol. {r.Volume.Trim()}");
+            if (!string.IsNullOrWhiteSpace(r.Issue)) sb.Append($", no. {r.Issue.Trim()}");
+            if (r.PublicationYear.HasValue) sb.Append($", {r.PublicationYear.Value}");
+            if (!string.IsNullOrWhiteSpace(r.PageRange)) sb.Append($", pp. {r.PageRange.Trim()}");
+            sb.Append('.');
+        }
+        else
+        {
+            if (!string.IsNullOrWhiteSpace(r.Publisher)) sb.Append(r.Publisher.Trim().TrimEnd(',')).Append(", ");
+            sb.Append(r.PublicationYear.HasValue ? $"{r.PublicationYear.Value}." : "n.d.");
+        }
+        if (!string.IsNullOrWhiteSpace(r.Doi))
+        {
+            sb.Append($" https://doi.org/{r.Doi.Trim()}.");
+        }
+        else if (!string.IsNullOrWhiteSpace(r.Url))
+        {
+            sb.Append($" {r.Url.Trim()}.");
+        }
+        return sb.ToString().Trim();
+    }
+
+    private static string FormatFullNameAuthors(IReadOnlyList<ReferenceAuthorDto> authors)
+    {
+        var ordered = authors.OrderBy(a => a.DisplayOrder).ToList();
+        if (ordered.Count == 0) return string.Empty;
+        var first = ordered[0];
+        var firstFormatted = first.IsOrganization
+            ? first.DisplayName.Trim()
+            : (!string.IsNullOrWhiteSpace(first.FamilyName) && !string.IsNullOrWhiteSpace(first.GivenName)
+                ? $"{first.FamilyName.Trim()}, {first.GivenName.Trim()}"
+                : first.DisplayName.Trim());
+        if (ordered.Count == 1) return firstFormatted;
+        if (ordered.Count == 2) return $"{firstFormatted}, and {ordered[1].DisplayName.Trim()}";
+        return $"{firstFormatted}, et al.";
     }
 
     private static string FormatIeeeBibliography(WorkspaceReferenceDto r, int? num)

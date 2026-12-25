@@ -241,17 +241,19 @@ public sealed class AcademicSourceService(
             throw new SourceConcurrencyException("This source was modified by another operation. Reload before saving.");
         }
 
+        var preservedSystemTags = source.Tags.Where(t => ReferenceScopeMetadata.IsSystemTag(t.Name)).ToList();
+        var userTagsToRemove = source.Tags.Where(t => !ReferenceScopeMetadata.IsSystemTag(t.Name)).ToList();
         context.AcademicAuthors.RemoveRange(source.Authors);
-        context.SourceTags.RemoveRange(source.Tags);
+        context.SourceTags.RemoveRange(userTagsToRemove);
         source.Authors.Clear();
-        source.Tags.Clear();
+        foreach (var ut in userTagsToRemove) source.Tags.Remove(ut);
 
         ApplyMetadata(source, request);
         source.UpdatedUtc = timeProvider.GetUtcNow().UtcDateTime;
         source.ConcurrencyVersion++;
 
         foreach (var author in source.Authors) context.AcademicAuthors.Add(author);
-        foreach (var tag in source.Tags) context.SourceTags.Add(tag);
+        foreach (var tag in source.Tags.Where(t => !preservedSystemTags.Contains(t))) context.SourceTags.Add(tag);
 
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
@@ -1122,7 +1124,8 @@ public sealed class AcademicSourceService(
                     .Include(s => s.Authors)
                     .Where(s => s.WorkspaceId == workspaceId &&
                                 s.LifecycleStatus == SourceLifecycleStatus.Active &&
-                                s.ProcessingStatus == DocumentProcessingStatus.ReadyForEmbedding),
+                                s.ProcessingStatus == DocumentProcessingStatus.ReadyForEmbedding &&
+                                !s.Tags.Any(t => t.NormalizedName == "__ref:design=0")),
                 c => c.AcademicSourceId,
                 s => s.Id,
                 (c, s) => new { Chunk = c, Source = s })
@@ -1458,7 +1461,7 @@ public sealed class AcademicSourceService(
             HasAttachment: currentAtt is not null,
             OriginalFileName: currentAtt?.OriginalFileName,
             ChunkCount: chunkCount,
-            Tags: s.Tags.OrderBy(t => t.Name).Select(t => t.Name).ToList(),
+            Tags: ReferenceScopeMetadata.FilterUserTags(s.Tags.OrderBy(t => t.Name).Select(t => t.Name)),
             CreatedUtc: s.CreatedUtc,
             UpdatedUtc: s.UpdatedUtc);
     }
@@ -1502,7 +1505,7 @@ public sealed class AcademicSourceService(
             s.SemanticIndexingStatus, s.LifecycleStatus, s.CurrentRevisionId, s.IsCitedInDocuments,
             isWorkspaceArchived, s.ConcurrencyVersion, s.CreatedUtc, s.UpdatedUtc, managedPath,
             s.Authors.OrderBy(a => a.DisplayOrder).Select(a => new AcademicAuthorDto(a.Id, a.DisplayName, a.FamilyName, a.GivenName, a.IsOrganization, a.DisplayOrder)).ToList(),
-            s.Tags.OrderBy(t => t.Name).Select(t => t.Name).ToList(),
+            ReferenceScopeMetadata.FilterUserTags(s.Tags.OrderBy(t => t.Name).Select(t => t.Name)),
             s.Attachments.OrderByDescending(a => a.UploadedUtc).Select(a => new SourceAttachmentDto(a.Id, a.SourceRevisionId, a.OriginalFileName, a.StoredFileName, a.FileExtension, a.MimeType, a.SizeBytes, a.ContentHash, a.IsCurrent, a.UploadedUtc)).ToList(),
             s.Revisions.OrderByDescending(r => r.RevisionNumber).Select(r => new SourceRevisionDto(r.Id, r.RevisionNumber, r.ContentHash, r.OriginalFileName, r.StoredFileName, r.ChangeSummary, r.CreatedUtc)).ToList(),
             extractedDto,

@@ -1,5 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Xml;
+using System.Xml.Linq;
 using SkiliteScholar.Application.Sources;
 using SkiliteScholar.Domain.Sources;
 
@@ -57,6 +59,11 @@ public sealed partial class ReferenceMetadataParser : IReferenceMetadataParser
                 return ParseRis(rawContent, "Pasted RIS", cancellationToken);
             }
 
+            if (hint is "endnote_xml" or ".xml" || (string.IsNullOrEmpty(hint) && trimmed.StartsWith('<') && rawContent.Contains("<record", StringComparison.OrdinalIgnoreCase)))
+            {
+                return ParseEndNoteXml(rawContent, "Pasted EndNote XML", cancellationToken);
+            }
+
             if (hint is "endnote" or ".enw" || (string.IsNullOrEmpty(hint) && (rawContent.Contains("%0 ", StringComparison.Ordinal) || rawContent.Contains("%T ", StringComparison.Ordinal))))
             {
                 return ParseEndNoteTagged(rawContent, "Pasted EndNote", cancellationToken);
@@ -100,13 +107,18 @@ public sealed partial class ReferenceMetadataParser : IReferenceMetadataParser
                 return ParseRis(content, info.Name, cancellationToken);
             }
 
+            if (ext == ".xml" || (content.TrimStart().StartsWith('<') && content.Contains("<record", StringComparison.OrdinalIgnoreCase)))
+            {
+                return ParseEndNoteXml(content, info.Name, cancellationToken);
+            }
+
             if (ext == ".enw" || content.Contains("%0 ", StringComparison.Ordinal) || content.Contains("%T ", StringComparison.Ordinal))
             {
                 return ParseEndNoteTagged(content, info.Name, cancellationToken);
             }
 
             return new ReferenceImportPreviewResult(false, "Unknown", info.Name, [], [],
-                "Unrecognized reference format. Supported formats are BibTeX (.bib), RIS (.ris), and EndNote Tagged (.enw).");
+                "Unrecognized reference format. Supported formats are BibTeX (.bib), RIS (.ris), EndNote XML (.xml), and EndNote Tagged (.enw).");
         }, cancellationToken);
     }
 
@@ -827,6 +839,128 @@ public sealed partial class ReferenceMetadataParser : IReferenceMetadataParser
         // Extract venue before volume/year markers
         var venuePart = Regex.Split(tail, @",\s*(?:vol\.?\s*\d+|\d+\s*\(\d+\)|pp?\.?\s*\d+|\b(?:19|20)\d{2}\b)", RegexOptions.IgnoreCase)[0].Trim().TrimEnd(',', '.');
         if (venuePart.Length >= 3) venue = venuePart;
+    }
+
+    /// <summary>
+    /// XXE-safe EndNote XML parser matching Java ReferenceInteroperabilityService.parseEndnoteXml.
+    /// Prohibits DTDs and external entity resolution.
+    /// </summary>
+    private static ReferenceImportPreviewResult ParseEndNoteXml(string content, string sourceLabel, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var settings = new XmlReaderSettings
+            {
+                DtdProcessing = DtdProcessing.Prohibit,
+                XmlResolver = null,
+                MaxCharactersFromEntities = 1024
+            };
+
+            using var sr = new StringReader(content);
+            using var reader = XmlReader.Create(sr, settings);
+            var doc = XDocument.Load(reader);
+            var records = doc.Descendants().Where(e => string.Equals(e.Name.LocalName, "record", StringComparison.OrdinalIgnoreCase)).ToList();
+
+            var candidates = new List<ParsedReferenceCandidate>();
+            foreach (var rec in records)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                string? GetEl(string localName) =>
+                    rec.Descendants()
+                        .FirstOrDefault(e => string.Equals(e.Name.LocalName, localName, StringComparison.OrdinalIgnoreCase))
+                        ?.Value?.Trim();
+
+                var title = GetEl("title");
+                var refTypeEl = rec.Descendants().FirstOrDefault(e => string.Equals(e.Name.LocalName, "ref-type", StringComparison.OrdinalIgnoreCase));
+                var typeAttr = refTypeEl?.Attribute("name")?.Value ?? refTypeEl?.Value ?? string.Empty;
+
+                var authors = rec.Descendants()
+                    .Where(e => string.Equals(e.Name.LocalName, "author", StringComparison.OrdinalIgnoreCase))
+                    .Select(e => e.Value?.Trim())
+                    .Where(v => !string.IsNullOrWhiteSpace(v))
+                    .Select((name, idx) =>
+                    {
+                        string? fam = null;
+                        string? giv = null;
+                        if (name!.Contains(','))
+                        {
+                            var parts = name.Split(',', 2, StringSplitOptions.TrimEntries);
+                            fam = parts[0];
+                            giv = parts.Length > 1 ? parts[1] : null;
+                        }
+                        else
+                        {
+                            var words = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                            if (words.Length >= 2)
+                            {
+                                fam = words[^1];
+                                giv = string.Join(" ", words[..^1]);
+                            }
+                        }
+                        return new AcademicAuthorDto(Guid.NewGuid(), name, fam, giv, false, idx);
+                    })
+                    .ToList();
+
+                var year = TryExtractYear(GetEl("year"));
+                var venue = GetEl("secondary-title") ?? GetEl("full-title") ?? GetEl("periodical");
+                var doi = GetEl("electronic-resource-num");
+                var url = GetEl("url");
+                var missing = new List<string>();
+                if (string.IsNullOrWhiteSpace(title)) missing.Add("Title");
+                if (authors.Count == 0) missing.Add("Authors");
+                if (!year.HasValue) missing.Add("Publication Year");
+
+                var meta = new SaveAcademicSourceMetadataRequest(
+                    Title: string.IsNullOrWhiteSpace(title) ? "(Untitled EndNote Record)" : title,
+                    PublicationYear: year,
+                    PublicationDate: null,
+                    SourceType: MapEndNoteType(typeAttr),
+                    JournalOrConference: venue,
+                    Publisher: GetEl("publisher"),
+                    Edition: GetEl("edition"),
+                    Volume: GetEl("volume"),
+                    Issue: GetEl("number"),
+                    PageRange: GetEl("pages"),
+                    Doi: doi,
+                    Isbn: GetEl("isbn"),
+                    Issn: null,
+                    Url: url,
+                    Abstract: GetEl("abstract"),
+                    Keywords: null,
+                    Language: GetEl("language"),
+                    Institution: null,
+                    AccessDate: null,
+                    UserNotes: GetEl("notes"),
+                    MetadataProvenance: MetadataProvenance.ImportedEndNote,
+                    Authors: authors,
+                    Tags: []);
+
+                candidates.Add(new ParsedReferenceCandidate(
+                    Guid.NewGuid(), "EndNote XML", GetEl("label"), meta,
+                    !string.IsNullOrWhiteSpace(title), [], missing, null, !string.IsNullOrWhiteSpace(title)));
+            }
+
+            return new ReferenceImportPreviewResult(candidates.Count > 0, "EndNote XML", sourceLabel, candidates, [],
+                candidates.Count == 0 ? "No <record> entries were found in the EndNote XML." : null);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return new ReferenceImportPreviewResult(false, "EndNote XML", sourceLabel, [], [],
+                $"Invalid or unsafe EndNote XML: {ex.Message}");
+        }
+    }
+
+    private static AcademicSourceType MapEndNoteType(string value)
+    {
+        var t = (value ?? string.Empty).Trim().ToLowerInvariant();
+        if (t.Contains("journal") || t == "17") return AcademicSourceType.JournalArticle;
+        if (t.Contains("chapter") || t == "5") return AcademicSourceType.BookChapter;
+        if (t.Contains("book") || t == "6") return AcademicSourceType.Book;
+        if (t.Contains("conference") || t == "10" || t == "47") return AcademicSourceType.ConferencePaper;
+        if (t.Contains("thesis") || t == "32" || t == "9") return AcademicSourceType.Thesis;
+        if (t.Contains("report") || t == "27" || t == "13") return AcademicSourceType.TechnicalReport;
+        if (t.Contains("web") || t == "12") return AcademicSourceType.Website;
+        return AcademicSourceType.Other;
     }
 
     private static AcademicSourceType MapRisType(string ty) => ty.ToUpperInvariant() switch

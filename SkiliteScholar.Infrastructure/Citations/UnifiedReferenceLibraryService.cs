@@ -1,3 +1,4 @@
+using System.Security;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -44,6 +45,7 @@ public sealed class UnifiedReferenceLibraryService(
             .AsNoTracking()
             .Include(s => s.Authors)
             .Include(s => s.Attachments)
+            .Include(s => s.Tags)
             .Where(s => s.WorkspaceId == workspaceId && s.LifecycleStatus == SourceLifecycleStatus.Active);
 
         if (typeFilter.HasValue)
@@ -71,6 +73,8 @@ public sealed class UnifiedReferenceLibraryService(
                 (r.JournalOrConference?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
                 (r.Doi?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
                 (r.Keywords?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                (r.OriginalFileName?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                r.CitationKey.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                 r.YearDisplay.Contains(term, StringComparison.OrdinalIgnoreCase)).ToList();
         }
 
@@ -86,6 +90,7 @@ public sealed class UnifiedReferenceLibraryService(
             .AsNoTracking()
             .Include(s => s.Authors)
             .Include(s => s.Attachments)
+            .Include(s => s.Tags)
             .FirstOrDefaultAsync(s => s.WorkspaceId == workspaceId && s.Id == referenceId, cancellationToken)
             .ConfigureAwait(false);
         if (src is null) return null;
@@ -115,6 +120,7 @@ public sealed class UnifiedReferenceLibraryService(
             entity = await db.AcademicSources
                 .Include(s => s.Authors)
                 .Include(s => s.Attachments)
+                .Include(s => s.Tags)
                 .FirstOrDefaultAsync(s => s.WorkspaceId == request.WorkspaceId && s.Id == request.ReferenceId.Value, cancellationToken)
                 .ConfigureAwait(false)
                 ?? throw new InvalidOperationException("Reference record was not found.");
@@ -182,6 +188,29 @@ public sealed class UnifiedReferenceLibraryService(
             };
             db.AcademicAuthors.Add(author);
             entity.Authors.Add(author);
+        }
+
+        if (request.CitationKey is not null || request.GroundsResearchDesign.HasValue || request.ActiveInReportCitations.HasValue || request.ProjectRelevance.HasValue)
+        {
+            var currentScope = ReferenceScopeMetadata.ReadFromSource(entity);
+            var existingSystemTags = entity.Tags.Where(t => ReferenceScopeMetadata.IsSystemTag(t.Name)).ToList();
+            if (existingSystemTags.Count > 0)
+            {
+                db.SourceTags.RemoveRange(existingSystemTags);
+                foreach (var st in existingSystemTags) entity.Tags.Remove(st);
+            }
+
+            var newSysTags = ReferenceScopeMetadata.BuildSystemTags(
+                entity.Id,
+                request.CitationKey ?? currentScope.CitationKey,
+                request.GroundsResearchDesign ?? currentScope.GroundsResearchDesign,
+                request.ActiveInReportCitations ?? currentScope.ActiveInReportCitations,
+                request.ProjectRelevance ?? currentScope.Relevance);
+            foreach (var tag in newSysTags)
+            {
+                db.SourceTags.Add(tag);
+                entity.Tags.Add(tag);
+            }
         }
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -504,6 +533,118 @@ public sealed class UnifiedReferenceLibraryService(
         }
 
         return sb.ToString().TrimEnd();
+    }
+
+    public async Task<string> ExportEndNoteXmlAsync(Guid workspaceId, IReadOnlyList<Guid>? referenceIds = null, CancellationToken cancellationToken = default)
+    {
+        var refs = await ListForWorkspaceAsync(workspaceId, cancellationToken: cancellationToken).ConfigureAwait(false);
+        if (referenceIds is { Count: > 0 })
+        {
+            var filter = referenceIds.ToHashSet();
+            refs = refs.Where(r => filter.Contains(r.Id)).ToList();
+        }
+
+        static string Esc(string? s) => SecurityElement.Escape(s ?? string.Empty) ?? string.Empty;
+
+        var sb = new StringBuilder();
+        sb.AppendLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
+        sb.AppendLine("<xml>");
+        sb.AppendLine("  <records>");
+        foreach (var r in refs)
+        {
+            var (refTypeNum, refTypeName) = r.SourceType switch
+            {
+                AcademicSourceType.Book => ("6", "Book"),
+                AcademicSourceType.BookChapter => ("5", "Book Section"),
+                AcademicSourceType.ConferencePaper => ("10", "Conference Proceedings"),
+                AcademicSourceType.Thesis or AcademicSourceType.Dissertation => ("32", "Thesis"),
+                AcademicSourceType.TechnicalReport or AcademicSourceType.GovernmentReport => ("27", "Report"),
+                AcademicSourceType.Website => ("12", "Web Page"),
+                _ => ("17", "Journal Article")
+            };
+
+            sb.AppendLine("    <record>");
+            sb.AppendLine($"      <ref-type name=\"{Esc(refTypeName)}\">{refTypeNum}</ref-type>");
+            sb.AppendLine("      <contributors>");
+            sb.AppendLine("        <authors>");
+            foreach (var a in r.Authors.OrderBy(x => x.DisplayOrder))
+            {
+                sb.AppendLine($"          <author>{Esc(a.DisplayName)}</author>");
+            }
+            sb.AppendLine("        </authors>");
+            sb.AppendLine("      </contributors>");
+            sb.AppendLine("      <titles>");
+            sb.AppendLine($"        <title>{Esc(r.Title)}</title>");
+            if (!string.IsNullOrWhiteSpace(r.JournalOrConference))
+                sb.AppendLine($"        <secondary-title>{Esc(r.JournalOrConference)}</secondary-title>");
+            sb.AppendLine("      </titles>");
+            if (r.PublicationYear.HasValue)
+                sb.AppendLine($"      <dates><year>{r.PublicationYear.Value}</year></dates>");
+            if (!string.IsNullOrWhiteSpace(r.Volume)) sb.AppendLine($"      <volume>{Esc(r.Volume)}</volume>");
+            if (!string.IsNullOrWhiteSpace(r.Issue)) sb.AppendLine($"      <number>{Esc(r.Issue)}</number>");
+            if (!string.IsNullOrWhiteSpace(r.PageRange)) sb.AppendLine($"      <pages>{Esc(r.PageRange)}</pages>");
+            if (!string.IsNullOrWhiteSpace(r.Publisher)) sb.AppendLine($"      <publisher>{Esc(r.Publisher)}</publisher>");
+            if (!string.IsNullOrWhiteSpace(r.Doi)) sb.AppendLine($"      <electronic-resource-num>{Esc(r.Doi)}</electronic-resource-num>");
+            if (!string.IsNullOrWhiteSpace(r.Isbn)) sb.AppendLine($"      <isbn>{Esc(r.Isbn)}</isbn>");
+            if (!string.IsNullOrWhiteSpace(r.CitationKey)) sb.AppendLine($"      <label>{Esc(r.CitationKey)}</label>");
+            if (!string.IsNullOrWhiteSpace(r.Url))
+                sb.AppendLine($"      <urls><related-urls><url>{Esc(r.Url)}</url></related-urls></urls>");
+            sb.AppendLine("    </record>");
+        }
+        sb.AppendLine("  </records>");
+        sb.AppendLine("</xml>");
+        return sb.ToString().TrimEnd();
+    }
+
+    public async Task<WorkspaceReferenceDto> UpdateReferenceScopesAsync(
+        Guid workspaceId,
+        Guid referenceId,
+        bool groundsResearchDesign,
+        bool activeInReportCitations,
+        ReferenceRelevanceStatus relevance,
+        string? citationKey = null,
+        CancellationToken cancellationToken = default)
+    {
+        await AuthorizeWorkspaceAsync(workspaceId, requireWritable: true, cancellationToken).ConfigureAwait(false);
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        var entity = await db.AcademicSources
+            .Include(s => s.Authors)
+            .Include(s => s.Attachments)
+            .Include(s => s.Tags)
+            .FirstOrDefaultAsync(s => s.WorkspaceId == workspaceId && s.Id == referenceId, cancellationToken)
+            .ConfigureAwait(false)
+            ?? throw new InvalidOperationException("Reference record was not found.");
+
+        var current = ReferenceScopeMetadata.ReadFromSource(entity);
+        var existingSystemTags = entity.Tags.Where(t => ReferenceScopeMetadata.IsSystemTag(t.Name)).ToList();
+        if (existingSystemTags.Count > 0)
+        {
+            db.SourceTags.RemoveRange(existingSystemTags);
+            foreach (var st in existingSystemTags) entity.Tags.Remove(st);
+        }
+
+        var newSysTags = ReferenceScopeMetadata.BuildSystemTags(
+            entity.Id,
+            string.IsNullOrWhiteSpace(citationKey) ? current.CitationKey : citationKey,
+            groundsResearchDesign,
+            activeInReportCitations,
+            relevance);
+
+        foreach (var tag in newSysTags)
+        {
+            db.SourceTags.Add(tag);
+            entity.Tags.Add(tag);
+        }
+
+        entity.UpdatedUtc = timeProvider.GetUtcNow().UtcDateTime;
+        entity.ConcurrencyVersion++;
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        var count = await db.DocumentCitationAnchors.AsNoTracking()
+            .CountAsync(a => a.WorkspaceId == workspaceId && a.ReferenceId == referenceId, cancellationToken)
+            .ConfigureAwait(false);
+        return MapToDto(entity, count);
     }
 
     public async Task<IReadOnlyList<DuplicateReferenceGroupDto>> DetectDuplicatesAsync(Guid workspaceId, CancellationToken cancellationToken = default)
@@ -914,17 +1055,30 @@ public sealed class UnifiedReferenceLibraryService(
         var hasAttachment = currentAttachment is not null || s.ProcessingStatus is not DocumentProcessingStatus.MetadataOnly;
         var isEligibleRag = s.ProcessingStatus is DocumentProcessingStatus.TextExtracted or DocumentProcessingStatus.ReadyForEmbedding
                             || s.SemanticIndexingStatus == SemanticIndexingStatus.Indexed;
+        var (citationKey, groundsResearchDesign, activeInReportCitations, relevance) = ReferenceScopeMetadata.ReadFromSource(s);
+        var completeness = EvaluateCompleteness(s);
+        var effectiveReadiness = completeness.IsComplete && s.CitationReadinessStatus != CitationReadinessStatus.Invalid
+            ? (s.CitationReadinessStatus == CitationReadinessStatus.Verified ? CitationReadinessStatus.Verified : CitationReadinessStatus.Resolved)
+            : s.CitationReadinessStatus == CitationReadinessStatus.Invalid
+                ? CitationReadinessStatus.Invalid
+                : CitationReadinessStatus.NeedsReview;
+
         return new WorkspaceReferenceDto(
             s.Id, s.WorkspaceId, s.Title, s.SourceType, s.PublicationYear, s.PublicationDate,
             s.JournalOrConference, s.Publisher, s.Edition, s.Volume, s.Issue, s.PageRange,
             s.Doi, s.Isbn, s.Issn, s.Url, s.AccessDate, s.Abstract, s.Keywords, s.Language, s.Institution,
             s.MetadataProvenance, s.VerificationStatus, s.ProcessingStatus, s.SemanticIndexingStatus,
-            hasAttachment, isEligibleRag, citationUsageCount, EvaluateCompleteness(s),
+            hasAttachment, isEligibleRag, citationUsageCount, completeness,
             s.Authors.OrderBy(a => a.DisplayOrder)
                 .Select(a => new ReferenceAuthorDto(a.Id, a.DisplayName, a.FamilyName, a.GivenName, a.IsOrganization, a.IsEditor, a.DisplayOrder))
                 .ToList(),
             s.CreatedUtc, s.UpdatedUtc,
-            currentAttachment?.OriginalFileName);
+            currentAttachment?.OriginalFileName,
+            citationKey,
+            groundsResearchDesign,
+            activeInReportCitations,
+            relevance,
+            effectiveReadiness);
     }
 
     private async Task AuthorizeWorkspaceAsync(Guid workspaceId, bool requireWritable, CancellationToken ct)
