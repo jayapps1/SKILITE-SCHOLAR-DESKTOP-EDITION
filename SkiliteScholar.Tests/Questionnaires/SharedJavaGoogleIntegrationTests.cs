@@ -525,4 +525,141 @@ public sealed class SharedJavaGoogleIntegrationTests
         Assert.NotNull(offlineDetail);
         Assert.Equal(3, offlineDetail!.Respondents.Count);
     }
+
+    [Fact]
+    public async Task GoogleFormImport_PreventsZeroQuestionImport_SurfacesLinkedSheetRecovery_AndSupportsStructureOnlyAndDuplicatePrevention()
+    {
+        using var env = new TestEnv();
+        var (_, ws) = await env.RegisterAndCreateWorkspaceAsync("+233240001012", "Extraction Researcher");
+
+        var opts = new JavaIntegrationBackendOptions { BaseUrl = "http://localhost:8096" };
+        var directOpts = new GoogleOAuthOptions();
+        var returnEmptyStructure = true;
+        var formFetchCalls = 0;
+
+        var http = new HttpClient(new MockHttpHandler((req, _) =>
+        {
+            var path = req.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/desktop/availability"))
+                return Task.FromResult(JsonResponse(HttpStatusCode.OK, new { available = true, configured = true }));
+            if (path.EndsWith("/api/v1/auth/login"))
+                return Task.FromResult(JsonResponse(HttpStatusCode.OK, new
+                {
+                    accessToken = "java-jwt-extract",
+                    refreshToken = "java-refresh-extract",
+                    expiresIn = 900,
+                    user = new { id = "44444444-4444-4444-4444-444444444444", email = "extract@ttu.edu.gh" }
+                }));
+            if (path.EndsWith("/api/v1/integrations/google"))
+                return Task.FromResult(JsonResponse(HttpStatusCode.OK, new { configured = true, connection = new { status = "CONNECTED", account_email = "extract@gmail.com" } }));
+            if (path.EndsWith("/desktop/forms/raw"))
+            {
+                formFetchCalls++;
+                var responses = Enumerable.Range(1, 18).Select(i => new
+                {
+                    responseId = $"resp-{i:D2}",
+                    lastSubmittedTime = "2026-12-24T10:00:00Z",
+                    answers = new { q1 = new { textAnswers = new { answers = new[] { new { value = "Agree" } } } } }
+                }).ToArray();
+
+                if (returnEmptyStructure)
+                {
+                    return Task.FromResult(JsonResponse(HttpStatusCode.OK, new
+                    {
+                        formId = "EmptyStructForm12345",
+                        linkedSheetId = "LinkedSheetRecovery12345",
+                        form = new { info = new { title = "Survey With Missing Items" }, items = Array.Empty<object>() },
+                        responses
+                    }));
+                }
+
+                return Task.FromResult(JsonResponse(HttpStatusCode.OK, new
+                {
+                    formId = "EmptyStructForm12345",
+                    revisionId = "rev-42",
+                    linkedSheetId = "LinkedSheetRecovery12345",
+                    form = new
+                    {
+                        info = new { title = "Actual Research Survey", description = "Full questionnaire" },
+                        items = new object[]
+                        {
+                            new { title = "Section A: Usability", pageBreakItem = new { } },
+                            new { title = "Instruction", description = "Rate honestly.", textItem = new { } },
+                            new
+                            {
+                                title = "The platform is easy to use",
+                                questionItem = new
+                                {
+                                    question = new
+                                    {
+                                        questionId = "q1",
+                                        required = true,
+                                        choiceQuestion = new { type = "RADIO", options = new[] { new { value = "Agree" }, new { value = "Disagree" } } }
+                                    }
+                                }
+                            },
+                            new
+                            {
+                                title = "Overall Rating",
+                                questionItem = new
+                                {
+                                    question = new { questionId = "q2", required = false, ratingQuestion = new { ratingScaleLevel = 5 } }
+                                }
+                            }
+                        }
+                    },
+                    responses
+                }));
+            }
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        }));
+
+        var linkSvc = new JavaPlatformLinkService(opts, env.CurrentUser, env.CredStore, http, env.Clock, NullLogger<JavaPlatformLinkService>.Instance);
+        await linkSvc.LinkWithCredentialsAsync("extract@ttu.edu.gh", "pass");
+        var directSvc = new GoogleOAuthService(directOpts, env.CurrentUser, env.CredStore, http, env.Clock, NullLogger<GoogleOAuthService>.Instance);
+        var oauth = new JavaBackedGoogleOAuthService(opts, linkSvc, directSvc, directOpts, http, env.Clock, NullLogger<JavaBackedGoogleOAuthService>.Instance);
+        var dataSvc = new GoogleFormsAndSheetsService(
+            env.Scope.ContextFactory, env.CurrentUser, env.Workspaces, oauth, env.MemoryCache, http, env.Clock,
+            NullLogger<GoogleFormsAndSheetsService>.Instance, opts, directOpts);
+
+        // 1. 18 responses + 0 questions -> auto-retries once, surfaces actionable warning + linkedSheetId, and blocks empty import!
+        var brokenPreview = await dataSvc.InspectGoogleFormAsync("EmptyStructForm12345");
+        Assert.True(brokenPreview.Succeeded);
+        Assert.Equal(0, brokenPreview.QuestionCount);
+        Assert.Equal(18, brokenPreview.ResponseCount);
+        Assert.Equal("LinkedSheetRecovery12345", brokenPreview.LinkedSheetId);
+        Assert.Contains("18 response(s)", brokenPreview.StructureRetrievalWarning!, StringComparison.OrdinalIgnoreCase);
+        Assert.True(formFetchCalls >= 2); // Auto-retried once!
+
+        var blockedCommit = await dataSvc.CommitGoogleFormImportAsync(new CommitGoogleFormImportRequest(
+            ws.Id, "EmptyStructForm12345", null, null, true, null));
+        Assert.False(blockedCommit.Succeeded);
+        Assert.Empty(await env.Questionnaires.ListAsync(ws.Id));
+
+        // 2. Now form structure succeeds -> extracts actual title, sections, guidance, questions (choice + rating)
+        returnEmptyStructure = false;
+        var goodPreview = await dataSvc.InspectGoogleFormAsync("EmptyStructForm12345");
+        Assert.Equal("Actual Research Survey", goodPreview.Title);
+        Assert.Equal(2, goodPreview.QuestionCount);
+        Assert.Equal(18, goodPreview.ResponseCount);
+        Assert.Equal("rev-42", goodPreview.RevisionId);
+        Assert.Null(goodPreview.StructureRetrievalWarning);
+
+        // 3. Structure-only import (IncludeResponses: false) imports 2 questions & 0 responses
+        var structOnly = await dataSvc.CommitGoogleFormImportAsync(new CommitGoogleFormImportRequest(
+            ws.Id, "EmptyStructForm12345", null, null, true, null, IncludeResponses: false));
+        Assert.True(structOnly.Succeeded);
+        var structDetail = await env.Questionnaires.GetByIdAsync(ws.Id, structOnly.QuestionnaireId!.Value);
+        Assert.Equal(2, structDetail!.Questions.Count);
+        Assert.Empty(structDetail.Respondents);
+
+        // 4. Repeated import with IncludeResponses: true reuses the SAME questionnaire (no duplicate!) and imports all 18 responses
+        var withResponses = await dataSvc.CommitGoogleFormImportAsync(new CommitGoogleFormImportRequest(
+            ws.Id, "EmptyStructForm12345", null, null, true, null, IncludeResponses: true));
+        Assert.True(withResponses.Succeeded);
+        Assert.Equal(structOnly.QuestionnaireId, withResponses.QuestionnaireId);
+        Assert.Single(await env.Questionnaires.ListAsync(ws.Id));
+        var fullDetail = await env.Questionnaires.GetByIdAsync(ws.Id, withResponses.QuestionnaireId!.Value);
+        Assert.Equal(18, fullDetail!.Respondents.Count);
+    }
 }

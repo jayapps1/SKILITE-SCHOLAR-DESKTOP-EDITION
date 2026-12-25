@@ -134,18 +134,43 @@ public sealed partial class GoogleFormsAndSheetsService(
         try
         {
             var token = await googleOAuth.GetValidAccessTokenAsync(GoogleScopeSelection.FormsReadOnly, cancellationToken).ConfigureAwait(false);
-            var (title, description, questions, warnings, responses) = await FetchFormPayloadAsync(formId, token, cancellationToken).ConfigureAwait(false);
+            var payload = await FetchFormPayloadAsync(formId, token, cancellationToken).ConfigureAwait(false);
+
+            // Alternative recovery: if responses were retrieved but structure was unexpectedly empty without
+            // an explicit permission error, retry the form structure request once automatically.
+            if (payload.Questions.Count == 0 && payload.Responses.Count > 0 && string.IsNullOrWhiteSpace(payload.FormStructureError))
+            {
+                logger.LogWarning("Google Form {FormId} returned {ResponseCount} responses with 0 questions; retrying form structure fetch once.", formId, payload.Responses.Count);
+                payload = await FetchFormPayloadAsync(formId, token, cancellationToken).ConfigureAwait(false);
+            }
+
+            var title = payload.Title;
+            var description = payload.Description;
+            var questions = payload.Questions;
+            var warnings = payload.Warnings;
+            var responses = payload.Responses;
 
             var unsupportedCount = questions.Count(q => q.IsUnsupportedType);
             var piiCount = questions.Count(q => q.IsPotentialPiiField);
 
             if (unsupportedCount > 0)
             {
-                warnings.Add($"{unsupportedCount} question(s) use a Google Forms type not directly modeled; their source metadata is preserved as open-ended/reviewable items.");
+                warnings.Add($"{unsupportedCount} question(s) use a Google Forms type not directly modeled; their source metadata is preserved as reviewable items.");
             }
             if (piiCount > 0)
             {
                 warnings.Add($"Detected {piiCount} potential personal-information field(s) (e.g. email/name/phone). They are excluded by default for research privacy.");
+            }
+
+            string? structureWarning = null;
+            if (questions.Count == 0)
+            {
+                structureWarning = !string.IsNullOrWhiteSpace(payload.FormStructureError)
+                    ? $"{responses.Count} response(s) were retrieved, but the questionnaire structure could not be loaded: {payload.FormStructureError}"
+                    : responses.Count > 0
+                        ? $"{responses.Count} response(s) were retrieved, but no questionnaire questions were returned. Retry retrieving the questions, verify your Google Forms permissions, or import from a linked Google Sheet instead."
+                        : "No readable questions were found in this Google Form. Add questions in Google Forms or import from a response spreadsheet instead.";
+                warnings.Add(structureWarning);
             }
 
             return new GoogleFormImportPreviewResult(
@@ -160,7 +185,12 @@ public sealed partial class GoogleFormsAndSheetsService(
                 DetectedPiiFieldCount: piiCount,
                 Questions: questions,
                 Warnings: warnings,
-                ErrorMessage: null);
+                ErrorMessage: null,
+                RevisionId: payload.RevisionId,
+                LinkedSheetId: payload.LinkedSheetId,
+                Sections: payload.Sections,
+                GuidanceItems: payload.GuidanceItems,
+                StructureRetrievalWarning: structureWarning);
         }
         catch (OperationCanceledException)
         {
@@ -189,16 +219,38 @@ public sealed partial class GoogleFormsAndSheetsService(
         {
             var token = await googleOAuth.GetValidAccessTokenAsync(GoogleScopeSelection.FormsReadOnly, cancellationToken).ConfigureAwait(false);
             var connStatus = await googleOAuth.GetConnectionStatusAsync(cancellationToken).ConfigureAwait(false);
-            var (title, description, parsedQuestions, warnings, remoteResponses) = await FetchFormPayloadAsync(formId, token, cancellationToken).ConfigureAwait(false);
+            var payload = await FetchFormPayloadAsync(formId, token, cancellationToken).ConfigureAwait(false);
+            var title = payload.Title;
+            var description = payload.Description;
+            var parsedQuestions = payload.Questions;
+            var warnings = payload.Warnings;
+            var remoteResponses = request.IncludeResponses ? payload.Responses : [];
 
-            var selectedQuestions = parsedQuestions
+            if (parsedQuestions.Count == 0)
+            {
+                var msg = payload.Responses.Count > 0
+                    ? $"{payload.Responses.Count} response(s) were retrieved, but the questionnaire structure could not be loaded. Retry retrieving the questions, review your Google Forms permissions, or import from the linked Google Sheet instead."
+                    : "No questionnaire questions were retrieved from Google Forms. Empty questionnaires cannot be imported.";
+                return new TabularImportOutcome(false, null, 0, 0, 0, warnings, msg);
+            }
+
+            var afterPii = parsedQuestions
                 .Where(q => !(request.ExcludeDetectedPiiFields && q.IsPotentialPiiField))
+                .ToList();
+            if (afterPii.Count == 0)
+            {
+                return new TabularImportOutcome(false, null, 0, 0, 0, warnings,
+                    "All detected questions were excluded by the personal-information filter. Uncheck PII exclusion or select eligible questions to import.");
+            }
+
+            var selectedQuestions = afterPii
                 .Where(q => request.ExcludedExternalQuestionIds is null || !request.ExcludedExternalQuestionIds.Contains(q.ExternalQuestionId))
                 .ToList();
 
             if (selectedQuestions.Count == 0)
             {
-                return new TabularImportOutcome(false, null, 0, 0, 0, warnings, "No questions remained selected for import.");
+                return new TabularImportOutcome(false, null, 0, 0, 0, warnings,
+                    "No questions are currently selected. Select at least one question before importing.");
             }
 
             var utcNow = timeProvider.GetUtcNow().UtcDateTime;
@@ -213,25 +265,41 @@ public sealed partial class GoogleFormsAndSheetsService(
             }
             else
             {
-                var finalTitle = string.IsNullOrWhiteSpace(request.OverrideTitle) ? title : request.OverrideTitle.Trim();
-                questionnaire = new ResearchQuestionnaire
+                // Duplicate prevention: reuse an existing active Google Forms questionnaire in this workspace with the same stable Form ID.
+                var existingSameForm = await db.ResearchQuestionnaires
+                    .Where(q => q.WorkspaceId == request.WorkspaceId && q.ResearcherId == researcherId &&
+                                q.SourceType == DatasetSourceType.GoogleForms && q.ExternalResourceId == formId)
+                    .Select(q => q.Id)
+                    .FirstOrDefaultAsync(cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (existingSameForm != Guid.Empty)
                 {
-                    Id = Guid.NewGuid(),
-                    WorkspaceId = request.WorkspaceId,
-                    ResearcherId = researcherId,
-                    Title = Truncate(finalTitle, ResearchQuestionnaire.MaxTitleLength)!,
-                    Description = Truncate(description, ResearchQuestionnaire.MaxDescriptionLength),
-                    Status = QuestionnaireStatus.Active,
-                    SourceType = DatasetSourceType.GoogleForms,
-                    DatasetRevision = 0,
-                    ExternalResourceId = formId,
-                    ExternalResourceUrl = $"https://docs.google.com/forms/d/{formId}/edit",
-                    ConnectedGoogleAccountEmail = connStatus.ConnectedEmail,
-                    IsSharedExternalResource = request.IsSharedResource,
-                    CreatedUtc = utcNow,
-                    UpdatedUtc = utcNow
-                };
-                db.ResearchQuestionnaires.Add(questionnaire);
+                    questionnaire = await LoadQuestionnaireGraphAsync(db, request.WorkspaceId, researcherId, existingSameForm, cancellationToken).ConfigureAwait(false)
+                        ?? throw new UnauthorizedAccessException("Existing questionnaire not found or unauthorized.");
+                }
+                else
+                {
+                    var finalTitle = string.IsNullOrWhiteSpace(request.OverrideTitle) ? title : request.OverrideTitle.Trim();
+                    questionnaire = new ResearchQuestionnaire
+                    {
+                        Id = Guid.NewGuid(),
+                        WorkspaceId = request.WorkspaceId,
+                        ResearcherId = researcherId,
+                        Title = Truncate(finalTitle, ResearchQuestionnaire.MaxTitleLength)!,
+                        Description = Truncate(description, ResearchQuestionnaire.MaxDescriptionLength),
+                        Status = QuestionnaireStatus.Active,
+                        SourceType = DatasetSourceType.GoogleForms,
+                        DatasetRevision = 0,
+                        ExternalResourceId = formId,
+                        ExternalResourceUrl = $"https://docs.google.com/forms/d/{formId}/edit",
+                        ConnectedGoogleAccountEmail = connStatus.ConnectedEmail,
+                        IsSharedExternalResource = request.IsSharedResource,
+                        CreatedUtc = utcNow,
+                        UpdatedUtc = utcNow
+                    };
+                    db.ResearchQuestionnaires.Add(questionnaire);
+                }
             }
 
             // Upsert questions by stable ExternalQuestionId (preserving existing mappings and stable GUIDs!).
@@ -919,8 +987,19 @@ public sealed partial class GoogleFormsAndSheetsService(
         return (added, updated, protectedOverrides, warningCount);
     }
 
-    private async Task<(string Title, string? Description, List<GoogleFormQuestionPreviewDto> Questions, List<string> Warnings, List<RemoteResponseRecord> Responses)>
-        FetchFormPayloadAsync(string formId, string accessToken, CancellationToken ct)
+    private sealed record FetchedFormPayload(
+        string Title,
+        string? Description,
+        string? RevisionId,
+        string? LinkedSheetId,
+        List<string> Sections,
+        List<string> GuidanceItems,
+        List<GoogleFormQuestionPreviewDto> Questions,
+        List<string> Warnings,
+        List<RemoteResponseRecord> Responses,
+        string? FormStructureError);
+
+    private async Task<FetchedFormPayload> FetchFormPayloadAsync(string formId, string accessToken, CancellationToken ct)
     {
         if (UseJavaBackendProxy && javaBackendOptions!.TryGetValidatedBaseUri(out var baseUri, out _))
         {
@@ -929,16 +1008,25 @@ public sealed partial class GoogleFormsAndSheetsService(
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
             var formEl = root.TryGetProperty("form", out var f) ? f : root;
-            var (title, description, questions, warnings) = ParseFormStructure(formEl);
+            var parsed = ParseFormStructure(formEl);
+            var revisionId = root.TryGetProperty("revisionId", out var rv) && !string.IsNullOrWhiteSpace(rv.GetString())
+                ? rv.GetString() : parsed.RevisionId;
+            var linkedSheetId = root.TryGetProperty("linkedSheetId", out var ls) && !string.IsNullOrWhiteSpace(ls.GetString())
+                ? ls.GetString() : parsed.LinkedSheetId;
+            var formStructureError = root.TryGetProperty("formStructureError", out var fse) ? fse.GetString() : null;
             var responses = root.TryGetProperty("responses", out var respArr)
                 ? ParseFormResponsesArray(respArr)
                 : [];
-            return (title, description, questions, warnings, responses);
+            return new FetchedFormPayload(
+                parsed.Title, parsed.Description, revisionId, linkedSheetId,
+                parsed.Sections, parsed.GuidanceItems, parsed.Questions, parsed.Warnings, responses, formStructureError);
         }
 
-        var (directTitle, directDescription, directQuestions, directWarnings) = await FetchFormStructureAsync(formId, accessToken, ct).ConfigureAwait(false);
+        var direct = await FetchFormStructureAsync(formId, accessToken, ct).ConfigureAwait(false);
         var directResponses = await FetchAllFormResponsesAsync(formId, accessToken, ct).ConfigureAwait(false);
-        return (directTitle, directDescription, directQuestions, directWarnings, directResponses);
+        return new FetchedFormPayload(
+            direct.Title, direct.Description, direct.RevisionId, direct.LinkedSheetId,
+            direct.Sections, direct.GuidanceItems, direct.Questions, direct.Warnings, directResponses, null);
     }
 
     private async Task<(string Title, List<GoogleSheetTabDto> Tabs, GoogleSheetTabDto? SelectedTab, List<List<string>> Rows)>
@@ -980,7 +1068,7 @@ public sealed partial class GoogleFormsAndSheetsService(
         return (directTitle, directTabs, directTab, directRows);
     }
 
-    private async Task<(string Title, string? Description, List<GoogleFormQuestionPreviewDto> Questions, List<string> Warnings)>
+    private async Task<(string Title, string? Description, string? RevisionId, string? LinkedSheetId, List<string> Sections, List<string> GuidanceItems, List<GoogleFormQuestionPreviewDto> Questions, List<string> Warnings)>
         FetchFormStructureAsync(string formId, string accessToken, CancellationToken ct)
     {
         var json = await SendGoogleGetAsync($"{FormsApiBase}/{Uri.EscapeDataString(formId)}", accessToken, ct).ConfigureAwait(false);
@@ -988,42 +1076,76 @@ public sealed partial class GoogleFormsAndSheetsService(
         return ParseFormStructure(doc.RootElement);
     }
 
-    private static (string Title, string? Description, List<GoogleFormQuestionPreviewDto> Questions, List<string> Warnings)
+    private static (string Title, string? Description, string? RevisionId, string? LinkedSheetId, List<string> Sections, List<string> GuidanceItems, List<GoogleFormQuestionPreviewDto> Questions, List<string> Warnings)
         ParseFormStructure(JsonElement root)
     {
-
         var title = "Untitled Google Form";
         string? description = null;
-        if (root.TryGetProperty("info", out var info))
+        if (root.TryGetProperty("info", out var info) && info.ValueKind == JsonValueKind.Object)
         {
             if (info.TryGetProperty("title", out var t) && !string.IsNullOrWhiteSpace(t.GetString())) title = t.GetString()!.Trim();
+            else if (info.TryGetProperty("documentTitle", out var dt) && !string.IsNullOrWhiteSpace(dt.GetString())) title = dt.GetString()!.Trim();
             if (info.TryGetProperty("description", out var d)) description = d.GetString();
         }
 
+        var revisionId = root.TryGetProperty("revisionId", out var rv) ? rv.GetString() : null;
+        var linkedSheetId = root.TryGetProperty("linkedSheetId", out var ls) ? ls.GetString() : null;
+
         var questions = new List<GoogleFormQuestionPreviewDto>();
         var warnings = new List<string>();
+        var sections = new List<string>();
+        var guidanceItems = new List<string>();
         var currentSection = "Section 1";
+        var nonQuestionMediaCount = 0;
 
         if (root.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
         {
             foreach (var item in items.EnumerateArray())
             {
                 var itemTitle = item.TryGetProperty("title", out var it) ? it.GetString()?.Trim() ?? string.Empty : string.Empty;
+                var itemDesc = item.TryGetProperty("description", out var idesc) ? idesc.GetString()?.Trim() : null;
 
-                if (item.TryGetProperty("pageBreakItem", out _))
+                if (item.TryGetProperty("pageBreakItem", out _) || item.TryGetProperty("sectionHeaderItem", out _))
                 {
-                    if (!string.IsNullOrWhiteSpace(itemTitle)) currentSection = itemTitle;
+                    if (!string.IsNullOrWhiteSpace(itemTitle))
+                    {
+                        currentSection = itemTitle;
+                        if (!sections.Contains(currentSection, StringComparer.OrdinalIgnoreCase))
+                            sections.Add(currentSection);
+                    }
+                    if (!string.IsNullOrWhiteSpace(itemDesc))
+                    {
+                        guidanceItems.Add($"{currentSection}: {itemDesc}");
+                    }
+                    continue;
+                }
+
+                if (item.TryGetProperty("textItem", out _))
+                {
+                    var text = string.IsNullOrWhiteSpace(itemDesc) ? itemTitle : $"{itemTitle}: {itemDesc}";
+                    if (!string.IsNullOrWhiteSpace(text)) guidanceItems.Add(text);
+                    continue;
+                }
+
+                if (item.TryGetProperty("imageItem", out _) || item.TryGetProperty("videoItem", out _))
+                {
+                    nonQuestionMediaCount++;
                     continue;
                 }
 
                 if (item.TryGetProperty("questionItem", out var qItem) && qItem.TryGetProperty("question", out var qObj))
                 {
+                    if (!sections.Contains(currentSection, StringComparer.OrdinalIgnoreCase))
+                        sections.Add(currentSection);
                     questions.Add(ParseSingleGoogleQuestion(qObj, itemTitle, currentSection, externalGroupTitle: null));
                 }
                 else if (item.TryGetProperty("questionGroupItem", out var groupItem) &&
                          groupItem.TryGetProperty("questions", out var groupQuestions) &&
                          groupQuestions.ValueKind == JsonValueKind.Array)
                 {
+                    if (!sections.Contains(currentSection, StringComparer.OrdinalIgnoreCase))
+                        sections.Add(currentSection);
+
                     // Expand grid questions into mapped variables while preserving parent grid title!
                     var gridOptions = new List<string>();
                     var gridType = QuestionnaireQuestionType.SingleChoice;
@@ -1068,7 +1190,12 @@ public sealed partial class GoogleFormsAndSheetsService(
             }
         }
 
-        return (title, description, questions, warnings);
+        if (nonQuestionMediaCount > 0)
+        {
+            warnings.Add($"{nonQuestionMediaCount} non-question media item(s) (image/video) were excluded from analytical variables.");
+        }
+
+        return (title, description, revisionId, linkedSheetId, sections, guidanceItems, questions, warnings);
     }
 
     private static GoogleFormQuestionPreviewDto ParseSingleGoogleQuestion(
@@ -1146,11 +1273,14 @@ public sealed partial class GoogleFormsAndSheetsService(
             isUnsupported = true;
             unsupportedNote = "Google Forms timeQuestion preserved as open-ended text.";
         }
-        else if (qObj.TryGetProperty("ratingQuestion", out _))
+        else if (qObj.TryGetProperty("ratingQuestion", out var rq))
         {
             mappedType = QuestionnaireQuestionType.LikertScale;
             scaleMin = 1;
-            scaleMax = 5;
+            scaleMax = rq.TryGetProperty("ratingScaleLevel", out var rsl) && rsl.TryGetInt32(out var maxRating) && maxRating is >= 2 and <= 10
+                ? maxRating
+                : 5;
+            for (var n = scaleMin.Value; n <= scaleMax.Value; n++) options.Add(n.ToString(CultureInfo.InvariantCulture));
         }
         else
         {

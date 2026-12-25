@@ -349,7 +349,12 @@ public sealed record GoogleFormImportPreviewResult(
     int DetectedPiiFieldCount,
     IReadOnlyList<GoogleFormQuestionPreviewDto> Questions,
     IReadOnlyList<string> Warnings,
-    string? ErrorMessage);
+    string? ErrorMessage,
+    string? RevisionId = null,
+    string? LinkedSheetId = null,
+    IReadOnlyList<string>? Sections = null,
+    IReadOnlyList<string>? GuidanceItems = null,
+    string? StructureRetrievalWarning = null);
 
 public sealed record CommitGoogleFormImportRequest(
     Guid WorkspaceId,
@@ -359,7 +364,8 @@ public sealed record CommitGoogleFormImportRequest(
     bool ExcludeDetectedPiiFields,
     IReadOnlySet<string>? ExcludedExternalQuestionIds,
     string? ContributorLabel = null,
-    bool IsSharedResource = false);
+    bool IsSharedResource = false,
+    bool IncludeResponses = true);
 
 // ==================== GOOGLE SHEETS IMPORT & PREVIEW ====================
 

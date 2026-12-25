@@ -273,6 +273,9 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
             NewQuestionnaireTitle = string.Empty;
             NewQuestionnaireDescription = string.Empty;
             await RefreshListAndSelectAsync(created.Id);
+            IsAddDataPanelOpen = false;
+            PrimarySectionIndex = 0;
+            QuestionnaireSubModeIndex = 1;
             ActiveTabIndex = 0;
             _notifications.ShowSuccess("Questionnaire created", $"Created \"{created.Title}\".");
         }, "Creating questionnaire…", "Could not create questionnaire.", _logger);
@@ -623,7 +626,9 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
             }
 
             PendingImport = null;
+            IsAddDataPanelOpen = false;
             await RefreshListAndSelectAsync(outcome.QuestionnaireId.Value);
+            PrimarySectionIndex = 1;
             ActiveTabIndex = 2;
             _notifications.ShowSuccess("Dataset imported",
                 $"Imported {outcome.RespondentsImported} respondent(s) and {outcome.QuestionsCreated} new variable(s).");
@@ -637,9 +642,13 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
         PendingImport = null;
         PendingGoogleFormPreview = null;
         PendingGoogleSheetPreview = null;
+        SelectableGoogleFormQuestions.Clear();
+        GoogleFormPreviewQuestions.Clear();
         ImportColumns.Clear();
         ImportWarnings.Clear();
-        ActiveTabIndex = 0;
+        IsAddDataPanelOpen = false;
+        ActiveAddDataFlow = "Choose";
+        RecomputeGoogleSelectionSummary();
     }
 
     // ==================== PHASE 2: GOOGLE OAUTH, FORMS, SHEETS, SYNC & QUESTIONNAIRE DOC EXTRACTION ====================
@@ -728,6 +737,7 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
             PendingGoogleFormPreview = preview;
             GoogleFormPreviewQuestions.Clear();
             foreach (var q in preview.Questions) GoogleFormPreviewQuestions.Add(q);
+            PopulateSelectableGoogleQuestions(preview);
             GooglePreviewWarnings.Clear();
             foreach (var w in preview.Warnings) GooglePreviewWarnings.Add(w);
             ErrorMessage = null;
@@ -738,19 +748,33 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
     private async Task CommitGoogleFormImportAsync()
     {
         if (!_loadedWorkspaceId.HasValue || PendingGoogleFormPreview is null || IsWorkspaceArchived) return;
+        RecomputeGoogleSelectionSummary();
+        if (SelectedGoogleQuestionCount == 0)
+        {
+            ErrorMessage = GoogleFormImportValidationMessage ?? "Select at least one question before importing.";
+            return;
+        }
+
         _importCts?.Cancel();
         _importCts = new CancellationTokenSource();
         await RunBusyAsync(async () =>
         {
+            var excludedIds = SelectableGoogleFormQuestions
+                .Where(q => !q.IsSelected)
+                .Select(q => q.ExternalQuestionId)
+                .ToHashSet(StringComparer.Ordinal);
+
+            var expectedTitle = PendingGoogleFormPreview.Title ?? "Imported Google Form";
             var outcome = await _googleDataService.CommitGoogleFormImportAsync(new CommitGoogleFormImportRequest(
                 WorkspaceId: _loadedWorkspaceId.Value,
                 FormUrlOrId: PendingGoogleFormPreview.FormId!,
                 TargetExistingQuestionnaireId: ImportAppendToActive ? ActiveQuestionnaire?.Id : null,
                 OverrideTitle: null,
                 ExcludeDetectedPiiFields: GoogleExcludePii,
-                ExcludedExternalQuestionIds: null,
+                ExcludedExternalQuestionIds: excludedIds,
                 ContributorLabel: string.IsNullOrWhiteSpace(ContributorLabelInput) ? null : ContributorLabelInput.Trim(),
-                IsSharedResource: IsSharedTeamResource), _importCts.Token);
+                IsSharedResource: IsSharedTeamResource,
+                IncludeResponses: GoogleImportIncludeResponses), _importCts.Token);
 
             if (!outcome.Succeeded || !outcome.QuestionnaireId.HasValue)
             {
@@ -760,10 +784,21 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
 
             PendingGoogleFormPreview = null;
             GoogleFormPreviewQuestions.Clear();
+            SelectableGoogleFormQuestions.Clear();
             await RefreshListAndSelectAsync(outcome.QuestionnaireId.Value);
-            ActiveTabIndex = 2;
+
+            LastImportedQuestionnaireTitle = ActiveQuestionnaire?.Title ?? expectedTitle;
+            LastImportedQuestionCount = ActiveQuestionnaire?.Questions.Count ?? outcome.QuestionsCreated;
+            LastImportedResponseCount = ActiveQuestionnaire?.Respondents.Count ?? outcome.RespondentsImported;
+            LastImportedDatasetStatus = LastImportedResponseCount > 0
+                ? $"Dataset ready ({LastImportedResponseCount} response(s))"
+                : "Structure imported (0 responses — ready for response collection or sync)";
+            ActiveAddDataFlow = "GoogleFormsComplete";
+            IsAddDataPanelOpen = true;
+            RecomputeGoogleSelectionSummary();
+
             _notifications.ShowSuccess("Google Form imported",
-                $"Imported {outcome.QuestionsCreated} question(s) and {outcome.RespondentsImported} response(s).");
+                $"Imported \"{LastImportedQuestionnaireTitle}\" ({LastImportedQuestionCount} question(s), {LastImportedResponseCount} response(s)).");
         }, "Importing Google Form dataset…", "Google Form import failed.", _logger);
     }
 
@@ -848,7 +883,9 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
             }
 
             PendingGoogleSheetPreview = null;
+            IsAddDataPanelOpen = false;
             await RefreshListAndSelectAsync(outcome.QuestionnaireId.Value);
+            PrimarySectionIndex = 1;
             ActiveTabIndex = 2;
             _notifications.ShowSuccess("Google Sheet imported",
                 $"Imported {outcome.RespondentsImported} row(s) and {outcome.QuestionsCreated} variable(s).");
@@ -924,6 +961,7 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
         GoogleStatusText = status.StatusMessage ?? GoogleOAuthOptions.GetDisplayLabel(status.State);
         OnPropertyChanged(nameof(CanConnectGoogleDirectly));
         OnPropertyChanged(nameof(IsGoogleAccountLinkingRequired));
+        OnPropertyChanged(nameof(CompactGoogleConnectionText));
     }
 
     private async Task LoadForActiveWorkspaceAsync()
@@ -996,6 +1034,7 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
             Revisions.Clear();
             DatasetSummaryLine = "No questionnaires in this workspace yet.";
         }
+        RefreshDashboardKpis();
     }
 
     private async Task RefreshListOnlyAsync(Guid currentId)
@@ -1053,6 +1092,7 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
             ? $"Last synced {detail.LastSyncedUtc.Value.ToLocalTime():yyyy-MM-dd HH:mm} ({detail.LastSyncStatus ?? "Synced"})" +
               (string.IsNullOrWhiteSpace(detail.LastSyncError) ? string.Empty : $" — {detail.LastSyncError}")
             : string.Empty;
+        RefreshDashboardKpis();
         RebuildIndividualAnswerForm(null);
         SelectedMappingQuestion ??= Questions.FirstOrDefault();
         LoadMappingStateForQuestion(SelectedMappingQuestion);

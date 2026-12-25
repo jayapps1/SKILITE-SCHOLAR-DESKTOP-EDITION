@@ -19,7 +19,7 @@
             <Border Style="{StaticResource Card}" Padding="32"
                     Visibility="{Binding IsWorkspaceMissing, Converter={StaticResource BoolToVisibility}}">
                 <controls:EmptyState Glyph="&#xE8B7;" Title="No workspace selected"
-                                     Description="Select or create a research workspace to build questionnaires, enter survey responses, and import Excel/CSV datasets.">
+                                     Description="Select or create a research workspace to build questionnaires, enter survey responses, and import research datasets.">
                     <Button Style="{StaticResource Button.Primary}" Content="Go to Workspaces"
                             Command="{Binding OpenWorkspacesCommand}" />
                 </controls:EmptyState>
@@ -31,139 +31,528 @@
                                   Message="Restore this workspace from Workspaces before modifying questionnaires or datasets."
                                   Visibility="{Binding IsWorkspaceArchived, Converter={StaticResource BoolToVisibility}}" />
 
-                <controls:InfoBar Severity="Error" Margin="0,0,0,14" Title="Workbench notice"
+                <controls:InfoBar Severity="Error" Margin="0,0,0,14" Title="Import &amp; Data Notice"
                                   Message="{Binding ErrorMessage}"
                                   Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}">
                     <Button Style="{StaticResource Button.Secondary}" Content="Dismiss" Command="{Binding ClearErrorCommand}" />
                 </controls:InfoBar>
 
-                <!-- Primary Actions & Active Questionnaire Selector -->
-                <Border Style="{StaticResource Card}" Margin="0,0,0,16">
-                    <StackPanel>
-                        <WrapPanel Margin="0,0,0,10">
-                            <Button Style="{StaticResource Button.Primary}" Content="Create Questionnaire"
-                                    Command="{Binding CreateQuestionnaireCommand}" IsEnabled="{Binding IsEditable}" Margin="0,0,8,6" />
-                            <Button Style="{StaticResource Button.Secondary}" Content="Connect Google Forms / Sheets"
-                                    Command="{Binding SelectTabCommand}" CommandParameter="5" IsEnabled="{Binding IsEditable}" Margin="0,0,8,6" />
-                            <Button Style="{StaticResource Button.Secondary}" Content="Import Questionnaire Doc (PDF/DOCX)"
-                                    Command="{Binding ImportQuestionnaireDocumentCommand}" IsEnabled="{Binding IsEditable}" Margin="0,0,8,6" />
-                            <Button Style="{StaticResource Button.Secondary}" Content="Import Excel (.xlsx)"
-                                    Command="{Binding ImportExcelCommand}" IsEnabled="{Binding IsEditable}" Margin="0,0,8,6" />
-                            <Button Style="{StaticResource Button.Secondary}" Content="Import CSV (.csv)"
-                                    Command="{Binding ImportCsvCommand}" IsEnabled="{Binding IsEditable}" Margin="0,0,8,6" />
-                            <Button Style="{StaticResource Button.Primary}" Content="Refresh Responses"
-                                    Command="{Binding RefreshConnectedResponsesCommand}" IsEnabled="{Binding IsEditable}"
-                                    Visibility="{Binding CanRefreshConnectedResponses, Converter={StaticResource BoolToVisibility}}" Margin="0,0,8,6" />
-                            <Button Style="{StaticResource Button.Secondary}" Content="Enter Responses"
-                                    Command="{Binding SelectTabCommand}" CommandParameter="1" Margin="0,0,8,6" />
-                            <Button Style="{StaticResource Button.Secondary}" Content="View Dataset"
-                                    Command="{Binding SelectTabCommand}" CommandParameter="2" Margin="0,0,0,6" />
+                <!-- Simplified Top Toolbar: Compact Google Indicator + Prominent Add Data Button -->
+                <Border Style="{StaticResource Card.Compact}" Margin="0,0,0,14">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Primary 3-Section Navigation -->
+                        <WrapPanel VerticalAlignment="Center">
+                            <Button Style="{StaticResource Button.Secondary}" Content="Questionnaires"
+                                    Command="{Binding SelectPrimarySectionCommand}" CommandParameter="0" Margin="0,0,8,0" />
+                            <Button Style="{StaticResource Button.Secondary}" Content="Datasets"
+                                    Command="{Binding SelectPrimarySectionCommand}" CommandParameter="1" Margin="0,0,8,0" />
+                            <Button Style="{StaticResource Button.Secondary}" Content="Research Mapping"
+                                    Command="{Binding SelectPrimarySectionCommand}" CommandParameter="2" Margin="0,0,14,0" />
+
+                            <!-- Compact Google Connection Indicator + Manage Link -->
+                            <Border Style="{StaticResource Badge.Info}" VerticalAlignment="Center" Margin="0,0,6,0"
+                                    ToolTip="{Binding GoogleStatusText}">
+                                <TextBlock Text="{Binding CompactGoogleConnectionText}" FontWeight="SemiBold" />
+                            </Border>
+                            <Button Style="{StaticResource Button.Subtle}" Content="Manage Connection" Padding="6,3"
+                                    Command="{Binding OpenGoogleSettingsCommand}" VerticalAlignment="Center" />
                         </WrapPanel>
 
-                        <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,10">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center">
-                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
-                                        <Border Style="{StaticResource Badge.Info}" Margin="0,0,8,0" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding GoogleStatusBadgeText}" FontWeight="SemiBold" />
-                                        </Border>
-                                        <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding GoogleStatusText}" TextWrapping="Wrap" VerticalAlignment="Center" />
-                                    </StackPanel>
-                                    <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding SyncStatusSummary}"
-                                               Visibility="{Binding SyncStatusSummary, Converter={StaticResource NullToVisibility}}" />
-                                </StackPanel>
-                                <WrapPanel Grid.Column="1" VerticalAlignment="Center">
-                                    <Button Style="{StaticResource Button.Primary}" Content="Link Account in Settings" Padding="10,4" Margin="8,0,0,0"
-                                            Command="{Binding OpenGoogleSettingsCommand}"
-                                            Visibility="{Binding IsGoogleAccountLinkingRequired, Converter={StaticResource BoolToVisibility}}" />
-                                    <Button Style="{StaticResource Button.Primary}" Content="Connect Google Account" Padding="10,4" Margin="8,0,0,0"
-                                            Command="{Binding SignInWithGoogleCommand}" IsEnabled="{Binding CanConnectGoogleDirectly}"
-                                            Visibility="{Binding CanConnectGoogleDirectly, Converter={StaticResource BoolToVisibility}}" />
-                                    <Button Style="{StaticResource Button.Secondary}" Content="Test Connection" Padding="10,4" Margin="8,0,0,0"
-                                            Command="{Binding TestGoogleConnectionCommand}"
-                                            Visibility="{Binding IsGoogleConnected, Converter={StaticResource BoolToVisibility}}" />
-                                    <Button Style="{StaticResource Button.Secondary}" Content="Disconnect" Padding="10,4" Margin="8,0,0,0"
-                                            Command="{Binding DisconnectGoogleCommand}"
-                                            Visibility="{Binding IsGoogleConnected, Converter={StaticResource BoolToVisibility}}" />
-                                    <Button Style="{StaticResource Button.Secondary}" Content="Google Settings" Padding="10,4" Margin="8,0,0,0"
-                                            Command="{Binding OpenGoogleSettingsCommand}" />
-                                </WrapPanel>
-                            </Grid>
-                        </Border>
+                        <WrapPanel Grid.Column="1" VerticalAlignment="Center">
+                            <Button Style="{StaticResource Button.Primary}" Content="+ Add Data"
+                                    Command="{Binding OpenAddDataCommand}" IsEnabled="{Binding IsEditable}" />
+                        </WrapPanel>
+                    </Grid>
+                </Border>
 
-                        <Grid>
+                <ProgressBar IsIndeterminate="True" Height="3" Margin="0,0,0,12"
+                             Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
+
+                <!-- Workspace Summary KPI Strip -->
+                <controls:ResponsiveUniformGrid MinItemWidth="200" MaxColumns="4" Spacing="12" Margin="0,0,0,16">
+                    <Border Style="{StaticResource Card.Compact}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.Caption}" Text="Total Questionnaires" />
+                            <TextBlock Style="{StaticResource Text.PageTitle}" FontSize="22" Text="{Binding TotalQuestionnairesCount}" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card.Compact}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.Caption}" Text="Collected Responses" />
+                            <TextBlock Style="{StaticResource Text.PageTitle}" FontSize="22" Text="{Binding TotalCollectedResponsesCount}" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card.Compact}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.Caption}" Text="Available Datasets" />
+                            <TextBlock Style="{StaticResource Text.PageTitle}" FontSize="22" Text="{Binding AvailableDatasetsCount}" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card.Compact}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.Caption}" Text="Mapped Variables (Active)" />
+                            <TextBlock Style="{StaticResource Text.PageTitle}" FontSize="22" Text="{Binding MappedVariablesCount}" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </Border>
+                </controls:ResponsiveUniformGrid>
+
+                <!-- ==================== UNIFIED ADD DATA GUIDED PANEL ==================== -->
+                <Border Style="{StaticResource Card}" Margin="0,0,0,18"
+                        Visibility="{Binding IsAddDataPanelOpen, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,10">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <WrapPanel VerticalAlignment="Center">
-                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Active Questionnaire:" VerticalAlignment="Center" Margin="0,0,8,4" />
-                                <ComboBox MinWidth="260" MaxWidth="420" ItemsSource="{Binding Questionnaires}" SelectedItem="{Binding SelectedQuestionnaireSummary}" Margin="0,0,12,4">
-                                    <ComboBox.ItemTemplate>
-                                        <DataTemplate>
-                                            <TextBlock>
-                                                <Run Text="{Binding Title, Mode=OneWay}" FontWeight="SemiBold" />
-                                                <Run Text=" (" />
-                                                <Run Text="{Binding QuestionCount, Mode=OneWay}" />
-                                                <Run Text=" Q, " />
-                                                <Run Text="{Binding RespondentCount, Mode=OneWay}" />
-                                                <Run Text=" R)" />
-                                            </TextBlock>
-                                        </DataTemplate>
-                                    </ComboBox.ItemTemplate>
-                                </ComboBox>
-                                <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding DatasetSummaryLine}" VerticalAlignment="Center" Margin="0,0,12,4" />
-                            </WrapPanel>
-                            <Button Grid.Column="1" Style="{StaticResource Button.Secondary}" Content="Delete"
-                                    Command="{Binding DeleteQuestionnaireCommand}" IsEnabled="{Binding IsEditable}"
-                                    Visibility="{Binding HasSelectedQuestionnaire, Converter={StaticResource BoolToVisibility}}" />
+                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Add Research Data" VerticalAlignment="Center" />
+                            <Button Grid.Column="1" Style="{StaticResource Button.Secondary}" Content="Close" Command="{Binding CloseAddDataCommand}" />
                         </Grid>
 
-                        <TextBlock Style="{StaticResource Text.Caption}" Margin="0,8,0,0" TextWrapping="Wrap"
-                                   Text="Supports manual questionnaires, PDF/DOCX extraction, offline Excel/CSV import, authorized read-only Google Forms &amp; Google Sheets sync, multi-contributor team dataset merges, and objective mapping." />
-                    </StackPanel>
-                </Border>
+                        <!-- Step 0: Unified Source Chooser -->
+                        <StackPanel Visibility="{Binding IsAddDataChooserVisible, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,12" TextWrapping="Wrap"
+                                       Text="Choose how you want to add a questionnaire or dataset to this workspace." />
+                            <controls:ResponsiveUniformGrid MinItemWidth="240" MaxColumns="3" Spacing="12">
+                                <Border Style="{StaticResource Panel.Inset}">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.BodyStrong}" Text="Create Manually" Margin="0,0,0,4" />
+                                        <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,0,0,10"
+                                                   Text="Build a questionnaire and enter responses directly offline." />
+                                        <Button Style="{StaticResource Button.Secondary}" Content="Create Questionnaire" HorizontalAlignment="Left"
+                                                Command="{Binding SelectAddDataFlowCommand}" CommandParameter="Manual" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource Panel.Inset}">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.BodyStrong}" Text="Import Document (PDF / DOCX)" Margin="0,0,0,4" />
+                                        <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,0,0,10"
+                                                   Text="Extract structured questions from an existing survey document." />
+                                        <Button Style="{StaticResource Button.Secondary}" Content="Choose PDF / DOCX" HorizontalAlignment="Left"
+                                                Command="{Binding SelectAddDataFlowCommand}" CommandParameter="PdfDocx" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource Panel.Inset}">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.BodyStrong}" Text="Import Google Forms" Margin="0,0,0,4" />
+                                        <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,0,0,10"
+                                                   Text="Import questions and submitted responses with live sync." />
+                                        <Button Style="{StaticResource Button.Primary}" Content="Import Google Forms" HorizontalAlignment="Left"
+                                                Command="{Binding SelectAddDataFlowCommand}" CommandParameter="GoogleForms" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource Panel.Inset}">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.BodyStrong}" Text="Import Google Sheets" Margin="0,0,0,4" />
+                                        <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,0,0,10"
+                                                   Text="Import worksheet datasets from an authorized Google Sheet." />
+                                        <Button Style="{StaticResource Button.Secondary}" Content="Import Google Sheets" HorizontalAlignment="Left"
+                                                Command="{Binding SelectAddDataFlowCommand}" CommandParameter="GoogleSheets" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource Panel.Inset}">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.BodyStrong}" Text="Import Excel (.xlsx)" Margin="0,0,0,4" />
+                                        <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,0,0,10"
+                                                   Text="Import tabular survey responses from an offline Excel workbook." />
+                                        <Button Style="{StaticResource Button.Secondary}" Content="Browse Excel File" HorizontalAlignment="Left"
+                                                Command="{Binding SelectAddDataFlowCommand}" CommandParameter="Excel" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource Panel.Inset}">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.BodyStrong}" Text="Import CSV (.csv)" Margin="0,0,0,4" />
+                                        <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,0,0,10"
+                                                   Text="Import comma-separated survey data offline." />
+                                        <Button Style="{StaticResource Button.Secondary}" Content="Browse CSV File" HorizontalAlignment="Left"
+                                                Command="{Binding SelectAddDataFlowCommand}" CommandParameter="Csv" />
+                                    </StackPanel>
+                                </Border>
+                            </controls:ResponsiveUniformGrid>
+                        </StackPanel>
 
-                <!-- Workbench Mode Strip -->
-                <Border Style="{StaticResource Card.Compact}" Margin="0,0,0,16">
-                    <WrapPanel>
-                        <Button Style="{StaticResource Button.Secondary}" Content="1. Questionnaire Builder" Command="{Binding SelectTabCommand}" CommandParameter="0" Margin="0,0,8,4" />
-                        <Button Style="{StaticResource Button.Secondary}" Content="2. Enter Responses" Command="{Binding SelectTabCommand}" CommandParameter="1" Margin="0,0,8,4" />
-                        <Button Style="{StaticResource Button.Secondary}" Content="3. View Dataset &amp; Provenance" Command="{Binding SelectTabCommand}" CommandParameter="2" Margin="0,0,8,4" />
-                        <Button Style="{StaticResource Button.Secondary}" Content="4. Objective &amp; Section Mapping" Command="{Binding SelectTabCommand}" CommandParameter="3" Margin="0,0,8,4" />
-                        <Button Style="{StaticResource Button.Secondary}" Content="5. Google Forms &amp; Sheets" Command="{Binding SelectTabCommand}" CommandParameter="5" Margin="0,0,8,4" />
-                        <Button Style="{StaticResource Button.Secondary}" Content="Import Preview" Command="{Binding SelectTabCommand}" CommandParameter="4"
-                                Visibility="{Binding PendingImport, Converter={StaticResource NullToVisibility}}" Margin="0,0,0,4" />
-                    </WrapPanel>
-                </Border>
-
-                <!-- ==================== TAB 0: QUESTIONNAIRE BUILDER ==================== -->
-                <StackPanel Visibility="{Binding IsBuilderTab, Converter={StaticResource BoolToVisibility}}">
-                    <Border Style="{StaticResource Card}" Margin="0,0,0,16"
-                            Visibility="{Binding HasSelectedQuestionnaire, Converter={StaticResource InverseBoolToVisibility}}">
-                        <StackPanel IsEnabled="{Binding IsEditable}">
-                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Create Your First Research Questionnaire" Margin="0,0,0,8" />
-                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Questionnaire title *" />
+                        <!-- Flow A: Create Manual Questionnaire -->
+                        <StackPanel Visibility="{Binding IsAddDataManualVisible, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Style="{StaticResource Text.BodyStrong}" Text="Create Questionnaire Manually" Margin="0,0,0,8" />
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Questionnaire Title *" />
                             <TextBox Text="{Binding NewQuestionnaireTitle, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,10" />
                             <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Description (optional)" />
                             <TextBox Text="{Binding NewQuestionnaireDescription, UpdateSourceTrigger=PropertyChanged}"
                                      AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" VerticalContentAlignment="Top" Margin="0,0,0,12" />
-                            <Button Style="{StaticResource Button.Primary}" Content="Create Questionnaire"
-                                    Command="{Binding CreateQuestionnaireCommand}" HorizontalAlignment="Left" />
+                            <WrapPanel>
+                                <Button Style="{StaticResource Button.Primary}" Content="Create Questionnaire"
+                                        Command="{Binding CreateQuestionnaireCommand}" Margin="0,0,8,0" />
+                                <Button Style="{StaticResource Button.Secondary}" Content="Back"
+                                        Command="{Binding SelectAddDataFlowCommand}" CommandParameter="Choose" />
+                            </WrapPanel>
+                        </StackPanel>
+
+                        <!-- Flow B: Guided 4-Step Google Forms Import Wizard -->
+                        <StackPanel Visibility="{Binding IsAddDataGoogleFormsVisible, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Style="{StaticResource Text.BodyStrong}" Text="Guided Google Forms Import" Margin="0,0,0,4" />
+                            <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,10" TextWrapping="Wrap"
+                                       Text="Step 1: Paste an authorized Google Forms editor link (/forms/d/&lt;FORM_ID&gt;/edit) or Form ID, then preview and select the questions to import." />
+
+                            <!-- Disconnected Prompt inside Wizard -->
+                            <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,10"
+                                    Visibility="{Binding IsGoogleConnected, Converter={StaticResource InverseBoolToVisibility}}">
+                                <DockPanel LastChildFill="True">
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource Button.Primary}" Content="Connect in Settings"
+                                            Command="{Binding OpenGoogleSettingsCommand}" Margin="10,0,0,0" />
+                                    <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding GoogleStatusText}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                </DockPanel>
+                            </Border>
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox Text="{Binding GoogleFormUrlInput, UpdateSourceTrigger=PropertyChanged}"
+                                         AutomationProperties.Name="Google Forms link or Form ID" Margin="0,0,8,0" />
+                                <Button Grid.Column="1" Style="{StaticResource Button.Primary}" Content="Preview Form"
+                                        Command="{Binding PreviewGoogleFormCommand}" IsEnabled="{Binding IsNotBusy}" />
+                            </Grid>
+
+                            <!-- Step 2: Live Preview & Question Selection -->
+                            <StackPanel Visibility="{Binding PendingGoogleFormPreview, Converter={StaticResource NullToVisibility}}">
+                                <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,10">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.CardTitle}" Text="{Binding PendingGoogleFormPreview.Title}" TextWrapping="Wrap" />
+                                        <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding PendingGoogleFormPreview.Description}"
+                                                   TextWrapping="Wrap" Margin="0,2,0,6"
+                                                   Visibility="{Binding PendingGoogleFormPreview.Description, Converter={StaticResource NullToVisibility}}" />
+                                        <TextBlock Style="{StaticResource Text.Body}">
+                                            <Run Text="Detected Questions: " FontWeight="SemiBold" />
+                                            <Run Text="{Binding PendingGoogleFormPreview.QuestionCount, Mode=OneWay}" />
+                                            <Run Text="  ·  Selected: " FontWeight="SemiBold" />
+                                            <Run Text="{Binding SelectedGoogleQuestionCount, Mode=OneWay}" />
+                                            <Run Text="  ·  Responses: " FontWeight="SemiBold" />
+                                            <Run Text="{Binding PendingGoogleFormPreview.ResponseCount, Mode=OneWay}" />
+                                            <Run Text="  ·  Unsupported: " />
+                                            <Run Text="{Binding PendingGoogleFormPreview.UnsupportedQuestionCount, Mode=OneWay}" />
+                                            <Run Text="  ·  PII Fields: " />
+                                            <Run Text="{Binding PendingGoogleFormPreview.DetectedPiiFieldCount, Mode=OneWay}" />
+                                        </TextBlock>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Validation / Structure Recovery Banner -->
+                                <controls:InfoBar Severity="Warning" Margin="0,0,0,10" Title="Import Validation"
+                                                  Message="{Binding GoogleFormImportValidationMessage}"
+                                                  Visibility="{Binding GoogleFormImportValidationMessage, Converter={StaticResource NullToVisibility}}">
+                                    <WrapPanel>
+                                        <Button Style="{StaticResource Button.Secondary}" Content="Retry Preview" Margin="0,0,6,0"
+                                                Command="{Binding PreviewGoogleFormCommand}" />
+                                        <Button Style="{StaticResource Button.Primary}" Content="Use Linked Google Sheet" Margin="0,0,6,0"
+                                                Command="{Binding UseLinkedGoogleSheetFallbackCommand}"
+                                                Visibility="{Binding HasLinkedSheetFallback, Converter={StaticResource BoolToVisibility}}" />
+                                        <Button Style="{StaticResource Button.Secondary}" Content="Review Connection"
+                                                Command="{Binding OpenGoogleSettingsCommand}" />
+                                    </WrapPanel>
+                                </controls:InfoBar>
+
+                                <!-- Import Options -->
+                                <WrapPanel Margin="0,0,0,10">
+                                    <CheckBox Content="Import responses along with questions" IsChecked="{Binding GoogleImportIncludeResponses}" Margin="0,0,16,6" />
+                                    <CheckBox Content="Exclude detected personal-information fields (Email, Name, Phone)" IsChecked="{Binding GoogleExcludePii}" Margin="0,0,16,6" />
+                                    <CheckBox Content="Merge into active questionnaire" IsChecked="{Binding ImportAppendToActive}"
+                                              Visibility="{Binding HasSelectedQuestionnaire, Converter={StaticResource BoolToVisibility}}" Margin="0,0,0,6" />
+                                </WrapPanel>
+
+                                <!-- Expandable Selectable Question List -->
+                                <Expander Header="Review &amp; Select Retrieved Questions" IsExpanded="True" Margin="0,0,0,12">
+                                    <StackPanel Margin="0,8,0,0">
+                                        <WrapPanel Margin="0,0,0,8">
+                                            <Button Style="{StaticResource Button.Secondary}" Content="Select All Eligible" Padding="10,4" Margin="0,0,8,0"
+                                                    Command="{Binding SelectAllGoogleQuestionsCommand}" />
+                                            <Button Style="{StaticResource Button.Secondary}" Content="Deselect All" Padding="10,4"
+                                                    Command="{Binding DeselectAllGoogleQuestionsCommand}" />
+                                        </WrapPanel>
+
+                                        <ItemsControl ItemsSource="{Binding SelectableGoogleFormQuestions}" Focusable="False">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,6" Padding="10,8">
+                                                        <Grid>
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="Auto" />
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <CheckBox IsChecked="{Binding IsSelected}" VerticalAlignment="Top" Margin="0,2,10,0" />
+                                                            <StackPanel Grid.Column="1">
+                                                                <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding QuestionText}" TextWrapping="Wrap" />
+                                                                <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,2,0,0">
+                                                                    <Run Text="{Binding SectionTitle, Mode=OneWay}" />
+                                                                    <Run Text="  ·  " />
+                                                                    <Run Text="{Binding MappedQuestionType, Mode=OneWay}" />
+                                                                    <Run Text="  ·  " />
+                                                                    <Run Text="{Binding OptionSummary, Mode=OneWay}" />
+                                                                </TextBlock>
+                                                                <TextBlock Style="{StaticResource Text.Caption}" Foreground="{DynamicResource Brush.Warning}"
+                                                                           Text="{Binding UnsupportedTypeNote}" TextWrapping="Wrap"
+                                                                           Visibility="{Binding IsUnsupportedType, Converter={StaticResource BoolToVisibility}}" />
+                                                            </StackPanel>
+                                                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top">
+                                                                <Border Style="{StaticResource Badge.Warning}" Margin="6,0,0,0"
+                                                                        Visibility="{Binding IsPotentialPiiField, Converter={StaticResource BoolToVisibility}}">
+                                                                    <TextBlock Text="PII" FontWeight="SemiBold" />
+                                                                </Border>
+                                                            </StackPanel>
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </Expander>
+
+                                <WrapPanel>
+                                    <Button Style="{StaticResource Button.Primary}" Content="Confirm &amp; Import Google Form" Margin="0,0,8,0"
+                                            Command="{Binding CommitGoogleFormImportCommand}"
+                                            IsEnabled="{Binding CanConfirmGoogleFormImport}" />
+                                    <Button Style="{StaticResource Button.Secondary}" Content="Back"
+                                            Command="{Binding SelectAddDataFlowCommand}" CommandParameter="Choose" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <!-- Flow B-Complete: Step 4 Completion Summary -->
+                        <StackPanel Visibility="{Binding IsAddDataGoogleFormsCompleteVisible, Converter={StaticResource BoolToVisibility}}">
+                            <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.CardTitle}" Text="Google Form Import Complete" Margin="0,0,0,4" />
+                                    <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding LastImportedQuestionnaireTitle}" Margin="0,0,0,4" />
+                                    <TextBlock Style="{StaticResource Text.Body}">
+                                        <Run Text="Questions Imported: " FontWeight="SemiBold" />
+                                        <Run Text="{Binding LastImportedQuestionCount, Mode=OneWay}" />
+                                        <Run Text="  ·  Responses Imported: " FontWeight="SemiBold" />
+                                        <Run Text="{Binding LastImportedResponseCount, Mode=OneWay}" />
+                                    </TextBlock>
+                                    <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding LastImportedDatasetStatus}" Margin="0,4,0,0" />
+                                </StackPanel>
+                            </Border>
+                            <WrapPanel>
+                                <Button Style="{StaticResource Button.Primary}" Content="View Questionnaire" Margin="0,0,8,0"
+                                        Command="{Binding ViewImportedQuestionnaireCommand}" />
+                                <Button Style="{StaticResource Button.Secondary}" Content="View Dataset" Margin="0,0,8,0"
+                                        Command="{Binding ViewImportedDatasetCommand}" />
+                                <Button Style="{StaticResource Button.Secondary}" Content="Analyse Dataset" Margin="0,0,8,0"
+                                        Command="{Binding AnalyseActiveDatasetCommand}" />
+                                <Button Style="{StaticResource Button.Subtle}" Content="Done" Command="{Binding CloseAddDataCommand}" />
+                            </WrapPanel>
+                        </StackPanel>
+
+                        <!-- Flow C: Simplified Google Sheets Import -->
+                        <StackPanel Visibility="{Binding IsAddDataGoogleSheetsVisible, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Style="{StaticResource Text.BodyStrong}" Text="Import Google Sheets" Margin="0,0,0,4" />
+                            <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,10" TextWrapping="Wrap"
+                                       Text="Paste an authorized Google Sheets link, choose the worksheet, preview rows, and confirm import. Formula results are imported as static values." />
+
+                            <controls:InfoBar Severity="Info" Margin="0,0,0,10" Title="Spreadsheet-Derived Questionnaire"
+                                              Message="{Binding GoogleSheetSourceContextNote}"
+                                              Visibility="{Binding GoogleSheetSourceContextNote, Converter={StaticResource NullToVisibility}}" />
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox Text="{Binding GoogleSheetUrlInput, UpdateSourceTrigger=PropertyChanged}"
+                                         AutomationProperties.Name="Google Sheets link or Spreadsheet ID" Margin="0,0,8,0" />
+                                <Button Grid.Column="1" Style="{StaticResource Button.Primary}" Content="Preview Sheet"
+                                        Command="{Binding PreviewGoogleSheetCommand}" IsEnabled="{Binding IsNotBusy}" />
+                            </Grid>
+
+                            <WrapPanel Margin="0,0,0,10" Visibility="{Binding PendingGoogleSheetPreview, Converter={StaticResource NullToVisibility}}">
+                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Worksheet:" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <ComboBox MinWidth="220" ItemsSource="{Binding GoogleSheetTabs}" SelectedItem="{Binding SelectedGoogleSheetTab}" DisplayMemberPath="Title" Margin="0,0,12,0" />
+                                <TextBlock Style="{StaticResource Text.Caption}" VerticalAlignment="Center">
+                                    <Run Text="{Binding PendingGoogleSheetPreview.SpreadsheetTitle, Mode=OneWay}" FontWeight="SemiBold" />
+                                    <Run Text=" (" />
+                                    <Run Text="{Binding PendingGoogleSheetPreview.TabularPreview.TotalDataRowCount, Mode=OneWay}" />
+                                    <Run Text=" data row(s))" />
+                                </TextBlock>
+                            </WrapPanel>
+
+                            <Expander Header="Advanced Options (Range, Row ID &amp; Team Provenance)" IsExpanded="False" Margin="0,0,0,12">
+                                <controls:ResponsiveUniformGrid MinItemWidth="220" MaxColumns="3" Spacing="12" Margin="0,8,0,0">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Cell Range" />
+                                        <TextBox Text="{Binding GoogleSheetRangeInput, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Unique Row ID Column (for sync)" />
+                                        <TextBox Text="{Binding GoogleRowIdentityColumnInput, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Contributor Label" />
+                                        <TextBox Text="{Binding ContributorLabelInput, UpdateSourceTrigger=PropertyChanged}" MinWidth="220" />
+                                    </StackPanel>
+                                    <CheckBox Content="Shared team resource" IsChecked="{Binding IsSharedTeamResource}" VerticalAlignment="Center" />
+                                    <CheckBox Content="Merge into active questionnaire" IsChecked="{Binding ImportAppendToActive}"
+                                              Visibility="{Binding HasSelectedQuestionnaire, Converter={StaticResource BoolToVisibility}}" VerticalAlignment="Center" />
+                                </controls:ResponsiveUniformGrid>
+                            </Expander>
+
+                            <WrapPanel>
+                                <Button Style="{StaticResource Button.Primary}" Content="Confirm &amp; Import Google Sheet" Margin="0,0,8,0"
+                                        Command="{Binding CommitGoogleSheetImportCommand}"
+                                        Visibility="{Binding PendingGoogleSheetPreview, Converter={StaticResource NullToVisibility}}" />
+                                <Button Style="{StaticResource Button.Secondary}" Content="Back"
+                                        Command="{Binding SelectAddDataFlowCommand}" CommandParameter="Choose" />
+                            </WrapPanel>
+                        </StackPanel>
+
+                        <!-- Flow D: Excel / CSV Import Preview -->
+                        <StackPanel Visibility="{Binding IsAddDataTabularPreviewVisible, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Style="{StaticResource Text.BodyStrong}" Text="Excel / CSV Import Preview" Margin="0,0,0,8" />
+                            <controls:ResponsiveUniformGrid MinItemWidth="210" MaxColumns="3" Spacing="10" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="New Questionnaire Title" />
+                                    <TextBox Text="{Binding ImportNewTitle, UpdateSourceTrigger=PropertyChanged}" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Worksheet" />
+                                    <ComboBox ItemsSource="{Binding ImportWorksheets}" SelectedItem="{Binding SelectedImportWorksheet}" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Header Row Index (0-based)" />
+                                    <TextBox Text="{Binding ImportHeaderRowIndex, UpdateSourceTrigger=PropertyChanged}" />
+                                </StackPanel>
+                            </controls:ResponsiveUniformGrid>
+
+                            <WrapPanel Margin="0,0,0,10">
+                                <Button Style="{StaticResource Button.Secondary}" Content="Reload Preview" Command="{Binding RefreshImportPreviewCommand}" Margin="0,0,12,0" />
+                                <CheckBox Content="Append / Merge into active questionnaire" IsChecked="{Binding ImportAppendToActive}"
+                                          Visibility="{Binding HasSelectedQuestionnaire, Converter={StaticResource BoolToVisibility}}" VerticalAlignment="Center" />
+                            </WrapPanel>
+
+                            <ItemsControl ItemsSource="{Binding ImportColumns}" Margin="0,0,0,10" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,6">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="155" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <CheckBox IsChecked="{Binding IncludeColumn}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                                <TextBox Grid.Column="1" Text="{Binding QuestionText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0" />
+                                                <ComboBox Grid.Column="2" ItemsSource="{Binding DataContext.QuestionTypes, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                          SelectedItem="{Binding QuestionType}" Margin="0,0,8,0" />
+                                                <CheckBox Grid.Column="3" Content="Timestamp/Meta" IsChecked="{Binding TreatAsTimestampMetadata}" VerticalAlignment="Center" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <WrapPanel>
+                                <Button Style="{StaticResource Button.Primary}" Content="Commit Import" Command="{Binding CommitImportCommand}" Margin="0,0,8,0" />
+                                <Button Style="{StaticResource Button.Secondary}" Content="Cancel" Command="{Binding CancelImportCommand}" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- ==================== SECTION 0: QUESTIONNAIRES DASHBOARD ==================== -->
+                <StackPanel Visibility="{Binding IsQuestionnairesNav, Converter={StaticResource BoolToVisibility}}">
+
+                    <!-- Sub-mode 0: Clean Questionnaire List -->
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,16"
+                            Visibility="{Binding IsDashboardListSubMode, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Style="{StaticResource Text.CardTitle}" Text="Workspace Questionnaires" VerticalAlignment="Center" />
+                                <Button Grid.Column="1" Style="{StaticResource Button.Primary}" Content="+ Add Data"
+                                        Command="{Binding OpenAddDataCommand}" IsEnabled="{Binding IsEditable}" />
+                            </Grid>
+
+                            <Border Style="{StaticResource Panel.Inset}" Padding="24"
+                                    Visibility="{Binding HasSelectedQuestionnaire, Converter={StaticResource InverseBoolToVisibility}}">
+                                <controls:EmptyState Glyph="&#xE8A5;" Title="No questionnaires in this workspace yet"
+                                                     Description="Click + Add Data to create a questionnaire manually, extract from PDF/DOCX, or import from Google Forms, Google Sheets, Excel, or CSV.">
+                                    <Button Style="{StaticResource Button.Primary}" Content="+ Add Data"
+                                            Command="{Binding OpenAddDataCommand}" IsEnabled="{Binding IsEditable}" />
+                                </controls:EmptyState>
+                            </Border>
+
+                            <ItemsControl ItemsSource="{Binding Questionnaires}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,8">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding Title}" TextWrapping="Wrap" />
+                                                    <TextBlock Style="{StaticResource Text.Caption}" Margin="0,2,0,0">
+                                                        <Run Text="Source: " FontWeight="SemiBold" />
+                                                        <Run Text="{Binding SourceType, Mode=OneWay}" />
+                                                        <Run Text="  ·  Questions: " FontWeight="SemiBold" />
+                                                        <Run Text="{Binding QuestionCount, Mode=OneWay}" />
+                                                        <Run Text="  ·  Responses: " FontWeight="SemiBold" />
+                                                        <Run Text="{Binding RespondentCount, Mode=OneWay}" />
+                                                        <Run Text="  ·  Status: " />
+                                                        <Run Text="{Binding Status, Mode=OneWay}" />
+                                                    </TextBlock>
+                                                </StackPanel>
+                                                <WrapPanel Grid.Column="1" VerticalAlignment="Center">
+                                                    <Button Style="{StaticResource Button.Secondary}" Content="View / Edit" Padding="8,4" Margin="6,0,0,0"
+                                                            Command="{Binding DataContext.OpenQuestionnaireFromDashboardCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CommandParameter="{Binding}" />
+                                                    <Button Style="{StaticResource Button.Secondary}" Content="Enter Responses" Padding="8,4" Margin="6,0,0,0"
+                                                            Command="{Binding DataContext.EnterResponsesFromDashboardCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CommandParameter="{Binding}" />
+                                                    <Button Style="{StaticResource Button.Secondary}" Content="Dataset" Padding="8,4" Margin="6,0,0,0"
+                                                            Command="{Binding DataContext.ViewDatasetFromDashboardCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CommandParameter="{Binding}" />
+                                                    <Button Style="{StaticResource Button.Secondary}" Content="Sync" Padding="8,4" Margin="6,0,0,0"
+                                                            Command="{Binding DataContext.SyncQuestionnaireFromDashboardCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CommandParameter="{Binding}" />
+                                                    <Button Style="{StaticResource Button.Secondary}" Content="Map" Padding="8,4" Margin="6,0,0,0"
+                                                            Command="{Binding DataContext.MapQuestionnaireFromDashboardCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CommandParameter="{Binding}" />
+                                                </WrapPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                         </StackPanel>
                     </Border>
 
-                    <StackPanel Visibility="{Binding HasSelectedQuestionnaire, Converter={StaticResource BoolToVisibility}}" IsEnabled="{Binding IsEditable}">
+                    <!-- Sub-mode 1: Questionnaire Builder & Editor -->
+                    <StackPanel Visibility="{Binding IsBuilderSubMode, Converter={StaticResource BoolToVisibility}}" IsEnabled="{Binding IsEditable}">
+                        <WrapPanel Margin="0,0,0,12">
+                            <Button Style="{StaticResource Button.Secondary}" Content="← Back to Questionnaires" Command="{Binding SelectQuestionnaireSubModeCommand}" CommandParameter="0" Margin="0,0,8,0" />
+                            <Button Style="{StaticResource Button.Secondary}" Content="Enter Responses" Command="{Binding SelectQuestionnaireSubModeCommand}" CommandParameter="2" Margin="0,0,8,0" />
+                            <Button Style="{StaticResource Button.Primary}" Content="Refresh Responses" Command="{Binding RefreshConnectedResponsesCommand}"
+                                    Visibility="{Binding CanRefreshConnectedResponses, Converter={StaticResource BoolToVisibility}}" Margin="0,0,8,0" />
+                            <Button Style="{StaticResource Button.Secondary}" Content="Delete Questionnaire" Command="{Binding DeleteQuestionnaireCommand}" />
+                        </WrapPanel>
+
                         <Border Style="{StaticResource Card}" Margin="0,0,0,16">
                             <StackPanel>
                                 <TextBlock Style="{StaticResource Text.CardTitle}" Text="Questionnaire Details" Margin="0,0,0,10" />
                                 <controls:ResponsiveUniformGrid MinItemWidth="260" MaxColumns="2" Spacing="12" Margin="0,0,0,10">
                                     <StackPanel>
-                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Title *" />
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Title" />
                                         <TextBox Text="{Binding EditTitle, UpdateSourceTrigger=PropertyChanged}" />
                                     </StackPanel>
                                     <StackPanel>
@@ -177,40 +566,32 @@
 
                         <Border Style="{StaticResource Card}" Margin="0,0,0,16">
                             <StackPanel>
-                                <TextBlock Style="{StaticResource Text.CardTitle}" Text="Add Questions (Single or Bulk Paste)" Margin="0,0,0,8" />
-                                <controls:ResponsiveUniformGrid MinItemWidth="200" MaxColumns="3" Spacing="10" Margin="0,0,0,8">
+                                <TextBlock Style="{StaticResource Text.CardTitle}" Text="Add Question or Bulk Paste" Margin="0,0,0,8" />
+                                <controls:ResponsiveUniformGrid MinItemWidth="220" MaxColumns="3" Spacing="10" Margin="0,0,0,8">
                                     <StackPanel>
-                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Section / Category" />
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Section" />
                                         <TextBox Text="{Binding NewQuestionSection, UpdateSourceTrigger=PropertyChanged}" />
                                     </StackPanel>
                                     <StackPanel>
                                         <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Question Type" />
-                                        <ComboBox ItemsSource="{Binding QuestionTypes}" SelectedItem="{Binding NewQuestionType}"
-                                                  ItemTemplate="{StaticResource EnumDisplayItemTemplate}" />
+                                        <ComboBox ItemsSource="{Binding QuestionTypes}" SelectedItem="{Binding NewQuestionType}" />
                                     </StackPanel>
                                     <StackPanel>
-                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Answer Options (comma-separated)" />
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Options (comma-separated)" />
                                         <TextBox Text="{Binding NewQuestionOptionsCsv, UpdateSourceTrigger=PropertyChanged}" />
                                     </StackPanel>
                                 </controls:ResponsiveUniformGrid>
-
-                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Single Question Text" />
-                                <Grid Margin="0,0,0,10">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBox Text="{Binding NewQuestionText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0" />
-                                    <CheckBox Grid.Column="1" Content="Required" IsChecked="{Binding NewQuestionIsRequired}" VerticalAlignment="Center" Margin="0,0,10,0" />
-                                    <Button Grid.Column="2" Style="{StaticResource Button.Secondary}" Content="Add Question" Command="{Binding AddSingleQuestionCommand}" />
-                                </Grid>
-
-                                <Expander Header="Bulk Paste Multiple Questionnaire Questions (one per line, numbered or bulleted)">
+                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Question Text" />
+                                <TextBox Text="{Binding NewQuestionText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" />
+                                <WrapPanel Margin="0,0,0,12">
+                                    <CheckBox Content="Required" IsChecked="{Binding NewQuestionIsRequired}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                    <Button Style="{StaticResource Button.Primary}" Content="Add Question" Command="{Binding AddSingleQuestionCommand}" />
+                                </WrapPanel>
+                                <Expander Header="Bulk Paste Questions (one per line)" IsExpanded="False">
                                     <StackPanel Margin="0,8,0,0">
                                         <TextBox Text="{Binding BulkQuestionsText, UpdateSourceTrigger=PropertyChanged}"
-                                                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="88" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" Margin="0,0,0,8" />
-                                        <Button Style="{StaticResource Button.Primary}" Content="Paste &amp; Add Questions" Command="{Binding BulkAddQuestionsCommand}" HorizontalAlignment="Left" />
+                                                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="90" VerticalContentAlignment="Top" Margin="0,0,0,8" />
+                                        <Button Style="{StaticResource Button.Secondary}" Content="Add Bulk Questions" Command="{Binding AddBulkQuestionsCommand}" HorizontalAlignment="Left" />
                                     </StackPanel>
                                 </Expander>
                             </StackPanel>
@@ -218,45 +599,29 @@
 
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
-                                <Grid Margin="0,0,0,10">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Style="{StaticResource Text.CardTitle}" Text="Configured Questionnaire Questions" VerticalAlignment="Center" />
-                                    <Button Grid.Column="1" Style="{StaticResource Button.Primary}" Content="Save Questions" Command="{Binding SaveQuestionsCommand}" />
-                                </Grid>
-
+                                <DockPanel LastChildFill="True" Margin="0,0,0,10">
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource Button.Primary}" Content="Save Questionnaire Structure" Command="{Binding SaveQuestionsCommand}" />
+                                    <TextBlock Style="{StaticResource Text.CardTitle}" Text="Questions" VerticalAlignment="Center" />
+                                </DockPanel>
                                 <ItemsControl ItemsSource="{Binding Questions}" Focusable="False">
                                     <ItemsControl.ItemTemplate>
-                                        <DataTemplate DataType="{x:Type pages:EditableQuestionnaireQuestionItem}">
+                                        <DataTemplate>
                                             <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,8">
-                                                <StackPanel>
-                                                    <Grid Margin="0,0,0,6">
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="70" />
-                                                            <ColumnDefinition Width="150" />
-                                                            <ColumnDefinition Width="*" />
-                                                            <ColumnDefinition Width="155" />
-                                                            <ColumnDefinition Width="Auto" />
-                                                        </Grid.ColumnDefinitions>
-                                                        <TextBox Text="{Binding VariableCode, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,6,0" ToolTip="Variable Code" />
-                                                        <TextBox Grid.Column="1" Text="{Binding SectionTitle, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,6,0" ToolTip="Section / Category" />
-                                                        <TextBox Grid.Column="2" Text="{Binding QuestionText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,6,0" ToolTip="Question Text" />
-                                                        <ComboBox Grid.Column="3" ItemsSource="{Binding DataContext.QuestionTypes, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                                  SelectedItem="{Binding QuestionType}" ItemTemplate="{StaticResource EnumDisplayItemTemplate}" Margin="0,0,6,0" />
-                                                        <StackPanel Grid.Column="4" Orientation="Horizontal">
-                                                            <CheckBox Content="Req" IsChecked="{Binding IsRequired}" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                                            <Button Style="{StaticResource Button.Icon}" Content="&#xE70E;" ToolTip="Move up"
-                                                                    Command="{Binding DataContext.MoveQuestionUpCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
-                                                            <Button Style="{StaticResource Button.Icon}" Content="&#xE70D;" ToolTip="Move down"
-                                                                    Command="{Binding DataContext.MoveQuestionDownCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
-                                                            <Button Style="{StaticResource Button.Icon}" Content="&#xE74D;" ToolTip="Remove"
-                                                                    Command="{Binding DataContext.RemoveQuestionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
-                                                        </StackPanel>
-                                                    </Grid>
-                                                    <TextBox Text="{Binding OptionsCsv, UpdateSourceTrigger=PropertyChanged}" ToolTip="Answer options (comma-separated, for choice/Likert questions)" />
-                                                </StackPanel>
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="56" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="150" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding VariableCode}" VerticalAlignment="Center" />
+                                                    <TextBox Grid.Column="1" Text="{Binding QuestionText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0" />
+                                                    <ComboBox Grid.Column="2" ItemsSource="{Binding DataContext.QuestionTypes, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                              SelectedItem="{Binding QuestionType}" Margin="0,0,8,0" />
+                                                    <Button Grid.Column="3" Style="{StaticResource Button.Secondary}" Content="Remove" Padding="8,3"
+                                                            Command="{Binding DataContext.RemoveQuestionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CommandParameter="{Binding}" />
+                                                </Grid>
                                             </Border>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
@@ -264,66 +629,90 @@
                             </StackPanel>
                         </Border>
                     </StackPanel>
+
+                    <!-- Sub-mode 2: Enter Responses -->
+                    <StackPanel Visibility="{Binding IsEntrySubMode, Converter={StaticResource BoolToVisibility}}" IsEnabled="{Binding IsEditable}">
+                        <WrapPanel Margin="0,0,0,12">
+                            <Button Style="{StaticResource Button.Secondary}" Content="← Back to Questionnaires" Command="{Binding SelectQuestionnaireSubModeCommand}" CommandParameter="0" Margin="0,0,8,0" />
+                            <Button Style="{StaticResource Button.Secondary}" Content="Individual Form Entry" Command="{Binding SetEntryModeCommand}" CommandParameter="individual" Margin="0,0,8,0" />
+                            <Button Style="{StaticResource Button.Secondary}" Content="Spreadsheet Multi-Row Paste" Command="{Binding SetEntryModeCommand}" CommandParameter="spreadsheet" />
+                        </WrapPanel>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <StackPanel Visibility="{Binding IsIndividualEntryMode, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Respondent Code (optional — auto-generated if blank)" />
+                                    <TextBox Text="{Binding RespondentCodeInput, UpdateSourceTrigger=PropertyChanged}" MaxWidth="260" HorizontalAlignment="Left" Margin="0,0,0,12" />
+                                    <ItemsControl ItemsSource="{Binding IndividualAnswers}" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,8">
+                                                    <StackPanel>
+                                                        <TextBlock Style="{StaticResource Text.BodyStrong}">
+                                                            <Run Text="{Binding VariableCode, Mode=OneWay}" />
+                                                            <Run Text=" · " />
+                                                            <Run Text="{Binding QuestionText, Mode=OneWay}" />
+                                                        </TextBlock>
+                                                        <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding OptionHint}" Margin="0,2,0,4" />
+                                                        <TextBox Text="{Binding RawValue, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="38" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <Button Style="{StaticResource Button.Primary}" Content="Save Respondent Response" Command="{Binding SaveIndividualRespondentCommand}" HorizontalAlignment="Left" Margin="0,8,0,0" />
+                                </StackPanel>
+
+                                <StackPanel Visibility="{Binding IsSpreadsheetEntryMode, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,8" TextWrapping="Wrap"
+                                               Text="Paste one respondent per line (tab-separated from Excel/Sheets or CSV matching your question order)." />
+                                    <TextBox Text="{Binding SpreadsheetPasteText, UpdateSourceTrigger=PropertyChanged}"
+                                             AcceptsReturn="True" TextWrapping="Wrap" MinHeight="140" VerticalContentAlignment="Top" Margin="0,0,0,10" />
+                                    <Button Style="{StaticResource Button.Primary}" Content="Save Pasted Spreadsheet Rows" Command="{Binding PasteSpreadsheetRowsCommand}" HorizontalAlignment="Left" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
                 </StackPanel>
 
-                <!-- ==================== TAB 1: ENTER RESPONSES ==================== -->
-                <StackPanel Visibility="{Binding IsEntryTab, Converter={StaticResource BoolToVisibility}}" IsEnabled="{Binding IsEditable}">
+                <!-- ==================== SECTION 1: DATASETS & PROVENANCE ==================== -->
+                <StackPanel Visibility="{Binding IsDatasetsNav, Converter={StaticResource BoolToVisibility}}">
                     <Border Style="{StaticResource Card}" Margin="0,0,0,16">
                         <StackPanel>
-                            <WrapPanel Margin="0,0,0,12">
-                                <Button Style="{StaticResource Button.Secondary}" Content="Individual Respondent Form" Command="{Binding SetEntryModeCommand}" CommandParameter="individual" Margin="0,0,8,4" />
-                                <Button Style="{StaticResource Button.Secondary}" Content="Spreadsheet / Multi-Row Paste" Command="{Binding SetEntryModeCommand}" CommandParameter="spreadsheet" Margin="0,0,8,4" />
-                                <Button Style="{StaticResource Button.Secondary}" Content="+ New Respondent" Command="{Binding StartNewRespondentCommand}" Margin="0,0,0,4" />
-                            </WrapPanel>
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.CardTitle}" Text="Active Dataset" />
+                                    <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding DatasetSummaryLine}" />
+                                    <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding SyncStatusSummary}"
+                                               Visibility="{Binding SyncStatusSummary, Converter={StaticResource NullToVisibility}}" />
+                                </StackPanel>
+                                <WrapPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <Button Style="{StaticResource Button.Primary}" Content="Analyse Dataset" Command="{Binding AnalyseActiveDatasetCommand}" Margin="0,0,8,0" />
+                                    <Button Style="{StaticResource Button.Secondary}" Content="Refresh Responses" Command="{Binding RefreshConnectedResponsesCommand}"
+                                            Visibility="{Binding CanRefreshConnectedResponses, Converter={StaticResource BoolToVisibility}}" />
+                                </WrapPanel>
+                            </Grid>
 
-                            <!-- Individual Form -->
-                            <StackPanel Visibility="{Binding IsIndividualEntryMode, Converter={StaticResource BoolToVisibility}}">
-                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Anonymous Respondent ID (leave blank to auto-generate e.g. R-001)" />
-                                <TextBox Text="{Binding RespondentCodeInput, UpdateSourceTrigger=PropertyChanged}" MaxWidth="280" HorizontalAlignment="Left" Margin="0,0,0,12" />
+                            <ComboBox MinWidth="280" MaxWidth="460" HorizontalAlignment="Left" ItemsSource="{Binding Questionnaires}"
+                                      SelectedItem="{Binding SelectedQuestionnaireSummary}" Margin="0,0,0,12">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock>
+                                            <Run Text="{Binding Title, Mode=OneWay}" FontWeight="SemiBold" />
+                                            <Run Text=" (" />
+                                            <Run Text="{Binding QuestionCount, Mode=OneWay}" />
+                                            <Run Text=" Q, " />
+                                            <Run Text="{Binding RespondentCount, Mode=OneWay}" />
+                                            <Run Text=" R)" />
+                                        </TextBlock>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
 
-                                <ItemsControl ItemsSource="{Binding IndividualAnswers}" Focusable="False">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate DataType="{x:Type pages:EditableRespondentAnswerItem}">
-                                            <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,8">
-                                                <StackPanel>
-                                                    <TextBlock Style="{StaticResource Text.BodyStrong}" TextWrapping="Wrap">
-                                                        <Run Text="{Binding VariableCode, Mode=OneWay}" />
-                                                        <Run Text=" · " />
-                                                        <Run Text="{Binding QuestionText, Mode=OneWay}" />
-                                                    </TextBlock>
-                                                    <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding OptionHint}" Margin="0,2,0,4" />
-                                                    <TextBox Text="{Binding RawValue, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="38" />
-                                                    <TextBlock Style="{StaticResource Text.Caption}" Foreground="{DynamicResource Brush.Danger}"
-                                                               Text="{Binding ValidationWarning}"
-                                                               Visibility="{Binding ValidationWarning, Converter={StaticResource NullToVisibility}}" Margin="0,4,0,0" />
-                                                </StackPanel>
-                                            </Border>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-
-                                <Button Style="{StaticResource Button.Primary}" Content="Save Respondent Response"
-                                        Command="{Binding SaveIndividualRespondentCommand}" HorizontalAlignment="Left" Margin="0,8,0,0" />
-                            </StackPanel>
-
-                            <!-- Spreadsheet Multi-Row Paste -->
-                            <StackPanel Visibility="{Binding IsSpreadsheetEntryMode, Converter={StaticResource BoolToVisibility}}">
-                                <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,8" TextWrapping="Wrap"
-                                           Text="Paste one respondent per line (tab-separated from Excel/Sheets or comma-separated CSV matching your question order). Raw values are preserved separately from cleaned values." />
-                                <TextBox Text="{Binding SpreadsheetPasteText, UpdateSourceTrigger=PropertyChanged}"
-                                         AcceptsReturn="True" TextWrapping="Wrap" MinHeight="140" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" Margin="0,0,0,10" />
-                                <Button Style="{StaticResource Button.Primary}" Content="Save Pasted Spreadsheet Rows"
-                                        Command="{Binding PasteSpreadsheetRowsCommand}" HorizontalAlignment="Left" />
-                            </StackPanel>
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
-
-                <!-- ==================== TAB 2: VIEW DATASET & PROVENANCE ==================== -->
-                <StackPanel Visibility="{Binding IsDatasetTab, Converter={StaticResource BoolToVisibility}}">
-                    <Border Style="{StaticResource Card}" Margin="0,0,0,16">
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Dataset Respondents &amp; Validation" Margin="0,0,0,8" />
                             <ItemsControl ItemsSource="{Binding ValidationWarnings}" Margin="0,0,0,10" Focusable="False">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
@@ -390,8 +779,8 @@
                     </Border>
                 </StackPanel>
 
-                <!-- ==================== TAB 3: OBJECTIVE & SECTION MAPPING ==================== -->
-                <StackPanel Visibility="{Binding IsMappingTab, Converter={StaticResource BoolToVisibility}}" IsEnabled="{Binding IsEditable}">
+                <!-- ==================== SECTION 2: RESEARCH MAPPING ==================== -->
+                <StackPanel Visibility="{Binding IsMappingNav, Converter={StaticResource BoolToVisibility}}" IsEnabled="{Binding IsEditable}">
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
                             <TextBlock Style="{StaticResource Text.CardTitle}" Text="Map Questionnaire Variables to Research Objectives &amp; Template Sections" Margin="0,0,0,8" />
@@ -429,7 +818,7 @@
 
                                 <Border Style="{StaticResource Panel.Inset}">
                                     <StackPanel>
-                                        <TextBlock Style="{StaticResource Text.BodyStrong}" Text="Academic Research Questions" Margin="0,0,0,6" />
+                                        <TextBlock Style="{StaticResource Text.BodyStrong}" Text="Research Questions" Margin="0,0,0,6" />
                                         <ItemsControl ItemsSource="{Binding AvailableResearchQuestions}" Focusable="False">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
@@ -443,192 +832,14 @@
                                 </Border>
                             </controls:ResponsiveUniformGrid>
 
-                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Target Institutional Template Section (Optional)" />
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Target Institutional Template Section" />
                             <ComboBox ItemsSource="{Binding AvailableTemplateSections}" SelectedItem="{Binding SelectedTemplateSectionOption}"
                                       DisplayMemberPath="Label" Margin="0,0,0,10" />
 
-                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Mapping Notes (Optional)" />
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Mapping Notes (optional)" />
                             <TextBox Text="{Binding MappingNotes, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,12" />
 
-                            <Button Style="{StaticResource Button.Primary}" Content="Save Variable Mapping" Command="{Binding SaveQuestionMappingCommand}" HorizontalAlignment="Left" />
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
-
-                <!-- ==================== TAB 4: EXCEL / CSV IMPORT PREVIEW ==================== -->
-                <StackPanel Visibility="{Binding IsImportTab, Converter={StaticResource BoolToVisibility}}" IsEnabled="{Binding IsEditable}">
-                    <Border Style="{StaticResource Card}">
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Excel / CSV Dataset Import Preview" Margin="0,0,0,8" />
-
-                            <controls:ResponsiveUniformGrid MinItemWidth="200" MaxColumns="4" Spacing="12" Margin="0,0,0,12">
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Worksheet" />
-                                    <ComboBox ItemsSource="{Binding ImportWorksheets}" SelectedItem="{Binding SelectedImportWorksheet}" />
-                                </StackPanel>
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Header Row (0-based)" />
-                                    <TextBox Text="{Binding ImportHeaderRowIndex, UpdateSourceTrigger=PropertyChanged}" />
-                                </StackPanel>
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="New Dataset Title" />
-                                    <TextBox Text="{Binding ImportNewTitle, UpdateSourceTrigger=PropertyChanged}" />
-                                </StackPanel>
-                                <StackPanel VerticalAlignment="Bottom">
-                                    <Button Style="{StaticResource Button.Secondary}" Content="Re-inspect" Command="{Binding RefreshImportPreviewCommand}" />
-                                </StackPanel>
-                            </controls:ResponsiveUniformGrid>
-
-                            <CheckBox Content="Append / merge into currently selected questionnaire (uncheck to create a new questionnaire)"
-                                      IsChecked="{Binding ImportAppendToActive}" Margin="0,0,0,10"
-                                      Visibility="{Binding HasSelectedQuestionnaire, Converter={StaticResource BoolToVisibility}}" />
-
-                            <controls:ResponsiveUniformGrid MinItemWidth="240" MaxColumns="2" Spacing="12" Margin="0,0,0,10">
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Team Contributor Label (optional — e.g. Kwame / Field Team B)" />
-                                    <TextBox Text="{Binding ContributorLabelInput, UpdateSourceTrigger=PropertyChanged}" />
-                                </StackPanel>
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Unique Row / Response ID Column Header (optional — prevents duplicate merges)" />
-                                    <TextBox Text="{Binding ImportRowIdentityColumnInput, UpdateSourceTrigger=PropertyChanged}" />
-                                </StackPanel>
-                            </controls:ResponsiveUniformGrid>
-
-                            <ItemsControl ItemsSource="{Binding ImportColumns}" Focusable="False" Margin="0,0,0,12">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type pages:EditableImportColumnItem}">
-                                        <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,6">
-                                            <StackPanel>
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto" />
-                                                        <ColumnDefinition Width="*" />
-                                                        <ColumnDefinition Width="155" />
-                                                        <ColumnDefinition Width="Auto" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <CheckBox IsChecked="{Binding IncludeColumn}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                                    <TextBox Grid.Column="1" Text="{Binding QuestionText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0" />
-                                                    <ComboBox Grid.Column="2" ItemsSource="{Binding DataContext.QuestionTypes, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                              SelectedItem="{Binding QuestionType}" ItemTemplate="{StaticResource EnumDisplayItemTemplate}" Margin="0,0,8,0" />
-                                                    <CheckBox Grid.Column="3" Content="Timestamp/Meta" IsChecked="{Binding TreatAsTimestampMetadata}" VerticalAlignment="Center" />
-                                                </Grid>
-                                                <TextBlock Style="{StaticResource Text.Caption}" Margin="24,4,0,0" TextWrapping="Wrap">
-                                                    <Run Text="Header: " FontWeight="SemiBold" />
-                                                    <Run Text="{Binding RawHeader, Mode=OneWay}" />
-                                                    <Run Text="  ·  Missing: " />
-                                                    <Run Text="{Binding MissingCount, Mode=OneWay}" />
-                                                    <Run Text="  ·  Samples: " />
-                                                    <Run Text="{Binding SamplePreview, Mode=OneWay}" />
-                                                </TextBlock>
-                                            </StackPanel>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-
-                            <WrapPanel>
-                                <Button Style="{StaticResource Button.Primary}" Content="Commit Import" Command="{Binding CommitImportCommand}" Margin="0,0,10,0" />
-                                <Button Style="{StaticResource Button.Secondary}" Content="Cancel" Command="{Binding CancelImportCommand}" />
-                            </WrapPanel>
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
-
-                <!-- ==================== TAB 5: GOOGLE FORMS & GOOGLE SHEETS ==================== -->
-                <StackPanel Visibility="{Binding IsGoogleTab, Converter={StaticResource BoolToVisibility}}" IsEnabled="{Binding IsEditable}">
-                    <Border Style="{StaticResource Card}" Margin="0,0,0,16">
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Import from Google Forms (Read-Only API)" Margin="0,0,0,6" />
-                            <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,10" TextWrapping="Wrap"
-                                       Text="Paste an authorized Google Forms editor link (/forms/d/&lt;FORM_ID&gt;/edit) or Form ID owned by or shared with your connected Google account. Public /forms/d/e/... submission links do not grant access to private responses." />
-
-                            <Grid Margin="0,0,0,10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBox Text="{Binding GoogleFormUrlInput, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0" />
-                                <Button Grid.Column="1" Style="{StaticResource Button.Primary}" Content="Preview Google Form" Command="{Binding PreviewGoogleFormCommand}" />
-                            </Grid>
-
-                            <WrapPanel Margin="0,0,0,10">
-                                <CheckBox Content="Exclude detected personal-information fields (Email, Name, Phone) by default"
-                                          IsChecked="{Binding GoogleExcludePii}" Margin="0,0,16,6" />
-                                <CheckBox Content="Shared team resource" IsChecked="{Binding IsSharedTeamResource}" Margin="0,0,16,6" />
-                                <CheckBox Content="Merge into active questionnaire" IsChecked="{Binding ImportAppendToActive}"
-                                          Visibility="{Binding HasSelectedQuestionnaire, Converter={StaticResource BoolToVisibility}}" Margin="0,0,0,6" />
-                            </WrapPanel>
-
-                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Contributor Label (optional)" />
-                            <TextBox Text="{Binding ContributorLabelInput, UpdateSourceTrigger=PropertyChanged}" MaxWidth="360" HorizontalAlignment="Left" Margin="0,0,0,10" />
-
-                            <StackPanel Visibility="{Binding PendingGoogleFormPreview, Converter={StaticResource NullToVisibility}}">
-                                <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,10">
-                                    <StackPanel>
-                                        <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding PendingGoogleFormPreview.Title}" />
-                                        <TextBlock Style="{StaticResource Text.Caption}">
-                                            <Run Text="Questions: " />
-                                            <Run Text="{Binding PendingGoogleFormPreview.QuestionCount, Mode=OneWay}" />
-                                            <Run Text="  ·  Responses: " />
-                                            <Run Text="{Binding PendingGoogleFormPreview.ResponseCount, Mode=OneWay}" />
-                                            <Run Text="  ·  Unsupported Types: " />
-                                            <Run Text="{Binding PendingGoogleFormPreview.UnsupportedQuestionCount, Mode=OneWay}" />
-                                            <Run Text="  ·  Detected PII Fields: " />
-                                            <Run Text="{Binding PendingGoogleFormPreview.DetectedPiiFieldCount, Mode=OneWay}" />
-                                        </TextBlock>
-                                    </StackPanel>
-                                </Border>
-                                <WrapPanel>
-                                    <Button Style="{StaticResource Button.Primary}" Content="Confirm &amp; Import Google Form" Command="{Binding CommitGoogleFormImportCommand}" Margin="0,0,8,0" />
-                                    <Button Style="{StaticResource Button.Secondary}" Content="Cancel" Command="{Binding CancelImportCommand}" />
-                                </WrapPanel>
-                            </StackPanel>
-                        </StackPanel>
-                    </Border>
-
-                    <Border Style="{StaticResource Card}">
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Import from Google Sheets (Read-Only API)" Margin="0,0,0,6" />
-                            <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,10" TextWrapping="Wrap"
-                                       Text="Paste an authorized Google Sheets link or Spreadsheet ID (owned by or shared with your Google account). Formula results are imported as static values; macros and scripts are never executed." />
-
-                            <controls:ResponsiveUniformGrid MinItemWidth="220" MaxColumns="3" Spacing="10" Margin="0,0,0,10">
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Google Sheets URL or Spreadsheet ID *" />
-                                    <TextBox Text="{Binding GoogleSheetUrlInput, UpdateSourceTrigger=PropertyChanged}" />
-                                </StackPanel>
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Cell Range (default A1:ZZ5000)" />
-                                    <TextBox Text="{Binding GoogleSheetRangeInput, UpdateSourceTrigger=PropertyChanged}" />
-                                </StackPanel>
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Unique Row ID Column (optional for sync)" />
-                                    <TextBox Text="{Binding GoogleRowIdentityColumnInput, UpdateSourceTrigger=PropertyChanged}" />
-                                </StackPanel>
-                            </controls:ResponsiveUniformGrid>
-
-                            <WrapPanel Margin="0,0,0,10">
-                                <Button Style="{StaticResource Button.Primary}" Content="Preview Google Sheet" Command="{Binding PreviewGoogleSheetCommand}" Margin="0,0,10,0" />
-                                <ComboBox MinWidth="220" ItemsSource="{Binding GoogleSheetTabs}" SelectedItem="{Binding SelectedGoogleSheetTab}" DisplayMemberPath="Title"
-                                          Visibility="{Binding PendingGoogleSheetPreview, Converter={StaticResource NullToVisibility}}" />
-                            </WrapPanel>
-
-                            <StackPanel Visibility="{Binding PendingGoogleSheetPreview, Converter={StaticResource NullToVisibility}}">
-                                <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,10">
-                                    <TextBlock Style="{StaticResource Text.BodyStrong}">
-                                        <Run Text="{Binding PendingGoogleSheetPreview.SpreadsheetTitle, Mode=OneWay}" />
-                                        <Run Text=" — Tab: " />
-                                        <Run Text="{Binding PendingGoogleSheetPreview.SelectedWorksheetTitle, Mode=OneWay}" />
-                                        <Run Text=" (" />
-                                        <Run Text="{Binding PendingGoogleSheetPreview.TabularPreview.TotalDataRowCount, Mode=OneWay}" />
-                                        <Run Text=" data row(s))" />
-                                    </TextBlock>
-                                </Border>
-                                <WrapPanel>
-                                    <Button Style="{StaticResource Button.Primary}" Content="Confirm &amp; Import Google Sheet" Command="{Binding CommitGoogleSheetImportCommand}" Margin="0,0,8,0" />
-                                    <Button Style="{StaticResource Button.Secondary}" Content="Cancel" Command="{Binding CancelImportCommand}" />
-                                </WrapPanel>
-                            </StackPanel>
+                            <Button Style="{StaticResource Button.Primary}" Content="Save Variable Mapping" Command="{Binding SaveCurrentQuestionMappingsCommand}" HorizontalAlignment="Left" />
                         </StackPanel>
                     </Border>
                 </StackPanel>
