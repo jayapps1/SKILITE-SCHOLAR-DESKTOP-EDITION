@@ -1,359 +1,666 @@
 ﻿<UserControl x:Class="SkiliteScholar.Desktop.Views.Pages.SourcesEvidenceView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             xmlns:controls="clr-namespace:SkiliteScholar.Desktop.Controls"
-             xmlns:pages="clr-namespace:SkiliteScholar.Desktop.ViewModels.Pages"
-             mc:Ignorable="d"
-             d:DataContext="{d:DesignInstance Type=pages:SourcesEvidenceViewModel}"
-             d:DesignWidth="1200" d:DesignHeight="900">
+             xmlns:controls="clr-namespace:SkiliteScholar.Desktop.Controls">
+    <UserControl.Resources>
+        <!-- Clean segmented tab button style using only verified theme & style tokens -->
+        <Style x:Key="SourcesTabButton" TargetType="Button" BasedOn="{StaticResource Button.Secondary}">
+            <Setter Property="Padding" Value="14,7" />
+            <Setter Property="Margin" Value="0,0,8,8" />
+        </Style>
+    </UserControl.Resources>
 
-    <ScrollViewer Style="{StaticResource ScrollViewer.Page}">
-        <StackPanel Margin="32,28,32,36" MaxWidth="1300">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="24,20,24,28">
 
-            <controls:PageHeader Glyph="{Binding Glyph}"
-                                 Title="Sources and Evidence"
-                                 Subtitle="{Binding StatsSummaryText}"
-                                 Badge="Offline Library">
-                <StackPanel Orientation="Horizontal" Visibility="{Binding HasWorkspace, Converter={StaticResource BoolToVisibility}}">
-                    <Button Style="{StaticResource Button.Primary}" Content="Import Sources…"
-                            Command="{Binding ImportAcademicDocumentsCommand}" IsEnabled="{Binding IsEditable}" Margin="0,0,8,0" />
-                    <Button Style="{StaticResource Button.Secondary}" Content="Import BibTeX/RIS…"
-                            Command="{Binding ImportReferencesCommand}" IsEnabled="{Binding IsEditable}" Margin="0,0,8,0" />
-                    <Button Style="{StaticResource Button.Secondary}" Content="+ Manual Reference"
-                            Command="{Binding AddManualReferenceCommand}" IsEnabled="{Binding IsEditable}" Margin="0,0,8,0" />
-                    <Button Style="{StaticResource Button.Secondary}" Content="Upload Evidence…"
-                            Command="{Binding ImportEvidenceFileCommand}" IsEnabled="{Binding IsEditable}" />
+            <!-- ==================== HEADER & ADD MATERIALS BAR ==================== -->
+            <Grid Margin="0,0,0,14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" Margin="0,0,16,0">
+                    <TextBlock Style="{StaticResource Text.PageTitle}" Text="Sources &amp; Evidence" />
+                    <TextBlock Style="{StaticResource Text.BodySecondary}"
+                               Text="Manage citable academic literature, project implementation evidence, research notes, and your workspace knowledge base."
+                               Margin="0,4,0,0" />
                 </StackPanel>
-            </controls:PageHeader>
 
-            <!-- No workspace selected -->
-            <Border Style="{StaticResource Card}" Padding="32"
-                    Visibility="{Binding HasWorkspace, Converter={StaticResource InverseBoolToVisibility}}">
-                <controls:EmptyState Glyph="&#xE8F1;" Title="No active workspace selected"
-                                     Description="Select or create a workspace to manage academic literature, project evidence, and research notes.">
-                    <Button Style="{StaticResource Button.Primary}" Content="Go to Workspaces"
-                            Command="{Binding OpenWorkspacesCommand}" />
-                </controls:EmptyState>
+                <WrapPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right">
+                    <Button Style="{StaticResource Button.Primary}" Content="Import Academic Papers…"
+                            Command="{Binding ImportAcademicDocumentsCommand}" IsEnabled="{Binding IsEditable}"
+                            ToolTip="Import PDF, DOCX, TXT, or Markdown academic papers for citations and RAG indexing"
+                            Margin="0,0,8,6" />
+                    <Button Style="{StaticResource Button.Secondary}" Content="BibTeX / RIS…"
+                            Command="{Binding ImportReferencesCommand}" IsEnabled="{Binding IsEditable}"
+                            ToolTip="Import bibliographic metadata from BibTeX or RIS files"
+                            Margin="0,0,8,6" />
+                    <Button Style="{StaticResource Button.Secondary}" Content="+ Manual Reference"
+                            Command="{Binding AddManualReferenceCommand}" IsEnabled="{Binding IsEditable}"
+                            ToolTip="Create a metadata-only academic reference"
+                            Margin="0,0,8,6" />
+                    <Button Style="{StaticResource Button.Secondary}" Content="Upload Project Evidence…"
+                            Command="{Binding ImportEvidenceFileCommand}" IsEnabled="{Binding IsEditable}"
+                            ToolTip="Upload screenshots, source code, schemas, test results, or technical documentation"
+                            Margin="0,0,0,6" />
+                </WrapPanel>
+            </Grid>
+
+            <!-- Active workspace summary strip -->
+            <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,14"
+                    Visibility="{Binding HasWorkspace, Converter={StaticResource BoolToVisibility}}">
+                <DockPanel LastChildFill="True">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource Button.Ghost}"
+                            Content="{Binding DetailsPanelToggleLabel}"
+                            Command="{Binding ToggleDetailsPanelCommand}"
+                            ToolTip="Expand or collapse the right-hand details panel"
+                            Visibility="{Binding IsSourcesTab, Converter={StaticResource BoolToVisibility}}" />
+                    <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding StatsSummaryText}" VerticalAlignment="Center" />
+                </DockPanel>
             </Border>
 
-            <!-- Active workspace content -->
+            <!-- No active workspace empty state -->
+            <Border Style="{StaticResource Card}"
+                    Visibility="{Binding HasWorkspace, Converter={StaticResource InverseBoolToVisibility}}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Text.CardTitle}" Text="Select a Research Workspace" />
+                    <TextBlock Style="{StaticResource Text.BodySecondary}"
+                               Text="Academic sources, project evidence, research notes, and retrieval indexes are isolated per workspace. Open or create a workspace to begin."
+                               Margin="0,4,0,12" />
+                    <Button Style="{StaticResource Button.Primary}" Content="Open Workspaces"
+                            Command="{Binding OpenWorkspacesCommand}" HorizontalAlignment="Left" />
+                </StackPanel>
+            </Border>
+
+            <!-- Archived workspace read-only notice -->
+            <controls:InfoBar Severity="Warning"
+                              Title="Archived workspace (read-only)"
+                              Message="This workspace is archived. You can browse sources, read extracted text, and inspect evidence, but imports and edits are disabled."
+                              Margin="0,0,0,14"
+                              Visibility="{Binding IsWorkspaceArchived, Converter={StaticResource BoolToVisibility}}" />
+
+            <!-- Error banner -->
+            <controls:InfoBar Severity="Error"
+                              Title="Action could not be completed"
+                              Message="{Binding ErrorMessage}"
+                              Margin="0,0,0,14"
+                              Visibility="{Binding ErrorMessage, Converter={StaticResource NullToVisibility}}" />
+
+            <!-- Import progress bar -->
+            <Border Style="{StaticResource Card.Compact}" Margin="0,0,0,14"
+                    Visibility="{Binding IsImporting, Converter={StaticResource BoolToVisibility}}">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource Button.Secondary}" Content="Cancel"
+                            Command="{Binding CancelImportCommand}" Margin="12,0,0,0" />
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding ImportProgressText}" />
+                        <ProgressBar Value="{Binding ImportProgressPercent}" Maximum="100" Height="6" Margin="0,8,0,0" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- Reference Import Preview Panel (BibTeX / RIS) -->
+            <Border Style="{StaticResource Card}" Margin="0,0,0,16"
+                    Visibility="{Binding IsReferenceImportOpen, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Text.CardTitle}" Text="Review BibTeX / RIS References Before Import" />
+                    <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding ReferenceImportHeader}" Margin="0,0,0,12" />
+
+                    <ItemsControl ItemsSource="{Binding ReferenceCandidates}" MaxHeight="260" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,8">
+                                    <DockPanel>
+                                        <CheckBox DockPanel.Dock="Left" IsChecked="{Binding IsSelected}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding Title}" />
+                                            <TextBlock Style="{StaticResource Text.Caption}">
+                                                <Run Text="{Binding AuthorsSummary, Mode=OneWay}" />
+                                                <Run Text=" (" />
+                                                <Run Text="{Binding YearDisplay, Mode=OneWay}" />
+                                                <Run Text=") · " />
+                                                <Run Text="{Binding StatusSummary, Mode=OneWay}" />
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <WrapPanel Margin="0,10,0,0">
+                        <Button Style="{StaticResource Button.Primary}" Content="Import Selected References"
+                                Command="{Binding CommitReferenceImportCommand}" Margin="0,0,8,0" />
+                        <Button Style="{StaticResource Button.Secondary}" Content="Cancel"
+                                Command="{Binding CancelReferenceImportCommand}" />
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- ==================== MAIN WORKSPACE CONTENT ==================== -->
             <StackPanel Visibility="{Binding HasWorkspace, Converter={StaticResource BoolToVisibility}}">
 
-                <!-- Archived workspace warning -->
-                <controls:InfoBar Severity="Warning"
-                                  Title="Archived workspace — read-only"
-                                  Message="Restore this workspace before importing, editing, or deleting academic sources, project evidence, or notes."
-                                  Margin="0,0,0,14"
-                                  Visibility="{Binding IsWorkspaceArchived, Converter={StaticResource BoolToVisibility}}" />
-
-                <!-- Error bar -->
-                <controls:InfoBar Severity="Error" Title="Notice" Message="{Binding ErrorMessage}"
-                                  Margin="0,0,0,14"
-                                  Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}">
-                    <Button Style="{StaticResource Button.Secondary}" Content="Dismiss" Command="{Binding ClearErrorCommand}" />
-                </controls:InfoBar>
-
-                <!-- Multi-file import progress bar -->
-                <Border Style="{StaticResource Card}" Margin="0,0,0,14"
-                        Visibility="{Binding IsImporting, Converter={StaticResource BoolToVisibility}}">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Margin="0,0,12,0">
-                            <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding ImportProgressText}" Margin="0,0,0,6" />
-                            <ProgressBar Value="{Binding ImportProgressPercent}" Maximum="100" Height="6" />
-                        </StackPanel>
-                        <Button Grid.Column="1" Style="{StaticResource Button.Secondary}" Content="Cancel"
-                                Command="{Binding CancelImportCommand}" VerticalAlignment="Center" />
-                    </Grid>
-                </Border>
-
-                <!-- Top Section Tabs (responsive wrapping) -->
+                <!-- Section Navigation Tabs -->
                 <WrapPanel Margin="0,0,0,14">
-                    <Button Style="{StaticResource Button.Secondary}" Content="Academic Sources"
-                            Command="{Binding SelectTabCommand}" CommandParameter="0" Margin="0,0,8,6" />
-                    <Button Style="{StaticResource Button.Secondary}" Content="Project Evidence"
-                            Command="{Binding SelectTabCommand}" CommandParameter="1" Margin="0,0,8,6" />
-                    <Button Style="{StaticResource Button.Secondary}" Content="Research Notes"
-                            Command="{Binding SelectTabCommand}" CommandParameter="2" Margin="0,0,8,6" />
-                    <Button Style="{StaticResource Button.Secondary}" Content="Knowledge Base &amp; Retrieval"
-                            Command="{Binding SelectTabCommand}" CommandParameter="3" Margin="0,0,0,6" />
+                    <Button Command="{Binding SelectTabCommand}" CommandParameter="0">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SourcesTabButton}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsSourcesTab}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                        <TextBlock>
+                            <Run Text="Academic Sources (" /><Run Text="{Binding AcademicSourceCount, Mode=OneWay}" /><Run Text=")" />
+                        </TextBlock>
+                    </Button>
+
+                    <Button Command="{Binding SelectTabCommand}" CommandParameter="1">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SourcesTabButton}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsEvidenceTab}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                        <TextBlock>
+                            <Run Text="Project Evidence (" /><Run Text="{Binding ProjectEvidenceCount, Mode=OneWay}" /><Run Text=")" />
+                        </TextBlock>
+                    </Button>
+
+                    <Button Command="{Binding SelectTabCommand}" CommandParameter="2">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SourcesTabButton}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsNotesTab}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                        <TextBlock>
+                            <Run Text="Research Notes (" /><Run Text="{Binding ResearchNoteCount, Mode=OneWay}" /><Run Text=")" />
+                        </TextBlock>
+                    </Button>
+
+                    <Button Command="{Binding SelectTabCommand}" CommandParameter="3">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SourcesTabButton}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsKnowledgeBaseTab}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                        <TextBlock Text="Knowledge Base &amp; Retrieval" />
+                    </Button>
                 </WrapPanel>
 
-                <!-- ==================== TAB 0: ACADEMIC SOURCES ==================== -->
+                <!-- ==================== TAB 0: ACADEMIC SOURCE LIBRARY ==================== -->
                 <StackPanel Visibility="{Binding IsSourcesTab, Converter={StaticResource BoolToVisibility}}">
 
-                    <!-- BibTeX / RIS Import Preview Panel -->
-                    <Border Style="{StaticResource Card}" Margin="0,0,0,16"
-                            Visibility="{Binding IsReferenceImportOpen, Converter={StaticResource BoolToVisibility}}">
-                        <StackPanel>
-                            <Grid Margin="0,0,0,10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Style="{StaticResource Text.CardTitle}" Text="{Binding ReferenceImportHeader}" VerticalAlignment="Center" />
-                                <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                    <Button Style="{StaticResource Button.Secondary}" Content="Cancel"
-                                            Command="{Binding CancelReferenceImportCommand}" Margin="0,0,8,0" />
-                                    <Button Style="{StaticResource Button.Primary}" Content="Import Selected References"
-                                            Command="{Binding CommitReferenceImportCommand}" />
-                                </StackPanel>
-                            </Grid>
-
-                            <ItemsControl ItemsSource="{Binding ReferenceCandidates}" Focusable="False">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type pages:SelectableReferenceCandidate}">
-                                        <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,6">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                </Grid.ColumnDefinitions>
-                                                <CheckBox IsChecked="{Binding IsSelected}" VerticalAlignment="Center" Margin="0,0,10,0" />
-                                                <StackPanel Grid.Column="1">
-                                                    <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding Title}" />
-                                                    <TextBlock Style="{StaticResource Text.Caption}">
-                                                        <Run Text="{Binding AuthorsSummary, Mode=OneWay}" />
-                                                        <Run Text=" (" />
-                                                        <Run Text="{Binding YearDisplay, Mode=OneWay}" />
-                                                        <Run Text=")" />
-                                                    </TextBlock>
-                                                </StackPanel>
-                                                <Border Grid.Column="2" Style="{StaticResource Badge.Info}" VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding StatusSummary}" />
-                                                </Border>
-                                            </Grid>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
+                    <!-- Filter & Search Bar -->
+                    <Border Style="{StaticResource Card.Compact}" Margin="0,0,0,14">
+                        <WrapPanel VerticalAlignment="Center">
+                            <TextBox Width="260" Text="{Binding SourceSearchQuery, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="Search by title, author, DOI, venue, or tag"
+                                     Margin="0,0,8,6" />
+                            <ComboBox Width="175" ItemsSource="{Binding SourceTypeFilterOptions}"
+                                      SelectedItem="{Binding SelectedSourceTypeFilter}"
+                                      ToolTip="Filter by source type"
+                                      Margin="0,0,8,6" />
+                            <ComboBox Width="185" ItemsSource="{Binding SourceSortDisplayOptions}"
+                                      SelectedItem="{Binding SelectedSortOption}"
+                                      ToolTip="Sort academic sources"
+                                      Margin="0,0,8,6" />
+                            <CheckBox Content="Include archived" IsChecked="{Binding IncludeArchivedSources}"
+                                      VerticalAlignment="Center" Margin="4,0,10,6" />
+                            <Button Style="{StaticResource Button.Primary}" Content="Search"
+                                    Command="{Binding SearchSourcesCommand}" Margin="0,0,8,6" />
+                            <Button Style="{StaticResource Button.Ghost}" Content="Clear Filters"
+                                    Command="{Binding ClearSourceFiltersCommand}"
+                                    Visibility="{Binding HasActiveSourceFilters, Converter={StaticResource BoolToVisibility}}"
+                                    Margin="0,0,0,6" />
+                        </WrapPanel>
                     </Border>
 
-                    <!-- Search & Filter Bar -->
-                    <Border Style="{StaticResource Card}" Margin="0,0,0,16">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="150" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBox Text="{Binding SourceSearchQuery, UpdateSourceTrigger=PropertyChanged}"
-                                     Margin="0,0,10,0" ToolTip="Search title, authors, year, DOI, keywords, tags, or extracted text" />
-                            <ComboBox Grid.Column="1" ItemsSource="{Binding SortOptions}" SelectedItem="{Binding SelectedSortBy}" Margin="0,0,10,0" />
-                            <CheckBox Grid.Column="2" Content="Show archived" IsChecked="{Binding IncludeArchivedSources}" VerticalAlignment="Center" Margin="0,0,10,0" />
-                            <Button Grid.Column="3" Style="{StaticResource Button.Primary}" Content="Search" Command="{Binding SearchSourcesCommand}" />
-                        </Grid>
-                    </Border>
-
-                    <!-- Two-column Source List + Details/Reader -->
+                    <!-- Responsive Split: Source List + Collapsible Details & Reader -->
                     <Grid>
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="380" />
+                            <ColumnDefinition Width="1*" MinWidth="280" />
                             <ColumnDefinition Width="16" />
-                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="1.45*" />
                         </Grid.ColumnDefinitions>
 
-                        <!-- Left: Source List -->
-                        <Border Grid.Column="0" Style="{StaticResource Card}" VerticalAlignment="Top">
+                        <!-- Left: Academic Source List -->
+                        <Border Grid.Column="0" Style="{StaticResource Card.Compact}" VerticalAlignment="Top">
                             <StackPanel>
-                                <TextBlock Style="{StaticResource Text.CardTitle}" Text="Academic Literature" Margin="0,0,0,8" />
-                                <ListBox ItemsSource="{Binding Sources}" SelectedItem="{Binding SelectedSourceSummary}"
-                                         MaxHeight="680" BorderThickness="1" BorderBrush="{DynamicResource Brush.Border}"
-                                         Background="{DynamicResource Brush.Surface}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <DockPanel Margin="0,0,0,10">
+                                    <TextBlock Style="{StaticResource Text.CardTitle}" Text="Academic Sources" Margin="0" />
+                                    <TextBlock DockPanel.Dock="Right" Style="{StaticResource Text.Caption}"
+                                               Text="{Binding Sources.Count, StringFormat='{}{0} shown'}"
+                                               HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                </DockPanel>
+
+                                <ListBox ItemsSource="{Binding Sources}"
+                                         SelectedItem="{Binding SelectedSourceSummary}"
+                                         MinHeight="280" MaxHeight="700"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                         BorderThickness="0" Background="Transparent">
                                     <ListBox.ItemTemplate>
                                         <DataTemplate>
-                                            <StackPanel Margin="4,6">
-                                                <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" />
-                                                <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding OriginalFileName}"
-                                                           Visibility="{Binding OriginalFileName, Converter={StaticResource NullToVisibility}}"
-                                                           Foreground="{DynamicResource Brush.Accent}" TextTrimming="CharacterEllipsis"
-                                                           ToolTip="{Binding OriginalFileName}" Margin="0,1,0,1" />
-                                                <TextBlock Style="{StaticResource Text.Caption}" TextTrimming="CharacterEllipsis">
-                                                    <Run Text="{Binding AuthorsDisplay, Mode=OneWay}" />
-                                                    <Run Text=" · " />
-                                                    <Run Text="{Binding PublicationYear, Mode=OneWay, TargetNullValue='n.d.'}" />
-                                                </TextBlock>
-                                                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                                                    <Border Style="{StaticResource Badge.Info}" Margin="0,0,6,0">
-                                                        <TextBlock Text="{Binding ProcessingStatus}" />
-                                                    </Border>
-                                                    <TextBlock Style="{StaticResource Text.Caption}" VerticalAlignment="Center"
-                                                               Text="{Binding ChunkCount, StringFormat='{}{0} chunks'}" />
+                                            <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,8">
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource Text.BodyStrong}"
+                                                               Text="{Binding Title}" TextWrapping="Wrap" />
+                                                    <TextBlock Style="{StaticResource Text.Caption}" Margin="0,3,0,0">
+                                                        <Run Text="{Binding AuthorsDisplay, Mode=OneWay}" />
+                                                        <Run Text=" · " />
+                                                        <Run Text="{Binding PublicationYear, Mode=OneWay, TargetNullValue='n.d.'}" />
+                                                    </TextBlock>
+                                                    <TextBlock Style="{StaticResource Text.Caption}"
+                                                               Text="{Binding JournalOrConference}"
+                                                               Visibility="{Binding JournalOrConference, Converter={StaticResource NullToVisibility}}"
+                                                               Margin="0,2,0,0" />
+                                                    <WrapPanel Margin="0,6,0,0">
+                                                        <Border Style="{StaticResource Badge}" Margin="0,0,6,4">
+                                                            <TextBlock Text="{Binding SourceType, Converter={StaticResource EnumDisplay}}" />
+                                                        </Border>
+                                                        <Border Style="{StaticResource Badge.Info}" Margin="0,0,6,4">
+                                                            <TextBlock Text="{Binding ProcessingStatus, Converter={StaticResource EnumDisplay}}" />
+                                                        </Border>
+                                                        <Border Style="{StaticResource Badge.Success}" Margin="0,0,6,4">
+                                                            <TextBlock Text="{Binding SemanticIndexingStatus, Converter={StaticResource EnumDisplay}}" />
+                                                        </Border>
+                                                        <Border Style="{StaticResource Badge}" Margin="0,0,0,4">
+                                                            <TextBlock Text="{Binding ChunkCount, StringFormat='{}{0} chunks'}" />
+                                                        </Border>
+                                                    </WrapPanel>
                                                 </StackPanel>
-                                            </StackPanel>
+                                            </Border>
                                         </DataTemplate>
                                     </ListBox.ItemTemplate>
                                 </ListBox>
-                            </StackPanel>
-                        </Border>
 
-                        <!-- Right: Source Metadata + Extracted Text Reader -->
-                        <Border Grid.Column="2" Style="{StaticResource Card}" VerticalAlignment="Top">
-                            <StackPanel>
-                                <controls:EmptyState Glyph="&#xE82D;" Title="Select an academic source"
-                                                     Description="Import PDF, DOCX, TXT, or Markdown papers, import BibTeX/RIS references, or add a manual reference."
-                                                     Visibility="{Binding HasSelectedSource, Converter={StaticResource InverseBoolToVisibility}}" />
-
-                                <StackPanel Visibility="{Binding HasSelectedSource, Converter={StaticResource BoolToVisibility}}">
-                                    <WrapPanel Margin="0,0,0,12">
-                                        <Button Style="{StaticResource Button.Primary}" Content="Save Metadata"
-                                                Command="{Binding SaveSourceMetadataCommand}" IsEnabled="{Binding CanEditSelectedSource}" Margin="0,0,8,6" />
-                                        <Button Style="{StaticResource Button.Secondary}" Content="Attach / Replace File…"
-                                                Command="{Binding AttachOrReplaceSourceFileCommand}" IsEnabled="{Binding CanEditSelectedSource}" Margin="0,0,8,6" />
-                                        <Button Style="{StaticResource Button.Secondary}" Content="Open Original"
-                                                Command="{Binding OpenOriginalSourceFileCommand}" IsEnabled="{Binding CanOpenOriginalSource}" Margin="0,0,8,6" />
-                                        <Button Style="{StaticResource Button.Secondary}" Content="Reprocess"
-                                                Command="{Binding ReprocessSourceCommand}" IsEnabled="{Binding CanReprocessSource}" Margin="0,0,8,6" />
-                                        <Button Style="{StaticResource Button.Secondary}" Content="+ Note from Source"
-                                                Command="{Binding CreateNoteFromSelectedSourceCommand}" IsEnabled="{Binding IsEditable}" Margin="0,0,8,6" />
-                                        <Button Style="{StaticResource Button.Secondary}" Content="Archive / Restore"
-                                                Command="{Binding ArchiveOrRestoreSourceCommand}" IsEnabled="{Binding IsEditable}" Margin="0,0,8,6" />
-                                        <Button Style="{StaticResource Button.Secondary}" Content="Delete"
-                                                Command="{Binding DeleteSourcePermanentlyCommand}" IsEnabled="{Binding IsEditable}" Margin="0,0,0,6" />
-                                    </WrapPanel>
-
-                                    <TextBlock Style="{StaticResource Text.Overline}" Text="BIBLIOGRAPHIC METADATA" Margin="0,0,0,8" />
-                                    <controls:ResponsiveUniformGrid MinItemWidth="210" MaxColumns="2" Spacing="10" Margin="0,0,0,10">
-                                        <StackPanel>
-                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Title *" />
-                                            <TextBox Text="{Binding EditTitle, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditSelectedSource}" />
-                                        </StackPanel>
-                                        <StackPanel>
-                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Authors (semicolon-separated)" />
-                                            <TextBox Text="{Binding EditAuthorsSemicolon, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditSelectedSource}" />
-                                        </StackPanel>
-                                        <StackPanel>
-                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Source type" />
-                                            <ComboBox ItemsSource="{Binding SourceTypeOptions}" SelectedItem="{Binding EditSourceType}" IsEnabled="{Binding CanEditSelectedSource}" />
-                                        </StackPanel>
-                                        <StackPanel>
-                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Publication year" />
-                                            <TextBox Text="{Binding EditYearText, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditSelectedSource}" />
-                                        </StackPanel>
-                                        <StackPanel>
-                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Journal / Conference" />
-                                            <TextBox Text="{Binding EditJournalOrConference, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditSelectedSource}" />
-                                        </StackPanel>
-                                        <StackPanel>
-                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Publisher" />
-                                            <TextBox Text="{Binding EditPublisher, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditSelectedSource}" />
-                                        </StackPanel>
-                                        <StackPanel>
-                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="DOI" />
-                                            <TextBox Text="{Binding EditDoi, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditSelectedSource}" />
-                                        </StackPanel>
-                                        <StackPanel>
-                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="ISBN" />
-                                            <TextBox Text="{Binding EditIsbn, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditSelectedSource}" />
-                                        </StackPanel>
-                                        <StackPanel>
-                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Volume / Issue / Pages" />
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBox Text="{Binding EditVolume, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditSelectedSource}" Margin="0,0,4,0" ToolTip="Volume" />
-                                                <TextBox Grid.Column="1" Text="{Binding EditIssue, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditSelectedSource}" Margin="0,0,4,0" ToolTip="Issue" />
-                                                <TextBox Grid.Column="2" Text="{Binding EditPageRange, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditSelectedSource}" ToolTip="Pages" />
-                                            </Grid>
-                                        </StackPanel>
-                                        <StackPanel>
-                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Metadata provenance" />
-                                            <ComboBox ItemsSource="{Binding ProvenanceOptions}" SelectedItem="{Binding EditProvenance}" IsEnabled="{Binding CanEditSelectedSource}" />
-                                        </StackPanel>
-                                        <StackPanel>
-                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Tags (comma-separated)" />
-                                            <TextBox Text="{Binding EditTagsCsv, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditSelectedSource}" />
-                                        </StackPanel>
-                                        <StackPanel>
-                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="URL" />
-                                            <TextBox Text="{Binding EditUrl, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditSelectedSource}" />
-                                        </StackPanel>
-                                    </controls:ResponsiveUniformGrid>
-
-                                    <StackPanel Margin="0,0,0,14">
-                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Abstract" />
-                                        <TextBox Text="{Binding EditAbstract, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditSelectedSource}"
-                                                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" VerticalContentAlignment="Top" />
-                                    </StackPanel>
-
-                                    <!-- Extracted Text Preview Reader -->
-                                    <Grid Margin="0,0,0,6">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel>
-                                            <TextBlock Style="{StaticResource Text.Overline}" Text="EXTRACTED TEXT PREVIEW (LOCAL READER)" />
-                                            <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding ReaderMetaSummary}" />
-                                        </StackPanel>
-                                        <Button Grid.Column="1" Style="{StaticResource Button.Secondary}" Content="Copy Text"
-                                                Command="{Binding CopyExtractedTextCommand}" VerticalAlignment="Center" />
-                                    </Grid>
-
-                                    <TextBox Text="{Binding ReaderDisplayText, Mode=OneWay}" IsReadOnly="True"
-                                             FontFamily="{StaticResource Font.Mono}" FontSize="{DynamicResource FontSize.Caption}"
-                                             TextWrapping="Wrap" MinHeight="220" MaxHeight="380"
-                                             VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" />
+                                <!-- Empty library guidance -->
+                                <StackPanel Margin="0,12,0,4"
+                                            Visibility="{Binding HasSelectedSource, Converter={StaticResource InverseBoolToVisibility}}">
+                                    <TextBlock Style="{StaticResource Text.Caption}"
+                                               Text="Select a source from the list, or import academic PDFs, DOCX documents, or BibTeX/RIS references above." />
                                 </StackPanel>
                             </StackPanel>
                         </Border>
+
+                        <!-- Right: Collapsible Read-Only Overview, Explicit Metadata Editor & Paginated Reader -->
+                        <StackPanel Grid.Column="2"
+                                    Visibility="{Binding IsDetailsPanelExpanded, Converter={StaticResource BoolToVisibility}}">
+
+                            <!-- Placeholder when nothing selected -->
+                            <Border Style="{StaticResource Card}"
+                                    Visibility="{Binding HasSelectedSource, Converter={StaticResource InverseBoolToVisibility}}">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.CardTitle}" Text="Source Details &amp; Reader" />
+                                    <TextBlock Style="{StaticResource Text.BodySecondary}"
+                                               Text="Choose an academic source on the left to inspect its bibliographic citation, read extracted pages, or edit metadata."
+                                               Margin="0,4,0,0" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Selected Source Details Card -->
+                            <Border Style="{StaticResource Card}" Margin="0,0,0,14"
+                                    Visibility="{Binding HasSelectedSource, Converter={StaticResource BoolToVisibility}}">
+                                <StackPanel>
+                                    <!-- Action Bar -->
+                                    <WrapPanel Margin="0,0,0,12">
+                                        <Button Style="{StaticResource Button.Primary}" Content="Edit Metadata"
+                                                Command="{Binding BeginEditSourceMetadataCommand}"
+                                                IsEnabled="{Binding CanEditSelectedSource}"
+                                                Visibility="{Binding IsSourceReadOnlyMode, Converter={StaticResource BoolToVisibility}}"
+                                                Margin="0,0,8,6" />
+                                        <Button Style="{StaticResource Button.Primary}" Content="Save Metadata"
+                                                Command="{Binding SaveSourceMetadataCommand}"
+                                                IsEnabled="{Binding CanEditSelectedSource}"
+                                                Visibility="{Binding IsEditingSourceMetadata, Converter={StaticResource BoolToVisibility}}"
+                                                Margin="0,0,8,6" />
+                                        <Button Style="{StaticResource Button.Secondary}" Content="Cancel"
+                                                Command="{Binding CancelEditSourceMetadataCommand}"
+                                                Visibility="{Binding IsEditingSourceMetadata, Converter={StaticResource BoolToVisibility}}"
+                                                Margin="0,0,8,6" />
+                                        <Button Style="{StaticResource Button.Secondary}" Content="Open in Default Viewer"
+                                                Command="{Binding OpenOriginalSourceFileCommand}"
+                                                IsEnabled="{Binding CanOpenOriginalSource}" Margin="0,0,8,6" />
+                                        <Button Style="{StaticResource Button.Secondary}" Content="Attach / Replace File…"
+                                                Command="{Binding AttachOrReplaceSourceFileCommand}"
+                                                IsEnabled="{Binding CanEditSelectedSource}" Margin="0,0,8,6" />
+                                        <Button Style="{StaticResource Button.Secondary}" Content="Reprocess"
+                                                Command="{Binding ReprocessSourceCommand}"
+                                                IsEnabled="{Binding CanReprocessSource}" Margin="0,0,8,6" />
+                                        <Button Style="{StaticResource Button.Secondary}" Content="Index Source…"
+                                                Command="{Binding IndexSelectedSourceCommand}"
+                                                IsEnabled="{Binding CanEditSelectedSource}" Margin="0,0,8,6" />
+                                        <Button Style="{StaticResource Button.Secondary}" Content="+ Research Note"
+                                                Command="{Binding CreateNoteFromSelectedSourceCommand}"
+                                                IsEnabled="{Binding IsEditable}" Margin="0,0,8,6" />
+                                        <Button Style="{StaticResource Button.Secondary}" Content="Archive / Restore"
+                                                Command="{Binding ArchiveOrRestoreSourceCommand}"
+                                                IsEnabled="{Binding IsEditable}" Margin="0,0,8,6" />
+                                        <Button Style="{StaticResource Button.Danger}" Content="Delete"
+                                                Command="{Binding DeleteSourcePermanentlyCommand}"
+                                                IsEnabled="{Binding IsEditable}" Margin="0,0,0,6" />
+                                    </WrapPanel>
+
+                                    <!-- READ-ONLY OVERVIEW MODE (Default) -->
+                                    <StackPanel Visibility="{Binding IsSourceReadOnlyMode, Converter={StaticResource BoolToVisibility}}">
+                                        <TextBlock Style="{StaticResource Text.Title}" Text="{Binding SelectedSourceDetail.Title}" Margin="0,0,0,6" />
+                                        <TextBlock Style="{StaticResource Text.BodySecondary}" Text="{Binding SelectedSourceAuthorsDisplay}" Margin="0,0,0,4" />
+                                        <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding SelectedSourceVenueDisplay}" Margin="0,0,0,10" />
+
+                                        <WrapPanel Margin="0,0,0,12">
+                                            <Border Style="{StaticResource Badge}" Margin="0,0,6,4">
+                                                <TextBlock Text="{Binding SelectedSourceTypeDisplay}" />
+                                            </Border>
+                                            <Border Style="{StaticResource Badge.Info}" Margin="0,0,6,4">
+                                                <TextBlock Text="{Binding SelectedSourceProcessingDisplay}" />
+                                            </Border>
+                                            <Border Style="{StaticResource Badge.Success}" Margin="0,0,6,4">
+                                                <TextBlock Text="{Binding SelectedSourceIndexingDisplay}" />
+                                            </Border>
+                                            <Border Style="{StaticResource Badge}" Margin="0,0,0,4">
+                                                <TextBlock Text="{Binding SelectedSourceDetail.CurrentChunkCount, StringFormat='{}{0} chunks'}" />
+                                            </Border>
+                                        </WrapPanel>
+
+                                        <!-- Formatted Citation Preview -->
+                                        <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,12">
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Text.Overline}" Text="FORMATTED REFERENCE PREVIEW" Margin="0,0,0,4" />
+                                                <TextBlock Style="{StaticResource Text.Body}" Text="{Binding SelectedSourceCitationPreview}" />
+                                            </StackPanel>
+                                        </Border>
+
+                                        <!-- Concise Bibliographic Facts -->
+                                        <controls:ResponsiveUniformGrid MinItemWidth="180" MaxColumns="3" Spacing="10" Margin="0,0,0,10">
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="DOI" />
+                                                <TextBlock Style="{StaticResource Text.Body}" Text="{Binding SelectedSourceDetail.Doi, TargetNullValue='—'}" />
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Tags" />
+                                                <TextBlock Style="{StaticResource Text.Body}" Text="{Binding SelectedSourceTagsDisplay}" />
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Metadata Provenance" />
+                                                <TextBlock Style="{StaticResource Text.Body}" Text="{Binding SelectedSourceDetail.MetadataProvenance, Converter={StaticResource EnumDisplay}}" />
+                                            </StackPanel>
+                                        </controls:ResponsiveUniformGrid>
+
+                                        <StackPanel Visibility="{Binding SelectedSourceDetail.Abstract, Converter={StaticResource NullToVisibility}}" Margin="0,4,0,0">
+                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Abstract" />
+                                            <TextBlock Style="{StaticResource Text.BodySecondary}" Text="{Binding SelectedSourceDetail.Abstract}" />
+                                        </StackPanel>
+                                    </StackPanel>
+
+                                    <!-- EXPLICIT METADATA EDIT MODE -->
+                                    <StackPanel Visibility="{Binding IsEditingSourceMetadata, Converter={StaticResource BoolToVisibility}}">
+                                        <TextBlock Style="{StaticResource Text.CardTitle}" Text="Edit Bibliographic Metadata" Margin="0,0,0,10" />
+
+                                        <controls:ResponsiveUniformGrid MinItemWidth="210" MaxColumns="3" Spacing="10">
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Title *" />
+                                                <TextBox Text="{Binding EditTitle, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditSelectedSource}" />
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Authors (semicolon-separated)" />
+                                                <TextBox Text="{Binding EditAuthorsSemicolon, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditSelectedSource}" />
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Publication Year" />
+                                                <TextBox Text="{Binding EditYearText, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditSelectedSource}" />
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Source Type" />
+                                                <ComboBox ItemsSource="{Binding SourceTypeOptions}" SelectedItem="{Binding EditSourceType}"
+                                                          ItemTemplate="{StaticResource EnumDisplayItemTemplate}" IsEnabled="{Binding CanEditSelectedSource}" />
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Journal / Conference" />
+                                                <TextBox Text="{Binding EditJournalOrConference, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditSelectedSource}" />
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Publisher" />
+                                                <TextBox Text="{Binding EditPublisher, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditSelectedSource}" />
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Volume / Issue / Pages" />
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="6" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="6" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBox Grid.Column="0" Text="{Binding EditVolume, UpdateSourceTrigger=PropertyChanged}" ToolTip="Volume" IsEnabled="{Binding CanEditSelectedSource}" />
+                                                    <TextBox Grid.Column="2" Text="{Binding EditIssue, UpdateSourceTrigger=PropertyChanged}" ToolTip="Issue" IsEnabled="{Binding CanEditSelectedSource}" />
+                                                    <TextBox Grid.Column="4" Text="{Binding EditPageRange, UpdateSourceTrigger=PropertyChanged}" ToolTip="Pages" IsEnabled="{Binding CanEditSelectedSource}" />
+                                                </Grid>
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="DOI" />
+                                                <TextBox Text="{Binding EditDoi, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditSelectedSource}" />
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="ISBN" />
+                                                <TextBox Text="{Binding EditIsbn, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditSelectedSource}" />
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="URL" />
+                                                <TextBox Text="{Binding EditUrl, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditSelectedSource}" />
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Tags (comma-separated)" />
+                                                <TextBox Text="{Binding EditTagsCsv, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditSelectedSource}" />
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Metadata Provenance" />
+                                                <ComboBox ItemsSource="{Binding ProvenanceOptions}" SelectedItem="{Binding EditProvenance}"
+                                                          ItemTemplate="{StaticResource EnumDisplayItemTemplate}" IsEnabled="{Binding CanEditSelectedSource}" />
+                                            </StackPanel>
+                                        </controls:ResponsiveUniformGrid>
+
+                                        <StackPanel Margin="0,10,0,0">
+                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Abstract" />
+                                            <TextBox Text="{Binding EditAbstract, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditSelectedSource}"
+                                                     AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" MaxHeight="140" VerticalContentAlignment="Top" />
+                                        </StackPanel>
+
+                                        <StackPanel Margin="0,10,0,0">
+                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Researcher Notes" />
+                                            <TextBox Text="{Binding EditUserNotes, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditSelectedSource}"
+                                                     AcceptsReturn="True" TextWrapping="Wrap" MinHeight="52" MaxHeight="120" VerticalContentAlignment="Top" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Clean Paginated Local Document Reader -->
+                            <Border Style="{StaticResource Card}"
+                                    Visibility="{Binding HasSelectedSource, Converter={StaticResource BoolToVisibility}}">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,8">
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Style="{StaticResource Button.Secondary}" Content="Open PDF / File"
+                                                    Command="{Binding OpenOriginalSourceFileCommand}"
+                                                    IsEnabled="{Binding CanOpenOriginalSource}" Padding="10,4" Margin="0,0,6,0" />
+                                            <Button Style="{StaticResource Button.Secondary}" Content="Copy Page"
+                                                    Command="{Binding CopyExtractedTextCommand}" Padding="10,4" />
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Local Document Reader" Margin="0" />
+                                            <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding ReaderMetaSummary}" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </DockPanel>
+
+                                    <!-- Reader Navigation, Zoom & Search Toolbar -->
+                                    <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,10">
+                                        <WrapPanel VerticalAlignment="Center">
+                                            <Button Style="{StaticResource Button.Secondary}" Content="Prev"
+                                                    Command="{Binding PreviousReaderPageCommand}"
+                                                    IsEnabled="{Binding CanGoToPreviousReaderPage}" Padding="10,4" Margin="0,0,6,4" />
+                                            <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding ReaderPageStatusText}"
+                                                       VerticalAlignment="Center" Margin="4,0,8,4" />
+                                            <Button Style="{StaticResource Button.Secondary}" Content="Next"
+                                                    Command="{Binding NextReaderPageCommand}"
+                                                    IsEnabled="{Binding CanGoToNextReaderPage}" Padding="10,4" Margin="0,0,14,4" />
+
+                                            <Button Style="{StaticResource Button.Secondary}" Content="A−"
+                                                    Command="{Binding ReaderZoomOutCommand}" ToolTip="Decrease reading font size"
+                                                    Padding="8,4" Margin="0,0,4,4" />
+                                            <Button Style="{StaticResource Button.Secondary}" Content="100%"
+                                                    Command="{Binding ReaderResetZoomCommand}" ToolTip="Reset reading font size"
+                                                    Padding="8,4" Margin="0,0,4,4" />
+                                            <Button Style="{StaticResource Button.Secondary}" Content="A+"
+                                                    Command="{Binding ReaderZoomInCommand}" ToolTip="Increase reading font size"
+                                                    Padding="8,4" Margin="0,0,14,4" />
+
+                                            <TextBox Width="170" Text="{Binding ReaderSearchTerm, UpdateSourceTrigger=PropertyChanged}"
+                                                     ToolTip="Search within this document" Margin="0,0,6,4" />
+                                            <Button Style="{StaticResource Button.Secondary}" Content="Find"
+                                                    Command="{Binding SearchWithinReaderCommand}" Padding="10,4" Margin="0,0,10,4" />
+
+                                            <CheckBox Content="Raw extraction markers"
+                                                      IsChecked="{Binding ShowRawExtractionDiagnostics}"
+                                                      ToolTip="Show raw page/line extraction markers for diagnostics"
+                                                      VerticalAlignment="Center" Margin="0,0,0,4" />
+                                        </WrapPanel>
+                                    </Border>
+
+                                    <TextBlock Style="{StaticResource Text.Caption}"
+                                               Text="{Binding ReaderSearchStatusText}"
+                                               Visibility="{Binding ReaderSearchStatusText, Converter={StaticResource NullToVisibility}}"
+                                               Margin="0,0,0,8" />
+
+                                    <!-- Paper-Style Reading Surface -->
+                                    <Border Background="{DynamicResource Brush.PaperSurface}"
+                                            BorderBrush="{DynamicResource Brush.PaperBorder}"
+                                            BorderThickness="1"
+                                            CornerRadius="{StaticResource Radius.Control}"
+                                            Padding="16,14">
+                                        <TextBox Text="{Binding ReaderDisplayText, Mode=OneWay}"
+                                                 IsReadOnly="True"
+                                                 TextWrapping="Wrap"
+                                                 BorderThickness="0"
+                                                 Background="Transparent"
+                                                 Foreground="{DynamicResource Brush.PaperText}"
+                                                 FontSize="{Binding ReaderZoomFontSize}"
+                                                 MinHeight="240" MaxHeight="520"
+                                                 VerticalScrollBarVisibility="Auto"
+                                                 HorizontalScrollBarVisibility="Disabled">
+                                            <TextBox.Style>
+                                                <Style TargetType="TextBox">
+                                                    <Setter Property="FontFamily" Value="{DynamicResource Font.Ui}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding ShowRawExtractionDiagnostics}" Value="True">
+                                                            <Setter Property="FontFamily" Value="{StaticResource Font.Mono}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBox.Style>
+                                        </TextBox>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
                     </Grid>
                 </StackPanel>
 
                 <!-- ==================== TAB 1: PROJECT EVIDENCE ==================== -->
                 <StackPanel Visibility="{Binding IsEvidenceTab, Converter={StaticResource BoolToVisibility}}">
-                    <Border Style="{StaticResource Card}" Margin="0,0,0,16">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="190" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBox Text="{Binding EvidenceSearchQuery, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,10,0" />
-                            <ComboBox Grid.Column="1" ItemsSource="{Binding EvidenceCategoryOptions}" SelectedItem="{Binding NewEvidenceCategory}"
-                                      Margin="0,0,10,0" ToolTip="Category for newly uploaded evidence" />
-                            <Button Grid.Column="2" Style="{StaticResource Button.Secondary}" Content="Search"
-                                    Command="{Binding SearchEvidenceCommand}" Margin="0,0,8,0" />
-                            <Button Grid.Column="3" Style="{StaticResource Button.Primary}" Content="Upload Evidence File…"
-                                    Command="{Binding ImportEvidenceFileCommand}" IsEnabled="{Binding IsEditable}" />
-                        </Grid>
+
+                    <!-- Clear Academic Sources vs Project Evidence Distinction -->
+                    <controls:InfoBar Severity="Info"
+                                      Title="Project Evidence vs. Academic Sources"
+                                      Message="Project Evidence stores your own system artifacts (screenshots, source code, database schemas, test results, technical docs). Upload citable academic papers in the Academic Sources tab so they appear in citations and semantic retrieval."
+                                      Margin="0,0,0,14" />
+
+                    <!-- Filter & Upload Bar -->
+                    <Border Style="{StaticResource Card.Compact}" Margin="0,0,0,14">
+                        <WrapPanel VerticalAlignment="Center">
+                            <TextBox Width="230" Text="{Binding EvidenceSearchQuery, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="Search project evidence by title, filename, or tag" Margin="0,0,8,6" />
+                            <ComboBox Width="190" ItemsSource="{Binding EvidenceCategoryFilterOptions}"
+                                      SelectedItem="{Binding SelectedEvidenceCategoryFilter}"
+                                      ToolTip="Filter by evidence category" Margin="0,0,8,6" />
+                            <CheckBox Content="Include archived" IsChecked="{Binding IncludeArchivedEvidence}"
+                                      VerticalAlignment="Center" Margin="4,0,10,6" />
+                            <Button Style="{StaticResource Button.Secondary}" Content="Search"
+                                    Command="{Binding SearchEvidenceCommand}" Margin="0,0,8,6" />
+                            <Button Style="{StaticResource Button.Ghost}" Content="Clear Filters"
+                                    Command="{Binding ClearEvidenceFiltersCommand}"
+                                    Visibility="{Binding HasActiveEvidenceFilters, Converter={StaticResource BoolToVisibility}}"
+                                    Margin="0,0,12,6" />
+
+                            <Button Style="{StaticResource Button.Primary}" Content="Upload Evidence File…"
+                                    Command="{Binding ImportEvidenceFileCommand}" IsEnabled="{Binding IsEditable}"
+                                    ToolTip="Category is suggested automatically from file type" Margin="0,0,0,6" />
+                        </WrapPanel>
                     </Border>
 
+                    <!-- Responsive Split: Evidence List + Details -->
                     <Grid>
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="360" />
+                            <ColumnDefinition Width="1*" MinWidth="280" />
                             <ColumnDefinition Width="16" />
-                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="1.45*" />
                         </Grid.ColumnDefinitions>
 
-                        <Border Grid.Column="0" Style="{StaticResource Card}" VerticalAlignment="Top">
+                        <Border Grid.Column="0" Style="{StaticResource Card.Compact}" VerticalAlignment="Top">
                             <StackPanel>
-                                <TextBlock Style="{StaticResource Text.CardTitle}" Text="Project Evidence Library" Margin="0,0,0,8" />
+                                <DockPanel Margin="0,0,0,10">
+                                    <TextBlock Style="{StaticResource Text.CardTitle}" Text="Project Evidence Items" Margin="0" />
+                                    <TextBlock DockPanel.Dock="Right" Style="{StaticResource Text.Caption}"
+                                               Text="{Binding EvidenceItems.Count, StringFormat='{}{0} shown'}"
+                                               HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                </DockPanel>
+
                                 <ListBox ItemsSource="{Binding EvidenceItems}" SelectedItem="{Binding SelectedEvidence}"
-                                         MaxHeight="620" BorderThickness="1" BorderBrush="{DynamicResource Brush.Border}"
-                                         Background="{DynamicResource Brush.Surface}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                         MinHeight="280" MaxHeight="680"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                         BorderThickness="0" Background="Transparent">
                                     <ListBox.ItemTemplate>
                                         <DataTemplate>
-                                            <StackPanel Margin="4,6">
-                                                <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
-                                                <TextBlock Style="{StaticResource Text.Caption}">
-                                                    <Run Text="{Binding Category, Mode=OneWay}" />
-                                                    <Run Text=" · " />
-                                                    <Run Text="{Binding OriginalFileName, Mode=OneWay}" />
-                                                </TextBlock>
-                                            </StackPanel>
+                                            <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,8">
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding Title}" TextWrapping="Wrap" />
+                                                    <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding OriginalFileName}" Margin="0,2,0,0" />
+                                                    <WrapPanel Margin="0,6,0,0">
+                                                        <Border Style="{StaticResource Badge.Info}" Margin="0,0,6,4">
+                                                            <TextBlock Text="{Binding Category, Converter={StaticResource EnumDisplay}}" />
+                                                        </Border>
+                                                        <Border Style="{StaticResource Badge}" Margin="0,0,6,4">
+                                                            <TextBlock Text="{Binding VerificationStatus, Converter={StaticResource EnumDisplay}}" />
+                                                        </Border>
+                                                        <Border Style="{StaticResource Badge.Warning}" Margin="0,0,0,4"
+                                                                Visibility="{Binding ContainsLikelySecrets, Converter={StaticResource BoolToVisibility}}">
+                                                            <TextBlock Text="Secret Warning" />
+                                                        </Border>
+                                                    </WrapPanel>
+                                                </StackPanel>
+                                            </Border>
                                         </DataTemplate>
                                     </ListBox.ItemTemplate>
                                 </ListBox>
@@ -362,71 +669,141 @@
 
                         <Border Grid.Column="2" Style="{StaticResource Card}" VerticalAlignment="Top">
                             <StackPanel>
-                                <controls:EmptyState Glyph="&#xE943;" Title="Select or upload project evidence"
-                                                     Description="Upload source code, SQL schemas, screenshots, CSV test results, requirements, or diagrams. Project evidence is kept separate from academic citations."
-                                                     Visibility="{Binding HasSelectedEvidence, Converter={StaticResource InverseBoolToVisibility}}" />
+                                <!-- Empty selection state -->
+                                <StackPanel Visibility="{Binding HasSelectedEvidence, Converter={StaticResource InverseBoolToVisibility}}">
+                                    <TextBlock Style="{StaticResource Text.CardTitle}" Text="Evidence Details" />
+                                    <TextBlock Style="{StaticResource Text.BodySecondary}"
+                                               Text="Select a project evidence item on the left to preview screenshots, inspect text, update verification status, or promote a misclassified scholarly PDF to Academic Sources."
+                                               Margin="0,4,0,0" />
+                                </StackPanel>
 
                                 <StackPanel Visibility="{Binding HasSelectedEvidence, Converter={StaticResource BoolToVisibility}}">
+                                    <!-- Safe Correction Path for Misclassified Academic Papers -->
+                                    <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,12"
+                                            Visibility="{Binding CanImportEvidenceAsAcademicSource, Converter={StaticResource BoolToVisibility}}">
+                                        <DockPanel LastChildFill="True">
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource Button.Primary}"
+                                                    Content="Import as Academic Source"
+                                                    Command="{Binding ImportEvidenceAsAcademicSourceCommand}"
+                                                    Margin="12,0,0,0" VerticalAlignment="Center" />
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Text.BodyStrong}" Text="Is this a citable academic paper?" />
+                                                <TextBlock Style="{StaticResource Text.Caption}"
+                                                           Text="Import this document into Academic Sources for bibliographic metadata, citations, and semantic retrieval. Your original Project Evidence item will be preserved." />
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Border>
+
+                                    <!-- Evidence Action Bar -->
+                                    <WrapPanel Margin="0,0,0,12">
+                                        <Button Style="{StaticResource Button.Primary}" Content="Edit Details"
+                                                Command="{Binding BeginEditEvidenceDetailsCommand}"
+                                                IsEnabled="{Binding CanEditSelectedEvidence}"
+                                                Visibility="{Binding IsEvidenceReadOnlyMode, Converter={StaticResource BoolToVisibility}}"
+                                                Margin="0,0,8,6" />
+                                        <Button Style="{StaticResource Button.Primary}" Content="Save Changes"
+                                                Command="{Binding SaveEvidenceDetailsCommand}"
+                                                IsEnabled="{Binding CanEditSelectedEvidence}"
+                                                Visibility="{Binding IsEditingEvidenceDetails, Converter={StaticResource BoolToVisibility}}"
+                                                Margin="0,0,8,6" />
+                                        <Button Style="{StaticResource Button.Secondary}" Content="Cancel"
+                                                Command="{Binding CancelEditEvidenceDetailsCommand}"
+                                                Visibility="{Binding IsEditingEvidenceDetails, Converter={StaticResource BoolToVisibility}}"
+                                                Margin="0,0,8,6" />
+                                        <Button Style="{StaticResource Button.Secondary}" Content="Open Original File"
+                                                Command="{Binding OpenOriginalEvidenceFileCommand}" Margin="0,0,8,6" />
+                                        <Button Style="{StaticResource Button.Danger}" Content="Delete Permanently"
+                                                Command="{Binding DeleteEvidencePermanentlyCommand}"
+                                                IsEnabled="{Binding IsEditable}" Margin="0,0,0,6" />
+                                    </WrapPanel>
+
+                                    <!-- Secret Warning Banner -->
                                     <controls:InfoBar Severity="Warning"
-                                                      Title="Potential sensitive content warning"
+                                                      Title="Potential secret detected"
                                                       Message="{Binding SelectedEvidence.SecretWarningSummary}"
                                                       Margin="0,0,0,12"
                                                       Visibility="{Binding SelectedEvidence.ContainsLikelySecrets, Converter={StaticResource BoolToVisibility}}" />
 
-                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
-                                        <Button Style="{StaticResource Button.Primary}" Content="Save Details"
-                                                Command="{Binding SaveEvidenceDetailsCommand}" IsEnabled="{Binding CanEditSelectedEvidence}" Margin="0,0,8,0" />
-                                        <Button Style="{StaticResource Button.Secondary}" Content="Open File"
-                                                Command="{Binding OpenOriginalEvidenceFileCommand}" Margin="0,0,8,0" />
-                                        <Button Style="{StaticResource Button.Secondary}" Content="Delete"
-                                                Command="{Binding DeleteEvidencePermanentlyCommand}" IsEnabled="{Binding IsEditable}" />
+                                    <!-- READ-ONLY EVIDENCE OVERVIEW (Default) -->
+                                    <StackPanel Visibility="{Binding IsEvidenceReadOnlyMode, Converter={StaticResource BoolToVisibility}}" Margin="0,0,0,12">
+                                        <TextBlock Style="{StaticResource Text.Title}" Text="{Binding SelectedEvidence.Title}" Margin="0,0,0,4" />
+                                        <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,10">
+                                            <Run Text="{Binding SelectedEvidence.OriginalFileName, Mode=OneWay}" />
+                                            <Run Text=" · " />
+                                            <Run Text="{Binding SelectedEvidenceSizeDisplay, Mode=OneWay}" />
+                                        </TextBlock>
+
+                                        <WrapPanel Margin="0,0,0,10">
+                                            <Border Style="{StaticResource Badge.Info}" Margin="0,0,6,4">
+                                                <TextBlock Text="{Binding SelectedEvidenceCategoryDisplay}" />
+                                            </Border>
+                                            <Border Style="{StaticResource Badge}" Margin="0,0,6,4">
+                                                <TextBlock Text="{Binding SelectedEvidenceVerificationDisplay}" />
+                                            </Border>
+                                            <Border Style="{StaticResource Badge}" Margin="0,0,0,4">
+                                                <TextBlock Text="{Binding SelectedEvidenceAiContextDisplay}" />
+                                            </Border>
+                                        </WrapPanel>
+
+                                        <TextBlock Style="{StaticResource Text.BodySecondary}"
+                                                   Text="{Binding SelectedEvidence.Description}"
+                                                   Visibility="{Binding SelectedEvidence.Description, Converter={StaticResource NullToVisibility}}" />
                                     </StackPanel>
 
-                                    <controls:ResponsiveUniformGrid MinItemWidth="210" MaxColumns="2" Spacing="10" Margin="0,0,0,10">
-                                        <StackPanel>
-                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Evidence title *" />
-                                            <TextBox Text="{Binding EditEvidenceTitle, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditSelectedEvidence}" />
-                                        </StackPanel>
-                                        <StackPanel>
-                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Category" />
-                                            <ComboBox ItemsSource="{Binding EvidenceCategoryOptions}" SelectedItem="{Binding EditEvidenceCategory}" IsEnabled="{Binding CanEditSelectedEvidence}" />
-                                        </StackPanel>
-                                        <StackPanel>
-                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Verification status" />
-                                            <ComboBox ItemsSource="{Binding VerificationStatusOptions}" SelectedItem="{Binding EditEvidenceVerification}" IsEnabled="{Binding CanEditSelectedEvidence}" />
-                                        </StackPanel>
-                                        <StackPanel>
-                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Tags (comma-separated)" />
-                                            <TextBox Text="{Binding EditEvidenceTagsCsv, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditSelectedEvidence}" />
-                                        </StackPanel>
-                                    </controls:ResponsiveUniformGrid>
+                                    <!-- EXPLICIT EVIDENCE EDIT FORM -->
+                                    <StackPanel Visibility="{Binding IsEditingEvidenceDetails, Converter={StaticResource BoolToVisibility}}" Margin="0,0,0,12">
+                                        <controls:ResponsiveUniformGrid MinItemWidth="200" MaxColumns="2" Spacing="10">
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Title *" />
+                                                <TextBox Text="{Binding EditEvidenceTitle, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditSelectedEvidence}" />
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Category" />
+                                                <ComboBox ItemsSource="{Binding EvidenceCategoryOptions}" SelectedItem="{Binding EditEvidenceCategory}"
+                                                          ItemTemplate="{StaticResource EnumDisplayItemTemplate}" IsEnabled="{Binding CanEditSelectedEvidence}" />
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Verification Status" />
+                                                <ComboBox ItemsSource="{Binding VerificationStatusOptions}" SelectedItem="{Binding EditEvidenceVerification}"
+                                                          ItemTemplate="{StaticResource EnumDisplayItemTemplate}" IsEnabled="{Binding CanEditSelectedEvidence}" />
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Tags (comma-separated)" />
+                                                <TextBox Text="{Binding EditEvidenceTagsCsv, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditSelectedEvidence}" />
+                                            </StackPanel>
+                                        </controls:ResponsiveUniformGrid>
 
-                                    <CheckBox Content="Eligible for future AI context (uncheck to keep local-only)"
-                                              IsChecked="{Binding EditEvidenceIncludeInAi}" IsEnabled="{Binding CanEditSelectedEvidence}" Margin="0,4,0,10" />
+                                        <StackPanel Margin="0,10,0,0">
+                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Description" />
+                                            <TextBox Text="{Binding EditEvidenceDescription, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditSelectedEvidence}"
+                                                     AcceptsReturn="True" TextWrapping="Wrap" MinHeight="56" VerticalContentAlignment="Top" />
+                                        </StackPanel>
 
-                                    <StackPanel Margin="0,0,0,12">
-                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Description" />
-                                        <TextBox Text="{Binding EditEvidenceDescription, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditSelectedEvidence}"
-                                                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="52" VerticalContentAlignment="Top" />
+                                        <StackPanel Margin="0,10,0,0">
+                                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Verification Notes" />
+                                            <TextBox Text="{Binding EditEvidenceVerificationNotes, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEditSelectedEvidence}"
+                                                     AcceptsReturn="True" TextWrapping="Wrap" MinHeight="44" VerticalContentAlignment="Top" />
+                                        </StackPanel>
+
+                                        <CheckBox Content="Allow AI research assistance to reference this project evidence item"
+                                                  IsChecked="{Binding EditEvidenceIncludeInAi}"
+                                                  IsEnabled="{Binding CanEditSelectedEvidence}" Margin="0,10,0,0" />
                                     </StackPanel>
 
-                                    <!-- Safe local image preview -->
-                                    <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,12"
+                                    <!-- Image Preview -->
+                                    <Border Style="{StaticResource Panel.Inset}" Margin="0,4,0,0"
                                             Visibility="{Binding HasEvidenceImagePreview, Converter={StaticResource BoolToVisibility}}">
-                                        <StackPanel>
-                                            <TextBlock Style="{StaticResource Text.Caption}" Text="Local screenshot / image preview (never sent externally unless explicitly authorized)" Margin="0,0,0,8" />
-                                            <Image Source="{Binding EvidenceImagePreview}" MaxHeight="360" Stretch="Uniform" />
-                                        </StackPanel>
+                                        <Image Source="{Binding EvidenceImagePreview}" MaxHeight="380" Stretch="Uniform" />
                                     </Border>
 
-                                    <!-- Read-only code / SQL / CSV / text preview -->
-                                    <StackPanel Visibility="{Binding HasEvidenceTextPreview, Converter={StaticResource BoolToVisibility}}">
-                                        <TextBlock Style="{StaticResource Text.Overline}" Text="READ-ONLY LOCAL EVIDENCE PREVIEW" Margin="0,0,0,6" />
-                                        <TextBox Text="{Binding EvidenceTextPreview, Mode=OneWay}" IsReadOnly="True"
-                                                 FontFamily="{StaticResource Font.Mono}" FontSize="{DynamicResource FontSize.Caption}"
-                                                 TextWrapping="NoWrap" MinHeight="200" MaxHeight="360"
-                                                 HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" />
-                                    </StackPanel>
+                                    <!-- Code / SQL / CSV / Text Preview -->
+                                    <Border Style="{StaticResource Panel.Inset}" Margin="0,4,0,0"
+                                            Visibility="{Binding HasEvidenceTextPreview, Converter={StaticResource BoolToVisibility}}">
+                                        <TextBox Text="{Binding EvidenceTextPreview, Mode=OneWay}"
+                                                 IsReadOnly="True" FontFamily="{StaticResource Font.Mono}" FontSize="12"
+                                                 MinHeight="160" MaxHeight="380" BorderThickness="0" Background="Transparent"
+                                                 VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" />
+                                    </Border>
                                 </StackPanel>
                             </StackPanel>
                         </Border>
@@ -437,35 +814,39 @@
                 <StackPanel Visibility="{Binding IsNotesTab, Converter={StaticResource BoolToVisibility}}">
                     <Grid>
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="360" />
+                            <ColumnDefinition Width="1*" MinWidth="260" />
                             <ColumnDefinition Width="16" />
-                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="1.45*" />
                         </Grid.ColumnDefinitions>
 
-                        <Border Grid.Column="0" Style="{StaticResource Card}" VerticalAlignment="Top">
+                        <Border Grid.Column="0" Style="{StaticResource Card.Compact}" VerticalAlignment="Top">
                             <StackPanel>
-                                <Grid Margin="0,0,0,8">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBox Text="{Binding NoteSearchQuery, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0" />
-                                    <Button Grid.Column="1" Style="{StaticResource Button.Secondary}" Content="Filter" Command="{Binding SearchNotesCommand}" />
-                                </Grid>
+                                <TextBlock Style="{StaticResource Text.CardTitle}" Text="Research Notes" Margin="0,0,0,8" />
+                                <DockPanel Margin="0,0,0,10">
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource Button.Secondary}" Content="Search"
+                                            Command="{Binding SearchNotesCommand}" Margin="8,0,0,0" />
+                                    <TextBox Text="{Binding NoteSearchQuery, UpdateSourceTrigger=PropertyChanged}"
+                                             ToolTip="Search research notes" />
+                                </DockPanel>
 
                                 <ListBox ItemsSource="{Binding Notes}" SelectedItem="{Binding SelectedNote}"
-                                         MaxHeight="560" BorderThickness="1" BorderBrush="{DynamicResource Brush.Border}"
-                                         Background="{DynamicResource Brush.Surface}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                         MinHeight="280" MaxHeight="620"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                         BorderThickness="0" Background="Transparent">
                                     <ListBox.ItemTemplate>
                                         <DataTemplate>
-                                            <StackPanel Margin="4,6">
-                                                <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
-                                                <TextBlock Style="{StaticResource Text.Caption}">
-                                                    <Run Text="{Binding NoteKind, Mode=OneWay}" />
-                                                    <Run Text=" · " />
-                                                    <Run Text="{Binding SourceTitle, Mode=OneWay, TargetNullValue='General note'}" />
-                                                </TextBlock>
-                                            </StackPanel>
+                                            <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,8">
+                                                <StackPanel>
+                                                    <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding Title}" TextWrapping="Wrap" />
+                                                    <WrapPanel Margin="0,4,0,0">
+                                                        <Border Style="{StaticResource Badge}" Margin="0,0,6,2">
+                                                            <TextBlock Text="{Binding NoteKind, Converter={StaticResource EnumDisplay}}" />
+                                                        </Border>
+                                                        <TextBlock Style="{StaticResource Text.Caption}" VerticalAlignment="Center"
+                                                                   Text="{Binding SourceTitle, TargetNullValue='Workspace note'}" />
+                                                    </WrapPanel>
+                                                </StackPanel>
+                                            </Border>
                                         </DataTemplate>
                                     </ListBox.ItemTemplate>
                                 </ListBox>
@@ -474,38 +855,39 @@
 
                         <Border Grid.Column="2" Style="{StaticResource Card}" VerticalAlignment="Top">
                             <StackPanel>
-                                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                <WrapPanel Margin="0,0,0,12">
                                     <Button Style="{StaticResource Button.Primary}" Content="Save Note"
-                                            Command="{Binding SaveNoteCommand}" IsEnabled="{Binding IsEditable}" Margin="0,0,8,0" />
+                                            Command="{Binding SaveNoteCommand}" IsEnabled="{Binding IsEditable}" Margin="0,0,8,6" />
                                     <Button Style="{StaticResource Button.Secondary}" Content="New Note"
-                                            Command="{Binding NewNoteCommand}" IsEnabled="{Binding IsEditable}" Margin="0,0,8,0" />
-                                    <Button Style="{StaticResource Button.Secondary}" Content="Delete Note"
-                                            Command="{Binding DeleteNoteCommand}" IsEnabled="{Binding IsEditable}" />
-                                </StackPanel>
+                                            Command="{Binding NewNoteCommand}" IsEnabled="{Binding IsEditable}" Margin="0,0,8,6" />
+                                    <Button Style="{StaticResource Button.Danger}" Content="Delete Note"
+                                            Command="{Binding DeleteNoteCommand}" IsEnabled="{Binding IsEditable}" Margin="0,0,0,6" />
+                                </WrapPanel>
 
                                 <controls:ResponsiveUniformGrid MinItemWidth="200" MaxColumns="3" Spacing="10" Margin="0,0,0,10">
                                     <StackPanel>
-                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Note title *" />
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Note Title *" />
                                         <TextBox Text="{Binding NoteTitle, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsEditable}" />
                                     </StackPanel>
                                     <StackPanel>
-                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Note classification" />
-                                        <ComboBox ItemsSource="{Binding NoteKindOptions}" SelectedItem="{Binding NoteKind}" IsEnabled="{Binding IsEditable}" />
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Classification" />
+                                        <ComboBox ItemsSource="{Binding NoteKindOptions}" SelectedItem="{Binding NoteKind}"
+                                                  ItemTemplate="{StaticResource EnumDisplayItemTemplate}" IsEnabled="{Binding IsEditable}" />
                                     </StackPanel>
                                     <StackPanel>
-                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Page or document location" />
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Page or Document Location" />
                                         <TextBox Text="{Binding NotePageOrLocation, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsEditable}" />
                                     </StackPanel>
                                 </controls:ResponsiveUniformGrid>
 
                                 <StackPanel Margin="0,0,0,10">
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Direct quotation from source (clearly separated from commentary)" />
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Direct Quotation from Source (separated from your commentary)" />
                                     <TextBox Text="{Binding NoteQuotedPassage, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsEditable}"
                                              AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" VerticalContentAlignment="Top" />
                                 </StackPanel>
 
                                 <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Researcher commentary *" />
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Researcher Commentary *" />
                                     <TextBox Text="{Binding NoteContent, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsEditable}"
                                              AcceptsReturn="True" TextWrapping="Wrap" MinHeight="120" VerticalContentAlignment="Top" />
                                 </StackPanel>
@@ -514,7 +896,7 @@
                     </Grid>
                 </StackPanel>
 
-                <!-- ==================== TAB 3: KNOWLEDGE BASE & SEMANTIC RETRIEVAL (Phase 6B) ==================== -->
+                <!-- ==================== TAB 3: KNOWLEDGE BASE & SEMANTIC RETRIEVAL ==================== -->
                 <StackPanel Visibility="{Binding IsKnowledgeBaseTab, Converter={StaticResource BoolToVisibility}}">
 
                     <!-- Reindex warning if model changed -->
@@ -524,19 +906,31 @@
                                       Margin="0,0,0,14"
                                       Visibility="{Binding KbRequiresModelReindex, Converter={StaticResource BoolToVisibility}}" />
 
-                    <!-- Knowledge Base Stats & Indexing Controls -->
+                    <!-- Knowledge Base Overview & Indexing Controls -->
                     <Border Style="{StaticResource Card}" Margin="0,0,0,16">
                         <StackPanel>
-                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Workspace Knowledge Base &amp; Local Vectors" Margin="0,0,0,4" />
-                            <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding KbModelSummary, StringFormat='Active embedding model: {0} — Explicit authorization is required before sending text to an external AI provider.'}" Margin="0,0,0,12" />
+                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Workspace Knowledge Base &amp; Semantic Index" Margin="0,0,0,4" />
+                            <TextBlock Style="{StaticResource Text.Caption}"
+                                       Text="Only full-text academic sources that have been explicitly indexed appear in semantic retrieval. Local keyword search remains available offline."
+                                       Margin="0,0,0,12" />
 
                             <controls:ResponsiveUniformGrid MinItemWidth="150" MaxColumns="4" Spacing="10" Margin="0,0,0,14">
                                 <Border Style="{StaticResource Panel.Inset}">
                                     <StackPanel>
-                                        <TextBlock Style="{StaticResource Text.Caption}" Text="Eligible / Indexed / Unindexed" />
+                                        <TextBlock Style="{StaticResource Text.Caption}" Text="Total / Full-Text / Metadata-Only" />
                                         <TextBlock Style="{StaticResource Text.BodyStrong}">
-                                            <Run Text="{Binding KbEligibleSources, Mode=OneWay}" />
+                                            <Run Text="{Binding KbTotalSources, Mode=OneWay}" />
                                             <Run Text=" / " />
+                                            <Run Text="{Binding KbFullTextSources, Mode=OneWay}" />
+                                            <Run Text=" / " />
+                                            <Run Text="{Binding KbMetadataOnlySources, Mode=OneWay}" />
+                                        </TextBlock>
+                                    </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource Panel.Inset}">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.Caption}" Text="Indexed / Awaiting Indexing" />
+                                        <TextBlock Style="{StaticResource Text.BodyStrong}">
                                             <Run Text="{Binding KbIndexedSources, Mode=OneWay}" />
                                             <Run Text=" / " />
                                             <Run Text="{Binding KbUnindexedSources, Mode=OneWay}" />
@@ -545,23 +939,23 @@
                                 </Border>
                                 <Border Style="{StaticResource Panel.Inset}">
                                     <StackPanel>
-                                        <TextBlock Style="{StaticResource Text.Caption}" Text="Indexed Passages" />
-                                        <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding KbActiveEmbeddings, StringFormat=N0}" />
-                                    </StackPanel>
-                                </Border>
-                                <Border Style="{StaticResource Panel.Inset}">
-                                    <StackPanel>
-                                        <TextBlock Style="{StaticResource Text.Caption}" Text="Vector Storage Size" />
-                                        <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding KbVectorStorageText}" />
-                                    </StackPanel>
-                                </Border>
-                                <Border Style="{StaticResource Panel.Inset}">
-                                    <StackPanel>
-                                        <TextBlock Style="{StaticResource Text.Caption}" Text="Metadata-Only / Reindex Needed" />
+                                        <TextBlock Style="{StaticResource Text.Caption}" Text="Indexed Passages / Total Chunks" />
                                         <TextBlock Style="{StaticResource Text.BodyStrong}">
-                                            <Run Text="{Binding KbMetadataOnlySources, Mode=OneWay}" />
+                                            <Run Text="{Binding KbActiveEmbeddings, Mode=OneWay, StringFormat=N0}" />
+                                            <Run Text=" / " />
+                                            <Run Text="{Binding KbTotalChunks, Mode=OneWay, StringFormat=N0}" />
+                                        </TextBlock>
+                                    </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource Panel.Inset}">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.Caption}" Text="Failed / Reindex Needed · Storage" />
+                                        <TextBlock Style="{StaticResource Text.BodyStrong}">
+                                            <Run Text="{Binding KbFailedSources, Mode=OneWay}" />
                                             <Run Text=" / " />
                                             <Run Text="{Binding KbReindexRequiredCount, Mode=OneWay}" />
+                                            <Run Text=" · " />
+                                            <Run Text="{Binding KbVectorStorageText, Mode=OneWay}" />
                                         </TextBlock>
                                     </StackPanel>
                                 </Border>
@@ -574,11 +968,40 @@
                                         Command="{Binding IndexSelectedSourceCommand}" IsEnabled="{Binding IsEditable}" Margin="0,0,8,8" />
                                 <Button Style="{StaticResource Button.Secondary}" Content="Cancel Indexing"
                                         Command="{Binding CancelKnowledgeBaseIndexingCommand}"
-                                        Visibility="{Binding IsIndexingKnowledgeBase, Converter={StaticResource BoolToVisibility}}" Margin="0,0,0,8" />
+                                        Visibility="{Binding IsIndexingKnowledgeBase, Converter={StaticResource BoolToVisibility}}" Margin="0,0,8,8" />
+                                <CheckBox Content="Show advanced diagnostics"
+                                          IsChecked="{Binding ShowKbAdvancedDiagnostics}"
+                                          VerticalAlignment="Center" Margin="6,0,0,8" />
                             </WrapPanel>
 
                             <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding IndexingProgressText}"
                                        Visibility="{Binding IsIndexingKnowledgeBase, Converter={StaticResource BoolToVisibility}}" Margin="0,6,0,0" />
+
+                            <!-- Optional Advanced Diagnostics Panel -->
+                            <Border Style="{StaticResource Panel.Inset}" Margin="0,10,0,0"
+                                    Visibility="{Binding ShowKbAdvancedDiagnostics, Converter={StaticResource BoolToVisibility}}">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.Caption}"
+                                               Text="{Binding KbModelSummary, StringFormat='Active embedding model: {0}'}"
+                                               Margin="0,0,0,8" />
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Recent Indexing Jobs" />
+                                    <ItemsControl ItemsSource="{Binding RecentIndexJobs}" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,4">
+                                                    <Run Text="{Binding Status, Converter={StaticResource EnumDisplay}, Mode=OneWay}" />
+                                                    <Run Text=" · Embedded: " />
+                                                    <Run Text="{Binding ChunksEmbedded, Mode=OneWay}" />
+                                                    <Run Text=" · Reused: " />
+                                                    <Run Text="{Binding ChunksReused, Mode=OneWay}" />
+                                                    <Run Text=" · Failed: " />
+                                                    <Run Text="{Binding FailedChunks, Mode=OneWay}" />
+                                                </TextBlock>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
                     </Border>
 
@@ -591,13 +1014,14 @@
                             <Grid Margin="0,0,0,12">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="140" />
-                                    <ColumnDefinition Width="90" />
+                                    <ColumnDefinition Width="150" />
+                                    <ColumnDefinition Width="85" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <TextBox Text="{Binding RetrievalQuery, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0"
                                          ToolTip="Enter a research question to retrieve candidate academic passages" />
-                                <ComboBox Grid.Column="1" ItemsSource="{Binding RetrievalModeOptions}" SelectedItem="{Binding SelectedRetrievalMode}" Margin="0,0,8,0" />
+                                <ComboBox Grid.Column="1" ItemsSource="{Binding RetrievalModeOptions}" SelectedItem="{Binding SelectedRetrievalMode}"
+                                          ItemTemplate="{StaticResource EnumDisplayItemTemplate}" Margin="0,0,8,0" />
                                 <ComboBox Grid.Column="2" ItemsSource="{Binding TopKOptions}" SelectedItem="{Binding SelectedTopK}" Margin="0,0,8,0" ToolTip="Top-K passages" />
                                 <Button Grid.Column="3" Style="{StaticResource Button.Primary}" Content="Retrieve Evidence"
                                         Command="{Binding SearchKnowledgeBaseCommand}" />

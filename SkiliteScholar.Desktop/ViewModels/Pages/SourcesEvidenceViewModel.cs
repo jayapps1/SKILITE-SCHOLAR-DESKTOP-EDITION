@@ -78,6 +78,7 @@ public sealed partial class SourcesEvidenceViewModel : PageViewModel
         _dialogService = dialogService;
         _notifications = notifications;
         _logger = logger;
+        InitializePhase7BUxDefaults();
     }
 
     // Lookup option lists
@@ -130,7 +131,7 @@ public sealed partial class SourcesEvidenceViewModel : PageViewModel
     public partial AcademicSourceSummaryDto? SelectedSourceSummary { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasSelectedSource), nameof(CanEditSelectedSource), nameof(CanOpenOriginalSource), nameof(CanReprocessSource), nameof(ShowReaderPanel))]
+    [NotifyPropertyChangedFor(nameof(HasSelectedSource), nameof(CanEditSelectedSource), nameof(CanOpenOriginalSource), nameof(CanReprocessSource), nameof(ShowReaderPanel), nameof(IsSourceReadOnlyMode))]
     public partial AcademicSourceDetailDto? SelectedSourceDetail { get; set; }
 
     // Reference import review modal/panel
@@ -173,7 +174,7 @@ public sealed partial class SourcesEvidenceViewModel : PageViewModel
     [ObservableProperty] public partial ProjectEvidenceCategory NewEvidenceCategory { get; set; } = ProjectEvidenceCategory.SourceCode;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasSelectedEvidence), nameof(CanEditSelectedEvidence), nameof(HasEvidenceImagePreview), nameof(HasEvidenceTextPreview))]
+    [NotifyPropertyChangedFor(nameof(HasSelectedEvidence), nameof(CanEditSelectedEvidence), nameof(HasEvidenceImagePreview), nameof(HasEvidenceTextPreview), nameof(IsEvidenceReadOnlyMode))]
     public partial ProjectEvidenceDto? SelectedEvidence { get; set; }
 
     [ObservableProperty] public partial string EditEvidenceTitle { get; set; } = string.Empty;
@@ -203,6 +204,7 @@ public sealed partial class SourcesEvidenceViewModel : PageViewModel
     partial void OnSelectedSourceSummaryChanged(AcademicSourceSummaryDto? value)
     {
         if (_isLoading) return;
+        IsEditingSourceMetadata = false;
         if (value is null)
         {
             SelectedSourceDetail = null;
@@ -214,6 +216,7 @@ public sealed partial class SourcesEvidenceViewModel : PageViewModel
     partial void OnSelectedEvidenceChanged(ProjectEvidenceDto? value)
     {
         if (_isLoading) return;
+        IsEditingEvidenceDetails = false;
         _ = ApplySelectedEvidenceAsync(value);
     }
 
@@ -264,6 +267,7 @@ public sealed partial class SourcesEvidenceViewModel : PageViewModel
         if (!_loadedWorkspaceId.HasValue) return;
         var filter = new SourceSearchFilter(
             Query: SourceSearchQuery,
+            SourceType: SelectedSourceTypeFilter?.Value,
             IncludeArchived: IncludeArchivedSources,
             SortBy: SelectedSortBy);
 
@@ -445,7 +449,9 @@ public sealed partial class SourcesEvidenceViewModel : PageViewModel
             await RefreshStatsAsync();
             await SearchSourcesAsync();
             SelectedSourceSummary = Sources.FirstOrDefault(s => s.Id == created.Id);
-            _notifications.ShowSuccess("Reference created", "Created a metadata-only reference. Edit its details or attach a PDF/DOCX.");
+            IsDetailsPanelExpanded = true;
+            IsEditingSourceMetadata = true;
+            _notifications.ShowSuccess("Reference created", "Created a metadata-only reference. Fill in its details and save, or attach a PDF/DOCX.");
         }, "Creating reference…", "Could not create reference.", _logger);
     }
 
@@ -503,6 +509,7 @@ public sealed partial class SourcesEvidenceViewModel : PageViewModel
         await RunBusyAsync(async () =>
         {
             var updated = await _sourceService.UpdateMetadataAsync(_loadedWorkspaceId.Value, SelectedSourceDetail.Id, req);
+            IsEditingSourceMetadata = false;
             ApplySourceDetail(updated);
             await SearchSourcesAsync();
             _notifications.ShowSuccess("Metadata saved", $"Updated \"{updated.Title}\".");
@@ -642,7 +649,11 @@ public sealed partial class SourcesEvidenceViewModel : PageViewModel
     private async Task SearchEvidenceAsync()
     {
         if (!_loadedWorkspaceId.HasValue) return;
-        var list = await _evidenceService.SearchAsync(_loadedWorkspaceId.Value, EvidenceSearchQuery, includeArchived: IncludeArchivedEvidence);
+        var list = await _evidenceService.SearchAsync(
+            _loadedWorkspaceId.Value,
+            EvidenceSearchQuery,
+            category: SelectedEvidenceCategoryFilter?.Value,
+            includeArchived: IncludeArchivedEvidence);
         _isLoading = true;
         try
         {
@@ -673,10 +684,16 @@ public sealed partial class SourcesEvidenceViewModel : PageViewModel
 
         await RunBusyAsync(async () =>
         {
+            var inferredCategory = SourcesEvidenceUxHelpers.InferEvidenceCategory(dialog.FileName);
+            var effectiveCategory = NewEvidenceCategory == ProjectEvidenceCategory.SourceCode
+                && inferredCategory != ProjectEvidenceCategory.SourceCode
+                ? inferredCategory
+                : NewEvidenceCategory;
+
             var created = await _evidenceService.ImportAsync(_loadedWorkspaceId.Value, new ImportProjectEvidenceRequest(
                 SourceFilePath: dialog.FileName,
                 Title: null,
-                Category: NewEvidenceCategory,
+                Category: effectiveCategory,
                 Description: null,
                 Tags: [],
                 CaptureOrCreationDate: null,
@@ -692,9 +709,15 @@ public sealed partial class SourcesEvidenceViewModel : PageViewModel
             {
                 _notifications.ShowWarning("Potential secret detected", created.SecretWarningSummary ?? "Excluded from future AI context by default.");
             }
+            else if (SourcesEvidenceUxHelpers.IsPromotableToAcademicSource(created.FileExtension))
+            {
+                _notifications.ShowSuccess(
+                    "Evidence uploaded",
+                    $"Saved \"{created.Title}\" under {SourcesEvidenceUxHelpers.FormatEvidenceCategory(created.Category)}. If this is an academic paper, use \"Import as Academic Source\" in the details panel.");
+            }
             else
             {
-                _notifications.ShowSuccess("Evidence uploaded", $"Saved \"{created.Title}\" to workspace Evidence library.");
+                _notifications.ShowSuccess("Evidence uploaded", $"Saved \"{created.Title}\" under {SourcesEvidenceUxHelpers.FormatEvidenceCategory(created.Category)}.");
             }
         }, "Importing project evidence…", "Could not import project evidence.", _logger);
     }
@@ -723,6 +746,7 @@ public sealed partial class SourcesEvidenceViewModel : PageViewModel
                 IncludeInAiContext: EditEvidenceIncludeInAi,
                 ExpectedConcurrencyVersion: SelectedEvidence.ConcurrencyVersion));
 
+            IsEditingEvidenceDetails = false;
             await SearchEvidenceAsync();
             SelectedEvidence = EvidenceItems.FirstOrDefault(e => e.Id == updated.Id);
             _notifications.ShowSuccess("Evidence updated", $"Saved changes to \"{updated.Title}\".");
@@ -872,9 +896,16 @@ public sealed partial class SourcesEvidenceViewModel : PageViewModel
     {
         if (!_loadedWorkspaceId.HasValue) return;
         var stats = await _sourceService.GetWorkspaceStatsAsync(_loadedWorkspaceId.Value);
+        AcademicSourceCount = stats.TotalSources;
+        ProjectEvidenceCount = stats.TotalEvidence;
+        ResearchNoteCount = stats.TotalNotes;
+        KbTotalSources = stats.TotalSources;
+        KbFullTextSources = stats.FullTextSources;
+        KbFailedSources = stats.FailedSources;
+        KbTotalChunks = stats.TotalChunks;
         StatsSummaryText =
-            $"{stats.TotalSources} academic sources ({stats.FullTextSources} full-text, {stats.MetadataOnlySources} metadata-only, {stats.TotalChunks} chunks) · " +
-            $"{stats.TotalEvidence} evidence items · {stats.TotalNotes} notes";
+            $"{stats.TotalSources} academic sources ({stats.FullTextSources} full-text, {stats.MetadataOnlySources} metadata-only, {stats.TotalChunks:N0} chunks) · " +
+            $"{stats.TotalEvidence} project evidence items · {stats.TotalNotes} research notes";
     }
 
     private async Task LoadSourceDetailAsync(Guid sourceId)
@@ -927,14 +958,17 @@ public sealed partial class SourcesEvidenceViewModel : PageViewModel
             ReaderDisplayText = detail.ProcessingStatus == DocumentProcessingStatus.MetadataOnly
                 ? "Metadata-only reference. Use 'Attach / Replace File' to add the full-text PDF, DOCX, TXT, or Markdown document."
                 : (detail.ProcessingError ?? "No extracted text available.");
-            ReaderMetaSummary = $"Status: {detail.ProcessingStatus} · Semantic index: {detail.SemanticIndexingStatus}";
+            ReaderMetaSummary = $"Status: {SourcesEvidenceUxHelpers.FormatProcessingStatus(detail.ProcessingStatus)} · Semantic index: {SourcesEvidenceUxHelpers.FormatSemanticStatus(detail.SemanticIndexingStatus)}";
         }
+
+        UpdateReadOnlySourcePresentation(detail);
     }
 
     private async Task ApplySelectedEvidenceAsync(ProjectEvidenceDto? item)
     {
         EvidenceImagePreview = null;
         EvidenceTextPreview = string.Empty;
+        UpdateReadOnlyEvidencePresentation(item);
         if (item is null) return;
 
         IsWorkspaceArchived = item.IsWorkspaceArchived;
