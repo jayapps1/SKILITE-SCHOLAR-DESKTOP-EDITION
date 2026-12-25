@@ -54,9 +54,10 @@ public sealed class ResearchStarterContextService(
                     .Select(f =>
                     {
                         var formatted = FormatFieldValue(f.FieldType, f.SerializedValue);
-                        var effectiveValue = !string.IsNullOrWhiteSpace(formatted)
+                        // Never treat unmodified instructional placeholder descriptions as researcher-supplied content.
+                        var effectiveValue = !string.IsNullOrWhiteSpace(formatted) && !IsUnmodifiedSuggestedPlaceholder(f.Name, formatted)
                             ? formatted
-                            : string.IsNullOrWhiteSpace(f.Description) ? null : f.Description.Trim();
+                            : null;
                         return new ContextCustomFieldEntry(
                             f.Id,
                             f.Name,
@@ -232,6 +233,14 @@ public sealed class ResearchStarterContextService(
         {
             sb.AppendLine($"{label}: {value}");
         }
+    }
+
+    private static bool IsUnmodifiedSuggestedPlaceholder(string fieldName, string value)
+    {
+        var trimmed = value.Trim();
+        return SuggestedResearchFieldsCatalog.All.Any(s =>
+            string.Equals(s.Name, fieldName.Trim(), StringComparison.OrdinalIgnoreCase)
+            && string.Equals(s.Description.Trim(), trimmed, StringComparison.OrdinalIgnoreCase));
     }
 
     private static string? FormatFieldValue(CustomFieldType type, string? raw)

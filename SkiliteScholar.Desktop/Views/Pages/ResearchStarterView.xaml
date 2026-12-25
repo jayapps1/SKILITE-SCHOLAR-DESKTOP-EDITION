@@ -17,7 +17,7 @@
                 <StackPanel Orientation="Horizontal" Visibility="{Binding HasActiveWorkspace, Converter={StaticResource BoolToVisibility}}">
                     <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding SaveStatusText}"
                                VerticalAlignment="Center" Margin="0,0,14,0" />
-                    <Button Style="{StaticResource Button.Primary}" Content="Save Draft"
+                    <Button Style="{StaticResource Button.Primary}" Content="{Binding SaveButtonText}"
                             Command="{Binding SaveDraftCommand}" IsEnabled="{Binding IsEditable}" />
                 </StackPanel>
             </controls:PageHeader>
@@ -546,12 +546,23 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel>
-                                <TextBlock Style="{StaticResource Text.CardTitle}" Text="Next Step · Configure Research Template" />
-                                <TextBlock Style="{StaticResource Text.Caption}"
-                                           Text="Choose the editable built-in software development template, upload your institutional Word (.docx) template, or create a manual structure. Research Starter readiness and Template activation remain independent." />
+                                <TextBlock Style="{StaticResource Text.CardTitle}" Text="{Binding TemplateStatusTitle}" />
+                                <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding TemplateStatusDescription}" />
                             </StackPanel>
-                            <Button Grid.Column="1" Style="{StaticResource Button.Primary}" Content="Open Research Templates"
-                                    Command="{Binding OpenResearchTemplatesCommand}" VerticalAlignment="Center" Margin="12,0,0,0" />
+                            <WrapPanel Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0">
+                                <Button Style="{StaticResource Button.Primary}" Content="Activate Template"
+                                        Command="{Binding ActivateUploadedTemplateCommand}" Margin="0,0,8,0"
+                                        Visibility="{Binding HasUploadedInactiveTemplate, Converter={StaticResource BoolToVisibility}}" />
+                                <Button Style="{StaticResource Button.Primary}" Content="Open Research Writer"
+                                        Command="{Binding OpenResearchWriterCommand}" Margin="0,0,8,0"
+                                        Visibility="{Binding HasActiveTemplate, Converter={StaticResource BoolToVisibility}}" />
+                                <Button Style="{StaticResource Button.Secondary}" Content="Manage Templates"
+                                        Command="{Binding OpenResearchTemplatesCommand}"
+                                        Visibility="{Binding HasActiveTemplate, Converter={StaticResource BoolToVisibility}}" />
+                                <Button Style="{StaticResource Button.Primary}" Content="Open Research Templates"
+                                        Command="{Binding OpenResearchTemplatesCommand}"
+                                        Visibility="{Binding HasActiveTemplate, Converter={StaticResource InverseBoolToVisibility}}" />
+                            </WrapPanel>
                         </Grid>
                     </Border>
 
@@ -587,9 +598,9 @@
                     <Button Style="{StaticResource Button.Secondary}" Content="Previous Step"
                             Command="{Binding PreviousStepCommand}" HorizontalAlignment="Left"
                             IsEnabled="{Binding CanGoPrevious}" />
-                    <Button Style="{StaticResource Button.Primary}" Content="Save and Continue"
-                            Command="{Binding NextStepCommand}" HorizontalAlignment="Right"
-                            IsEnabled="{Binding CanGoNext}" />
+                    <Button Style="{StaticResource Button.Primary}" Content="{Binding PrimaryFooterButtonText}"
+                            Command="{Binding CompleteOrContinueCommand}" HorizontalAlignment="Right"
+                            IsEnabled="{Binding CanExecutePrimaryFooterAction}" />
                 </Grid>
             </StackPanel>
         </StackPanel>

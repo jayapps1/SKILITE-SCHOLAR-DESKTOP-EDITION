@@ -9,9 +9,11 @@ using Microsoft.Win32;
 using SkiliteScholar.Application.Auth;
 using SkiliteScholar.Application.Navigation;
 using SkiliteScholar.Application.ResearchStarter;
+using SkiliteScholar.Application.Templates;
 using SkiliteScholar.Application.Workspaces;
 using SkiliteScholar.Desktop.Services;
 using SkiliteScholar.Domain.ResearchStarter;
+using SkiliteScholar.Domain.Templates;
 
 namespace SkiliteScholar.Desktop.ViewModels.Pages;
 
@@ -116,6 +118,7 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
     private readonly IDialogService _dialogService;
     private readonly INotificationService _notifications;
     private readonly ILogger<ResearchStarterViewModel> _logger;
+    private readonly IResearchTemplateService? _templateService;
     private readonly DispatcherTimer _autosaveTimer;
 
     private Guid? _loadedWorkspaceId;
@@ -132,7 +135,8 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
         INavigationService navigationService,
         IDialogService dialogService,
         INotificationService notifications,
-        ILogger<ResearchStarterViewModel> logger)
+        ILogger<ResearchStarterViewModel> logger,
+        IResearchTemplateService? templateService = null)
         : base(AppRoutes.ResearchStarter)
     {
         _starterService = starterService;
@@ -143,6 +147,7 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
         _dialogService = dialogService;
         _notifications = notifications;
         _logger = logger;
+        _templateService = templateService;
 
         _autosaveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
         _autosaveTimer.Tick += OnAutosaveTick;
@@ -180,7 +185,7 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
     public bool IsEditable => !IsWorkspaceArchived;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsStep1), nameof(IsStep2), nameof(IsStep3), nameof(IsStep4), nameof(IsStep5), nameof(IsStep6), nameof(CanGoPrevious), nameof(CanGoNext))]
+    [NotifyPropertyChangedFor(nameof(IsStep1), nameof(IsStep2), nameof(IsStep3), nameof(IsStep4), nameof(IsStep5), nameof(IsStep6), nameof(CanGoPrevious), nameof(CanGoNext), nameof(PrimaryFooterButtonText), nameof(CanExecutePrimaryFooterAction))]
     public partial int CurrentStep { get; set; } = 1;
 
     public bool IsStep1 => CurrentStep == 1;
@@ -193,7 +198,7 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
     public bool CanGoNext => CurrentStep < 6;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(StatusBadgeText), nameof(IsReadyStatus))]
+    [NotifyPropertyChangedFor(nameof(StatusBadgeText), nameof(IsReadyStatus), nameof(SaveButtonText), nameof(CanExecutePrimaryFooterAction))]
     public partial ResearchStarterStatus StarterStatus { get; set; } = ResearchStarterStatus.NotStarted;
 
     public string StatusBadgeText => StarterStatus switch
@@ -204,6 +209,55 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
     };
 
     public bool IsReadyStatus => StarterStatus == ResearchStarterStatus.Ready;
+    public string SaveButtonText => IsReadyStatus ? "Save Changes" : "Save Draft";
+
+    // Active / uploaded institutional template awareness (supports flexible setup order)
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PrimaryFooterButtonText), nameof(TemplateStatusTitle), nameof(TemplateStatusDescription), nameof(NeedsTemplateConfiguration))]
+    public partial bool HasActiveTemplate { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TemplateStatusTitle), nameof(TemplateStatusDescription), nameof(NeedsTemplateConfiguration))]
+    public partial bool HasUploadedInactiveTemplate { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TemplateStatusTitle), nameof(TemplateStatusDescription))]
+    public partial string ActiveTemplateName { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TemplateStatusDescription))]
+    public partial int ActiveTemplateSectionCount { get; set; }
+
+    [ObservableProperty]
+    public partial Guid? InactiveDraftTemplateId { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TemplateStatusTitle), nameof(TemplateStatusDescription))]
+    public partial string InactiveDraftTemplateName { get; set; } = string.Empty;
+
+    public bool NeedsTemplateConfiguration => !HasActiveTemplate && !HasUploadedInactiveTemplate;
+
+    public string TemplateStatusTitle => HasActiveTemplate
+        ? $"Institutional Template Active · {ActiveTemplateName}"
+        : HasUploadedInactiveTemplate
+            ? $"Uploaded Template Not Yet Activated · {InactiveDraftTemplateName}"
+            : "Next Step · Configure Research Template";
+
+    public string TemplateStatusDescription => HasActiveTemplate
+        ? $"Your workspace already has an active research template ({ActiveTemplateSectionCount} section(s)). You can finish setup and open your workspace or start writing immediately."
+        : HasUploadedInactiveTemplate
+            ? $"\"{InactiveDraftTemplateName}\" has been uploaded as a draft but is not active yet. Activate it now or open Research Templates to review its structure."
+            : "Choose the editable built-in software development template, upload your institutional Word (.docx) or PDF template, or create a manual structure.";
+
+    public string PrimaryFooterButtonText => CurrentStep < 6
+        ? "Save and Continue"
+        : HasActiveTemplate
+            ? "Finish Setup & Open Workspace"
+            : "Save & Continue to Research Templates";
+
+    public bool CanExecutePrimaryFooterAction => CurrentStep < 6
+        ? CanGoNext
+        : (IsEditable && IsReadinessMet) || IsReadyStatus;
 
     [ObservableProperty]
     public partial int ContextRevision { get; set; } = 1;
@@ -276,7 +330,9 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
 
     // Step 6: Context Preview
     [ObservableProperty] public partial string ContextPreviewText { get; set; } = string.Empty;
-    [ObservableProperty] public partial bool IsReadinessMet { get; set; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanExecutePrimaryFooterAction))]
+    public partial bool IsReadinessMet { get; set; }
 
     protected override async Task OnNavigatedToAsync()
     {
@@ -361,6 +417,7 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
             CurrentStep = step;
             if (step == 6)
             {
+                if (_loadedWorkspaceId.HasValue) await RefreshTemplateStatusAsync(_loadedWorkspaceId.Value);
                 await RefreshContextPreviewAsync();
             }
         }
@@ -382,6 +439,7 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
         CurrentStep++;
         if (CurrentStep == 6)
         {
+            if (_loadedWorkspaceId.HasValue) await RefreshTemplateStatusAsync(_loadedWorkspaceId.Value);
             await RefreshContextPreviewAsync();
         }
     }
@@ -400,6 +458,85 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
 
     [RelayCommand]
     private void OpenResearchTemplates() => _navigationService.NavigateTo(AppRoutes.ResearchTemplates);
+
+    [RelayCommand]
+    private void OpenWorkspaceOverview() => _navigationService.NavigateTo(AppRoutes.WorkspaceOverview);
+
+    [RelayCommand]
+    private void OpenResearchWriter() => _navigationService.NavigateTo(AppRoutes.ResearchWriter);
+
+    [RelayCommand]
+    private async Task ActivateUploadedTemplateAsync()
+    {
+        if (!_loadedWorkspaceId.HasValue || !InactiveDraftTemplateId.HasValue || _templateService is null || IsWorkspaceArchived)
+        {
+            return;
+        }
+
+        var ok = await RunBusyAsync(async () =>
+        {
+            await _templateService.ActivateTemplateAsync(_loadedWorkspaceId.Value, InactiveDraftTemplateId.Value);
+            await RefreshTemplateStatusAsync(_loadedWorkspaceId.Value);
+        }, "Activating research template…", "Could not activate the uploaded template.", _logger);
+
+        if (ok)
+        {
+            _notifications.ShowSuccess("Template activated", $"\"{ActiveTemplateName}\" is now the active template for this workspace.");
+        }
+    }
+
+    [RelayCommand]
+    private async Task CompleteOrContinueAsync()
+    {
+        if (CurrentStep < 6)
+        {
+            await NextStepAsync();
+            return;
+        }
+
+        if (!_loadedWorkspaceId.HasValue)
+        {
+            return;
+        }
+
+        // On Step 6: ensure latest edits are saved & finalized before navigating to the next activity
+        if (IsEditable)
+        {
+            if (HasUnsavedChanges)
+            {
+                await SaveDraftCoreAsync(silent: true);
+            }
+
+            if (!IsReadinessMet)
+            {
+                ErrorMessage = "Complete all required Research Starter items before finalizing setup.";
+                return;
+            }
+
+            if (!IsReadyStatus || HasUnsavedChanges)
+            {
+                var ok = await RunBusyAsync(async () =>
+                {
+                    var saved = await _starterService.MarkReadyAsync(_loadedWorkspaceId.Value, BuildSaveRequest());
+                    ApplyDto(saved);
+                    await RefreshContextPreviewInternalAsync(_loadedWorkspaceId.Value);
+                }, "Finalizing Research Starter…", "Could not finalize Research Starter.", _logger);
+
+                if (!ok) return;
+                _notifications.ShowSuccess("Setup finalized", "Research Starter saved and marked Ready.");
+            }
+        }
+
+        await RefreshTemplateStatusAsync(_loadedWorkspaceId.Value);
+        if (HasActiveTemplate)
+        {
+            _navigationService.NavigateTo(AppRoutes.WorkspaceOverview);
+        }
+        else
+        {
+            _navigationService.NavigateTo(AppRoutes.ResearchTemplates);
+        }
+    }
 
     [RelayCommand]
     private void OpenMyProfile() => _navigationService.NavigateTo(AppRoutes.MyProfile);
@@ -445,6 +582,10 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
         if (ok)
         {
             _notifications.Show("Draft reopened", "Research Starter status changed back to Draft.");
+            if (CurrentStep == 6 && _loadedWorkspaceId.HasValue)
+            {
+                await RefreshContextPreviewInternalAsync(_loadedWorkspaceId.Value);
+            }
         }
     }
 
@@ -639,7 +780,7 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
         {
             Name = suggestion.Name,
             Description = TruncateDescription(suggestion.Description),
-            Value = suggestion.Description,
+            Value = string.Empty,
             FieldType = CustomFieldType.MultilineText,
             IsRequired = false,
             IncludeInAiContext = true
@@ -857,11 +998,11 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
 
                 var dto = await _starterService.CreateOrGetDraftAsync(active.Id);
                 ApplyDto(dto);
+                await RefreshTemplateStatusAsync(active.Id);
                 CurrentStep = Math.Clamp(dto.LastCompletedStep, 1, 6);
                 if (CurrentStep == 6)
                 {
-                    var snap = await _contextService.BuildSnapshotAsync(active.Id);
-                    ContextPreviewText = snap is null ? string.Empty : _contextService.FormatAsReadableText(snap);
+                    await RefreshContextPreviewInternalAsync(active.Id);
                 }
             }, "Loading Research Starter…", "Could not load Research Starter for this workspace.", _logger);
         }
@@ -889,18 +1030,17 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
                 {
                     throw new ArgumentException("Every custom project field must have a Field Name.");
                 }
-
-                if (string.IsNullOrWhiteSpace(cf.Value))
-                {
-                    throw new ArgumentException($"Custom project field \"{cf.Name.Trim()}\" must have a Description.");
-                }
             }
 
             var saved = await _starterService.SaveDraftAsync(_loadedWorkspaceId.Value, BuildSaveRequest());
             ApplyDto(saved);
+            if (CurrentStep == 6)
+            {
+                await RefreshContextPreviewInternalAsync(_loadedWorkspaceId.Value);
+            }
             if (!silent)
             {
-                _notifications.ShowSuccess("Draft saved", $"Saved Research Starter (Context rev {saved.ContextRevision}).");
+                _notifications.ShowSuccess(IsReadyStatus ? "Changes saved" : "Draft saved", $"Saved Research Starter (Context rev {saved.ContextRevision}).");
             }
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ResearchStarterConcurrencyException)
@@ -1073,7 +1213,7 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
                     Name = f.Name,
                     Description = f.Description,
                     FieldType = f.FieldType,
-                    Value = !string.IsNullOrWhiteSpace(f.SerializedValue) ? f.SerializedValue : f.Description,
+                    Value = f.SerializedValue,
                     DefaultValue = f.DefaultValue,
                     IsRequired = f.IsRequired,
                     IncludeInAiContext = true,
@@ -1140,6 +1280,56 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
 
             await LoadForActiveWorkspaceAsync();
         });
+    }
+
+    private async Task RefreshContextPreviewInternalAsync(Guid workspaceId)
+    {
+        var snap = await _contextService.BuildSnapshotAsync(workspaceId);
+        ContextPreviewText = snap is null
+            ? "Save a draft first to preview your structured local research context."
+            : _contextService.FormatAsReadableText(snap);
+    }
+
+    private async Task RefreshTemplateStatusAsync(Guid workspaceId)
+    {
+        if (_templateService is null)
+        {
+            HasActiveTemplate = false;
+            HasUploadedInactiveTemplate = false;
+            ActiveTemplateName = string.Empty;
+            ActiveTemplateSectionCount = 0;
+            InactiveDraftTemplateId = null;
+            InactiveDraftTemplateName = string.Empty;
+            return;
+        }
+
+        try
+        {
+            var active = await _templateService.GetActiveForWorkspaceAsync(workspaceId);
+            if (active is not null)
+            {
+                HasActiveTemplate = true;
+                HasUploadedInactiveTemplate = false;
+                ActiveTemplateName = active.Name;
+                ActiveTemplateSectionCount = active.Sections.Count;
+                InactiveDraftTemplateId = null;
+                InactiveDraftTemplateName = string.Empty;
+                return;
+            }
+
+            var all = await _templateService.ListForWorkspaceAsync(workspaceId);
+            var draft = all.FirstOrDefault(t => t.Status == TemplateStatus.Draft);
+            HasActiveTemplate = false;
+            ActiveTemplateName = string.Empty;
+            ActiveTemplateSectionCount = 0;
+            HasUploadedInactiveTemplate = draft is not null;
+            InactiveDraftTemplateId = draft?.Id;
+            InactiveDraftTemplateName = draft?.Name ?? string.Empty;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not inspect workspace template status from Research Starter.");
+        }
     }
 
     private static string? TruncateDescription(string? text)
