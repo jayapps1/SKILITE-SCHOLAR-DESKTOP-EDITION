@@ -1,9 +1,12 @@
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Text;
+using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
+using Microsoft.Win32;
+using SkiliteScholar.Application.Citations;
 using SkiliteScholar.Application.Sources;
 using SkiliteScholar.Domain.Sources;
 
@@ -119,6 +122,13 @@ public sealed partial class SourcesEvidenceViewModel
     [ObservableProperty] public partial int AcademicSourceCount { get; set; }
     [ObservableProperty] public partial int ProjectEvidenceCount { get; set; }
     [ObservableProperty] public partial int ResearchNoteCount { get; set; }
+
+    // ==================== PHASE 7B.2: UNIFIED PASTE / DOI LOOKUP / REPAIR / EXPORT ====================
+    [ObservableProperty] public partial bool IsPasteOrDoiImportOpen { get; set; }
+    [ObservableProperty] public partial string PastedCitationText { get; set; } = string.Empty;
+    [ObservableProperty] public partial string DoiOrTitleQuery { get; set; } = string.Empty;
+    [ObservableProperty] public partial string DoiLookupStatusText { get; set; } = string.Empty;
+    public ObservableCollection<ScholarlyMetadataCandidateDto> DoiLookupCandidates { get; } = [];
 
     private void InitializePhase7BUxDefaults()
     {
@@ -364,17 +374,11 @@ public sealed partial class SourcesEvidenceViewModel
 
         await RunBusyAsync(async () =>
         {
-            var results = await _sourceService.ImportFilesAsync(
+            var first = await _sourceService.ImportFileWithOriginalNameAsync(
                 _loadedWorkspaceId.Value,
-                [evidence.ManagedFileFullPath],
+                evidence.ManagedFileFullPath,
+                originalFileNameOverride: evidence.OriginalFileName,
                 allowDuplicateImport: false);
-
-            var first = results.FirstOrDefault();
-            if (first is null)
-            {
-                ErrorMessage = "No import result was returned.";
-                return;
-            }
 
             await RefreshStatsAsync();
             await SearchSourcesAsync();
@@ -395,12 +399,240 @@ public sealed partial class SourcesEvidenceViewModel
                 SelectedSourceSummary = Sources.FirstOrDefault(s => s.Id == first.AcademicSourceId.Value);
                 _notifications.ShowSuccess(
                     "Imported as Academic Source",
-                    $"Added \"{evidence.Title}\" to Academic Sources for citation and RAG indexing. The original Project Evidence record was preserved — remove it manually only if no longer needed.");
+                    $"Added \"{evidence.OriginalFileName}\" to Academic Sources with extracted bibliographic metadata. Your original Project Evidence record was preserved.");
                 return;
             }
 
             ErrorMessage = first.ErrorMessage ?? "Could not import this file as an Academic Source.";
         }, "Importing as Academic Source…", "Could not import evidence as Academic Source.", _logger);
+    }
+
+    [RelayCommand]
+    private void TogglePasteOrDoiImport()
+    {
+        IsPasteOrDoiImportOpen = !IsPasteOrDoiImportOpen;
+        if (IsPasteOrDoiImportOpen)
+        {
+            DoiLookupStatusText = "Enter a DOI (e.g. 10.1016/...) or publication title to look up authoritative metadata via Crossref, DataCite, and OpenAlex, or paste BibTeX, RIS, or a formatted citation below.";
+        }
+    }
+
+    [RelayCommand]
+    private async Task PreviewPastedCitationsAsync()
+    {
+        if (!IsEditable || !_loadedWorkspaceId.HasValue) return;
+        if (string.IsNullOrWhiteSpace(PastedCitationText))
+        {
+            ErrorMessage = "Paste BibTeX, RIS, EndNote, or formatted citation text first.";
+            return;
+        }
+
+        await RunBusyAsync(async () =>
+        {
+            var preview = await _sourceService.PreviewReferenceTextAsync(_loadedWorkspaceId.Value, PastedCitationText);
+            if (!preview.Succeeded || preview.Candidates.Count == 0)
+            {
+                ErrorMessage = preview.ErrorMessage ?? "Could not parse any references from the pasted text.";
+                return;
+            }
+
+            ReferenceCandidates.Clear();
+            foreach (var c in preview.Candidates)
+            {
+                ReferenceCandidates.Add(new SelectableReferenceCandidate { Source = c, IsSelected = c.IsSelected });
+            }
+
+            ReferenceImportHeader = $"{preview.FormatName} · {preview.Candidates.Count} entry/entries parsed (review missing fields and duplicates before importing)";
+            IsReferenceImportOpen = true;
+            IsPasteOrDoiImportOpen = false;
+            ErrorMessage = null;
+        }, "Parsing pasted references…", "Could not parse pasted references.", _logger);
+    }
+
+    [RelayCommand]
+    private async Task LookupDoiOrTitleAsync()
+    {
+        if (!IsEditable || !_loadedWorkspaceId.HasValue) return;
+        if (_enrichmentService is null)
+        {
+            DoiLookupStatusText = "Online metadata lookup service is not configured. You can still import BibTeX, RIS, or edit metadata offline.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(DoiOrTitleQuery))
+        {
+            DoiLookupStatusText = "Enter a DOI or publication title to search.";
+            return;
+        }
+
+        await RunBusyAsync(async () =>
+        {
+            var matches = await _enrichmentService.SearchAsync(DoiOrTitleQuery.Trim());
+            DoiLookupCandidates.Clear();
+            foreach (var m in matches) DoiLookupCandidates.Add(m);
+
+            DoiLookupStatusText = matches.Count == 0
+                ? "No authoritative matches found (or network is offline). Import BibTeX/RIS or edit metadata manually."
+                : $"Found {matches.Count} candidate match(es) from scholarly registries. Review before importing or applying.";
+        }, "Querying Crossref / DataCite / OpenAlex…", "Metadata lookup failed.", _logger);
+    }
+
+    [RelayCommand]
+    private async Task ImportDoiCandidateAsync(ScholarlyMetadataCandidateDto? candidate)
+    {
+        if (!IsEditable || !_loadedWorkspaceId.HasValue || candidate is null) return;
+
+        await RunBusyAsync(async () =>
+        {
+            var authors = candidate.Authors
+                .Select((a, idx) => new AcademicAuthorDto(Guid.NewGuid(), a.DisplayName, a.FamilyName, a.GivenName, a.IsOrganization, idx))
+                .ToList();
+
+            var req = new SaveAcademicSourceMetadataRequest(
+                Title: candidate.Title,
+                PublicationYear: candidate.PublicationYear,
+                PublicationDate: null,
+                SourceType: candidate.SourceType,
+                JournalOrConference: candidate.JournalOrConference,
+                Publisher: candidate.Publisher,
+                Edition: null,
+                Volume: candidate.Volume,
+                Issue: candidate.Issue,
+                PageRange: candidate.PageRange,
+                Doi: candidate.Doi,
+                Isbn: candidate.Isbn,
+                Issn: candidate.Issn,
+                Url: candidate.Url,
+                Abstract: candidate.Abstract,
+                Keywords: null,
+                Language: "English",
+                Institution: null,
+                AccessDate: null,
+                UserNotes: null,
+                MetadataProvenance: MetadataProvenance.EnrichedScholarly,
+                Authors: authors,
+                Tags: []);
+
+            var created = await _sourceService.CreateManualReferenceAsync(_loadedWorkspaceId.Value, req);
+            IsPasteOrDoiImportOpen = false;
+            ActiveTabIndex = 0;
+            await RefreshStatsAsync();
+            await SearchSourcesAsync();
+            SelectedSourceSummary = Sources.FirstOrDefault(s => s.Id == created.Id);
+            _notifications.ShowSuccess("Reference imported", $"Added \"{created.Title}\" via {candidate.ProviderName}. You can attach a PDF anytime.");
+        }, "Importing scholarly reference…", "Could not import reference.", _logger);
+    }
+
+    [RelayCommand]
+    private async Task ApplyDoiCandidateToSelectedSourceAsync(ScholarlyMetadataCandidateDto? candidate)
+    {
+        if (!CanEditSelectedSource || SelectedSourceDetail is null || !_loadedWorkspaceId.HasValue || candidate is null) return;
+
+        await RunBusyAsync(async () =>
+        {
+            var existing = SelectedSourceDetail;
+            var authors = candidate.Authors.Count > 0
+                ? candidate.Authors.Select((a, idx) => new AcademicAuthorDto(Guid.NewGuid(), a.DisplayName, a.FamilyName, a.GivenName, a.IsOrganization, idx)).ToList()
+                : existing.Authors.ToList();
+
+            var req = new SaveAcademicSourceMetadataRequest(
+                Title: string.IsNullOrWhiteSpace(candidate.Title) ? existing.Title : candidate.Title,
+                PublicationYear: candidate.PublicationYear ?? existing.PublicationYear,
+                PublicationDate: existing.PublicationDate,
+                SourceType: candidate.SourceType != AcademicSourceType.Other ? candidate.SourceType : existing.SourceType,
+                JournalOrConference: candidate.JournalOrConference ?? existing.JournalOrConference,
+                Publisher: candidate.Publisher ?? existing.Publisher,
+                Edition: existing.Edition,
+                Volume: candidate.Volume ?? existing.Volume,
+                Issue: candidate.Issue ?? existing.Issue,
+                PageRange: candidate.PageRange ?? existing.PageRange,
+                Doi: candidate.Doi ?? existing.Doi,
+                Isbn: candidate.Isbn ?? existing.Isbn,
+                Issn: candidate.Issn ?? existing.Issn,
+                Url: candidate.Url ?? existing.Url,
+                Abstract: candidate.Abstract ?? existing.Abstract,
+                Keywords: existing.Keywords,
+                Language: existing.Language,
+                Institution: existing.Institution,
+                AccessDate: existing.AccessDate,
+                UserNotes: existing.UserNotes,
+                MetadataProvenance: MetadataProvenance.EnrichedScholarly,
+                Authors: authors,
+                Tags: existing.Tags.ToList(),
+                ExpectedConcurrencyVersion: existing.ConcurrencyVersion);
+
+            var updated = await _sourceService.UpdateMetadataAsync(_loadedWorkspaceId.Value, existing.Id, req);
+            IsPasteOrDoiImportOpen = false;
+            ApplySourceDetail(updated);
+            await SearchSourcesAsync();
+            _notifications.ShowSuccess("Metadata enriched", $"Applied {candidate.ProviderName} metadata to \"{updated.Title}\".");
+        }, "Applying scholarly metadata…", "Could not apply metadata.", _logger);
+    }
+
+    [RelayCommand]
+    private async Task ReExtractSelectedSourceMetadataAsync()
+    {
+        if (!CanReprocessSource || SelectedSourceDetail is null || !_loadedWorkspaceId.HasValue) return;
+
+        await RunBusyAsync(async () =>
+        {
+            var updated = await _sourceService.ReExtractMetadataAsync(
+                _loadedWorkspaceId.Value,
+                SelectedSourceDetail.Id,
+                preserveManualOverrides: true);
+            ApplySourceDetail(updated);
+            await SearchSourcesAsync();
+            _notifications.ShowSuccess(
+                "Metadata re-extracted",
+                $"Updated \"{updated.Title}\" ({updated.Authors.Count} author(s), {updated.PublicationYear?.ToString() ?? "n.d."}, {SourcesEvidenceUxHelpers.FormatSourceType(updated.SourceType)}).");
+        }, "Re-extracting bibliographic metadata…", "Could not re-extract metadata.", _logger);
+    }
+
+    [RelayCommand]
+    private async Task LookupMetadataForSelectedSourceAsync()
+    {
+        if (SelectedSourceDetail is null) return;
+        DoiOrTitleQuery = !string.IsNullOrWhiteSpace(SelectedSourceDetail.Doi)
+            ? SelectedSourceDetail.Doi
+            : SelectedSourceDetail.Title;
+        IsPasteOrDoiImportOpen = true;
+        await LookupDoiOrTitleAsync();
+    }
+
+    [RelayCommand]
+    private void CopyFormattedCitation()
+    {
+        if (string.IsNullOrWhiteSpace(SelectedSourceCitationPreview)) return;
+        Clipboard.SetText(SelectedSourceCitationPreview);
+        _notifications.ShowSuccess("Citation copied", "Formatted reference copied to clipboard.");
+    }
+
+    [RelayCommand]
+    private async Task ExportBibTexAsync() => await ExportReferencesCoreAsync(isRis: false);
+
+    [RelayCommand]
+    private async Task ExportRisAsync() => await ExportReferencesCoreAsync(isRis: true);
+
+    private async Task ExportReferencesCoreAsync(bool isRis)
+    {
+        if (!_loadedWorkspaceId.HasValue || _referenceLibrary is null) return;
+
+        var dialog = new SaveFileDialog
+        {
+            Title = isRis ? "Export Workspace References (RIS)" : "Export Workspace References (BibTeX)",
+            Filter = isRis ? "RIS Reference File (*.ris)|*.ris" : "BibTeX Reference File (*.bib)|*.bib",
+            FileName = isRis ? "references.ris" : "references.bib"
+        };
+        if (dialog.ShowDialog() != true) return;
+
+        await RunBusyAsync(async () =>
+        {
+            var content = isRis
+                ? await _referenceLibrary.ExportRisAsync(_loadedWorkspaceId.Value)
+                : await _referenceLibrary.ExportBibTeXAsync(_loadedWorkspaceId.Value);
+            await File.WriteAllTextAsync(dialog.FileName, content, Encoding.UTF8);
+            _notifications.ShowSuccess("References exported", $"Saved {(isRis ? "RIS" : "BibTeX")} file to {Path.GetFileName(dialog.FileName)}.");
+        }, "Exporting references…", "Could not export references.", _logger);
     }
 
     // ==================== INTERNAL PRESENTATION SYNC HELPERS ====================

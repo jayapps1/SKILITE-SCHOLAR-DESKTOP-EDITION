@@ -37,6 +37,12 @@ public sealed class ScholarlyMetadataEnrichmentService(
         {
             var crossrefByDoi = await TryQueryCrossrefDoiAsync(normalizedDoi, cancellationToken).ConfigureAwait(false);
             if (crossrefByDoi is not null) results.Add(crossrefByDoi);
+
+            if (results.Count == 0)
+            {
+                var dataCiteByDoi = await TryQueryDataCiteDoiAsync(normalizedDoi, cancellationToken).ConfigureAwait(false);
+                if (dataCiteByDoi is not null) results.Add(dataCiteByDoi);
+            }
         }
         else
         {
@@ -76,6 +82,85 @@ public sealed class ScholarlyMetadataEnrichmentService(
         catch (Exception ex)
         {
             logger.LogDebug(ex, "Crossref DOI lookup unavailable for {Doi}", doi);
+        }
+        return null;
+    }
+
+    private async Task<ScholarlyMetadataCandidateDto?> TryQueryDataCiteDoiAsync(string doi, CancellationToken ct)
+    {
+        try
+        {
+            var url = $"https://api.datacite.org/dois/{Uri.EscapeDataString(doi)}";
+            using var resp = await _http.GetAsync(url, ct).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode) return null;
+            await using var stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+            if (!doc.RootElement.TryGetProperty("data", out var data)
+                || !data.TryGetProperty("attributes", out var attrs)
+                || attrs.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            string? title = null;
+            if (attrs.TryGetProperty("titles", out var titles) && titles.ValueKind == JsonValueKind.Array && titles.GetArrayLength() > 0)
+            {
+                var first = titles[0];
+                title = first.ValueKind == JsonValueKind.Object && first.TryGetProperty("title", out var tEl)
+                    ? tEl.GetString()
+                    : first.GetString();
+            }
+            if (string.IsNullOrWhiteSpace(title)) return null;
+
+            var authors = new List<ReferenceAuthorInput>();
+            if (attrs.TryGetProperty("creators", out var creators) && creators.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var c in creators.EnumerateArray())
+                {
+                    var given = c.TryGetProperty("givenName", out var g) ? g.GetString() : null;
+                    var family = c.TryGetProperty("familyName", out var f) ? f.GetString() : null;
+                    var name = c.TryGetProperty("name", out var n) ? n.GetString() : null;
+                    var display = !string.IsNullOrWhiteSpace(given) && !string.IsNullOrWhiteSpace(family)
+                        ? $"{given} {family}"
+                        : name ?? family ?? given;
+                    if (!string.IsNullOrWhiteSpace(display))
+                    {
+                        authors.Add(new ReferenceAuthorInput(display.Trim(), family, given));
+                    }
+                }
+            }
+
+            int? year = attrs.TryGetProperty("publicationYear", out var py) && py.ValueKind == JsonValueKind.Number
+                ? py.GetInt32()
+                : null;
+            var publisher = attrs.TryGetProperty("publisher", out var pub) ? pub.GetString() : null;
+            var urlVal = attrs.TryGetProperty("url", out var u) ? u.GetString() : null;
+
+            var resourceType = attrs.TryGetProperty("types", out var types)
+                && types.ValueKind == JsonValueKind.Object
+                && types.TryGetProperty("resourceTypeGeneral", out var rtg)
+                ? rtg.GetString()?.ToLowerInvariant()
+                : null;
+
+            var sourceType = resourceType switch
+            {
+                "dataset" => AcademicSourceType.Dataset,
+                "book" => AcademicSourceType.Book,
+                "bookchapter" => AcademicSourceType.BookChapter,
+                "conferencepaper" => AcademicSourceType.ConferencePaper,
+                "dissertation" => AcademicSourceType.Dissertation,
+                "report" => AcademicSourceType.TechnicalReport,
+                "journalarticle" => AcademicSourceType.JournalArticle,
+                _ => AcademicSourceType.Other
+            };
+
+            return new ScholarlyMetadataCandidateDto(
+                "DataCite", title.Trim(), sourceType, authors, year, null, publisher,
+                null, null, null, doi, null, null, urlVal, null, 0.95);
+        }
+        catch (Exception ex)
+        {
+            logger.LogDebug(ex, "DataCite DOI lookup unavailable for {Doi}", doi);
         }
         return null;
     }
@@ -213,13 +298,15 @@ public sealed class ScholarlyMetadataEnrichmentService(
         var typeStr = item.TryGetProperty("type", out var tp) ? tp.GetString() : null;
         var sourceType = typeStr switch
         {
-            "book" => AcademicSourceType.Book,
+            "journal-article" => AcademicSourceType.JournalArticle,
+            "book" or "monograph" => AcademicSourceType.Book,
             "book-chapter" => AcademicSourceType.BookChapter,
             "proceedings-article" => AcademicSourceType.ConferencePaper,
+            "dissertation" => AcademicSourceType.Dissertation,
             "report" => AcademicSourceType.TechnicalReport,
             "dataset" => AcademicSourceType.Dataset,
             "standard" => AcademicSourceType.Standard,
-            _ => AcademicSourceType.JournalArticle
+            _ => AcademicSourceType.Other
         };
 
         return new ScholarlyMetadataCandidateDto(

@@ -44,7 +44,7 @@ public sealed record GeneratedChunk(
 /// </summary>
 public static class DocumentChunkingEngine
 {
-    public const string DefaultConfigVersion = "est-tok-500-ov75-v1";
+    public const string DefaultConfigVersion = "est-tok-500-ov75-v2";
 
     public static int EstimateTokens(string? text, int charsPerToken = 4)
     {
@@ -140,15 +140,40 @@ public static class DocumentChunkingEngine
                     currentHeading = seg.RelevantHeading;
 
                     var pos = 0;
+                    var minSlice = Math.Max(100, targetChars / 3);
                     while (pos < para.Length)
                     {
                         var take = Math.Min(targetChars, para.Length - pos);
                         if (pos + take < para.Length)
                         {
-                            var lastSpace = para.LastIndexOf(' ', pos + take, Math.Min(take, 200));
-                            if (lastSpace > pos + 100)
+                            // Prefer sentence boundaries (. ? !) before word boundaries, matching Java DeterministicTextChunker.
+                            var searchStart = pos + take;
+                            var searchSpan = Math.Min(take, targetChars - minSlice);
+                            var splitAt = -1;
+
+                            if (searchSpan > 0)
                             {
-                                take = lastSpace - pos;
+                                var period = para.LastIndexOf(". ", searchStart, searchSpan, StringComparison.Ordinal);
+                                var question = para.LastIndexOf("? ", searchStart, searchSpan, StringComparison.Ordinal);
+                                var exclaim = para.LastIndexOf("! ", searchStart, searchSpan, StringComparison.Ordinal);
+                                var bestSentence = Math.Max(period, Math.Max(question, exclaim));
+                                if (bestSentence >= pos + minSlice)
+                                {
+                                    splitAt = bestSentence + 1; // include punctuation
+                                }
+                            }
+
+                            if (splitAt > pos)
+                            {
+                                take = splitAt - pos;
+                            }
+                            else
+                            {
+                                var lastSpace = para.LastIndexOf(' ', searchStart, Math.Min(take, 240));
+                                if (lastSpace > pos + minSlice)
+                                {
+                                    take = lastSpace - pos;
+                                }
                             }
                         }
 
@@ -158,6 +183,13 @@ public static class DocumentChunkingEngine
                             buffer.Clear();
                             buffer.Append(slice);
                             FlushCurrent();
+                        }
+
+                        // Critical termination guard: once we reach the end of the paragraph, stop immediately
+                        // instead of stepping 1 character at a time when remaining length <= overlapChars.
+                        if (pos + take >= para.Length)
+                        {
+                            break;
                         }
 
                         var step = Math.Max(1, take - overlapChars);

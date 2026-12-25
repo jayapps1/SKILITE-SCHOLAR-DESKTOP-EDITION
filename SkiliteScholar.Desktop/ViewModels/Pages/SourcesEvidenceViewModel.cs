@@ -8,6 +8,8 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
+using SkiliteScholar.Application.Auth;
+using SkiliteScholar.Application.Citations;
 using SkiliteScholar.Application.Navigation;
 using SkiliteScholar.Application.Retrieval;
 using SkiliteScholar.Application.Sources;
@@ -50,6 +52,8 @@ public sealed partial class SourcesEvidenceViewModel : PageViewModel
     private readonly IDialogService _dialogService;
     private readonly INotificationService _notifications;
     private readonly ILogger<SourcesEvidenceViewModel> _logger;
+    private readonly IScholarlyMetadataEnrichmentService? _enrichmentService;
+    private readonly IUnifiedReferenceLibraryService? _referenceLibrary;
 
     private Guid? _loadedWorkspaceId;
     private CancellationTokenSource? _importCts;
@@ -65,7 +69,9 @@ public sealed partial class SourcesEvidenceViewModel : PageViewModel
         INavigationService navigationService,
         IDialogService dialogService,
         INotificationService notifications,
-        ILogger<SourcesEvidenceViewModel> logger)
+        ILogger<SourcesEvidenceViewModel> logger,
+        IScholarlyMetadataEnrichmentService? enrichmentService = null,
+        IUnifiedReferenceLibraryService? referenceLibrary = null)
         : base(AppRoutes.SourcesEvidence)
     {
         _sourceService = sourceService;
@@ -78,6 +84,8 @@ public sealed partial class SourcesEvidenceViewModel : PageViewModel
         _dialogService = dialogService;
         _notifications = notifications;
         _logger = logger;
+        _enrichmentService = enrichmentService;
+        _referenceLibrary = referenceLibrary;
         InitializePhase7BUxDefaults();
     }
 

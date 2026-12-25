@@ -374,6 +374,7 @@ public interface IDocumentTextExtractor
 public interface IReferenceMetadataParser
 {
     Task<ReferenceImportPreviewResult> ParseFileAsync(string filePath, CancellationToken cancellationToken = default);
+    Task<ReferenceImportPreviewResult> ParseTextAsync(string rawContent, string? formatHint = null, CancellationToken cancellationToken = default);
 }
 
 public interface IAcademicSourceService
@@ -389,6 +390,12 @@ public interface IAcademicSourceService
         bool allowDuplicateImport = false,
         IProgress<SourceImportProgress>? progress = null,
         CancellationToken cancellationToken = default);
+    Task<SourceImportItemResult> ImportFileWithOriginalNameAsync(
+        Guid workspaceId,
+        string filePath,
+        string? originalFileNameOverride = null,
+        bool allowDuplicateImport = false,
+        CancellationToken cancellationToken = default);
     Task<AcademicSourceDetailDto> AttachOrReplaceDocumentAsync(
         Guid workspaceId,
         Guid sourceId,
@@ -396,7 +403,9 @@ public interface IAcademicSourceService
         string? changeSummary = null,
         CancellationToken cancellationToken = default);
     Task<AcademicSourceDetailDto> ReprocessSourceAsync(Guid workspaceId, Guid sourceId, CancellationToken cancellationToken = default);
+    Task<AcademicSourceDetailDto> ReExtractMetadataAsync(Guid workspaceId, Guid sourceId, bool preserveManualOverrides = true, CancellationToken cancellationToken = default);
     Task<ReferenceImportPreviewResult> PreviewReferenceFileAsync(Guid workspaceId, string filePath, CancellationToken cancellationToken = default);
+    Task<ReferenceImportPreviewResult> PreviewReferenceTextAsync(Guid workspaceId, string rawContent, string? formatHint = null, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<AcademicSourceSummaryDto>> CommitReferenceImportAsync(Guid workspaceId, IReadOnlyList<ParsedReferenceCandidate> selectedCandidates, CancellationToken cancellationToken = default);
     Task<AcademicSourceDetailDto> ArchiveSourceAsync(Guid workspaceId, Guid sourceId, CancellationToken cancellationToken = default);
     Task<AcademicSourceDetailDto> RestoreSourceAsync(Guid workspaceId, Guid sourceId, CancellationToken cancellationToken = default);

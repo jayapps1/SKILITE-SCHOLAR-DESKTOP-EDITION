@@ -36,6 +36,10 @@
                             Command="{Binding ImportReferencesCommand}" IsEnabled="{Binding IsEditable}"
                             ToolTip="Import bibliographic metadata from BibTeX or RIS files"
                             Margin="0,0,8,6" />
+                    <Button Style="{StaticResource Button.Secondary}" Content="Paste Citation / DOI…"
+                            Command="{Binding TogglePasteOrDoiImportCommand}" IsEnabled="{Binding IsEditable}"
+                            ToolTip="Paste BibTeX, RIS, formatted citations, or look up a publication by DOI or title"
+                            Margin="0,0,8,6" />
                     <Button Style="{StaticResource Button.Secondary}" Content="+ Manual Reference"
                             Command="{Binding AddManualReferenceCommand}" IsEnabled="{Binding IsEditable}"
                             ToolTip="Create a metadata-only academic reference"
@@ -98,6 +102,83 @@
                         <ProgressBar Value="{Binding ImportProgressPercent}" Maximum="100" Height="6" Margin="0,8,0,0" />
                     </StackPanel>
                 </DockPanel>
+            </Border>
+
+            <!-- Unified Paste Citation & DOI / Title Lookup Panel (Phase 7B.2) -->
+            <Border Style="{StaticResource Card}" Margin="0,0,0,16"
+                    Visibility="{Binding IsPasteOrDoiImportOpen, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,10">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Button.Ghost}" Content="Close"
+                                Command="{Binding TogglePasteOrDoiImportCommand}" />
+                        <TextBlock Style="{StaticResource Text.CardTitle}" Text="Add by DOI / Title Lookup or Paste BibTeX, RIS &amp; Formatted Citations" Margin="0" />
+                    </DockPanel>
+
+                    <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding DoiLookupStatusText}" Margin="0,0,0,10" />
+
+                    <!-- DOI or Title Lookup Row -->
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox Text="{Binding DoiOrTitleQuery, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="Enter a DOI (e.g. 10.1016/j.procs.2019.11.127) or publication title"
+                                 Margin="0,0,8,0" />
+                        <Button Grid.Column="1" Style="{StaticResource Button.Primary}" Content="Look Up Metadata"
+                                Command="{Binding LookupDoiOrTitleCommand}" IsEnabled="{Binding IsEditable}" />
+                    </Grid>
+
+                    <!-- Scholarly Registry Candidates -->
+                    <ItemsControl ItemsSource="{Binding DoiLookupCandidates}" MaxHeight="240" Focusable="False" Margin="0,0,0,12">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,8">
+                                    <DockPanel LastChildFill="True">
+                                        <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center" Margin="10,0,0,0">
+                                            <Button Style="{StaticResource Button.Primary}" Content="Import New" Padding="10,4" Margin="0,0,6,4"
+                                                    Command="{Binding DataContext.ImportDoiCandidateCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}" />
+                                            <Button Style="{StaticResource Button.Secondary}" Content="Apply to Selected" Padding="10,4" Margin="0,0,0,4"
+                                                    Command="{Binding DataContext.ApplyDoiCandidateToSelectedSourceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"
+                                                    Visibility="{Binding DataContext.HasSelectedSource, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}" />
+                                        </WrapPanel>
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding Title}" />
+                                            <TextBlock Style="{StaticResource Text.Caption}">
+                                                <Run Text="{Binding ProviderName, Mode=OneWay}" />
+                                                <Run Text=" · " />
+                                                <Run Text="{Binding PublicationYear, Mode=OneWay, TargetNullValue='n.d.'}" />
+                                                <Run Text=" · " />
+                                                <Run Text="{Binding JournalOrConference, Mode=OneWay, TargetNullValue='Venue not specified'}" />
+                                                <Run Text=" · DOI: " />
+                                                <Run Text="{Binding Doi, Mode=OneWay, TargetNullValue='—'}" />
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <Border Style="{StaticResource Divider}" />
+
+                    <!-- Paste BibTeX / RIS / EndNote / Formatted Citations -->
+                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Paste BibTeX, RIS, EndNote Tagged, or APA / IEEE Formatted Citation(s)" />
+                    <TextBox Text="{Binding PastedCitationText, UpdateSourceTrigger=PropertyChanged}"
+                             AcceptsReturn="True" TextWrapping="Wrap" MinHeight="88" MaxHeight="180"
+                             VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto"
+                             Margin="0,0,0,10" />
+                    <WrapPanel>
+                        <Button Style="{StaticResource Button.Primary}" Content="Parse &amp; Preview Pasted References"
+                                Command="{Binding PreviewPastedCitationsCommand}" IsEnabled="{Binding IsEditable}" Margin="0,0,8,0" />
+                        <Button Style="{StaticResource Button.Secondary}" Content="Export BibTeX…"
+                                Command="{Binding ExportBibTexCommand}" Margin="0,0,8,0" />
+                        <Button Style="{StaticResource Button.Secondary}" Content="Export RIS…"
+                                Command="{Binding ExportRisCommand}" />
+                    </WrapPanel>
+                </StackPanel>
             </Border>
 
             <!-- Reference Import Preview Panel (BibTeX / RIS) -->
@@ -346,9 +427,21 @@
                                         <Button Style="{StaticResource Button.Secondary}" Content="Attach / Replace File…"
                                                 Command="{Binding AttachOrReplaceSourceFileCommand}"
                                                 IsEnabled="{Binding CanEditSelectedSource}" Margin="0,0,8,6" />
-                                        <Button Style="{StaticResource Button.Secondary}" Content="Reprocess"
+                                        <Button Style="{StaticResource Button.Secondary}" Content="Re-extract Metadata"
+                                                Command="{Binding ReExtractSelectedSourceMetadataCommand}"
+                                                IsEnabled="{Binding CanReprocessSource}"
+                                                ToolTip="Re-extract authors, title, year, venue, type, and DOI from the attached PDF without overwriting manually confirmed fields"
+                                                Margin="0,0,8,6" />
+                                        <Button Style="{StaticResource Button.Secondary}" Content="Look Up DOI"
+                                                Command="{Binding LookupMetadataForSelectedSourceCommand}"
+                                                IsEnabled="{Binding CanEditSelectedSource}"
+                                                ToolTip="Query Crossref, DataCite, and OpenAlex to enrich this reference"
+                                                Margin="0,0,8,6" />
+                                        <Button Style="{StaticResource Button.Secondary}" Content="Reprocess Chunks"
                                                 Command="{Binding ReprocessSourceCommand}"
-                                                IsEnabled="{Binding CanReprocessSource}" Margin="0,0,8,6" />
+                                                IsEnabled="{Binding CanReprocessSource}"
+                                                ToolTip="Re-extract document text and rebuild clean semantic chunks"
+                                                Margin="0,0,8,6" />
                                         <Button Style="{StaticResource Button.Secondary}" Content="Index Source…"
                                                 Command="{Binding IndexSelectedSourceCommand}"
                                                 IsEnabled="{Binding CanEditSelectedSource}" Margin="0,0,8,6" />
@@ -387,7 +480,11 @@
                                         <!-- Formatted Citation Preview -->
                                         <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,12">
                                             <StackPanel>
-                                                <TextBlock Style="{StaticResource Text.Overline}" Text="FORMATTED REFERENCE PREVIEW" Margin="0,0,0,4" />
+                                                <DockPanel Margin="0,0,0,4">
+                                                    <Button DockPanel.Dock="Right" Style="{StaticResource Button.Ghost}" Content="Copy Citation"
+                                                            Command="{Binding CopyFormattedCitationCommand}" Padding="6,2" />
+                                                    <TextBlock Style="{StaticResource Text.Overline}" Text="FORMATTED REFERENCE PREVIEW" VerticalAlignment="Center" />
+                                                </DockPanel>
                                                 <TextBlock Style="{StaticResource Text.Body}" Text="{Binding SelectedSourceCitationPreview}" />
                                             </StackPanel>
                                         </Border>

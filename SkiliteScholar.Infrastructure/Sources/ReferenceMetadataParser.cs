@@ -17,6 +17,55 @@ public sealed partial class ReferenceMetadataParser : IReferenceMetadataParser
     [GeneratedRegex(@"(19|20)\d{2}", RegexOptions.Compiled)]
     private static partial Regex YearRegex();
 
+    [GeneratedRegex(@"\b(?:doi\s*[:=]\s*|https?://(?:dx\.)?doi\.org/)?(10\.\d{4,9}/[^\s""'<>\]\)]+)", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
+    private static partial Regex CitationDoiRegex();
+
+    [GeneratedRegex(@"https?://[^\s<>\]\)]+", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
+    private static partial Regex CitationUrlRegex();
+
+    [GeneratedRegex(@"^\s*(?:\[\d+\]|\d+[.)])\s*", RegexOptions.Compiled)]
+    private static partial Regex LeadingNumberRegex();
+
+    public Task<ReferenceImportPreviewResult> ParseTextAsync(
+        string rawContent,
+        string? formatHint = null,
+        CancellationToken cancellationToken = default)
+    {
+        return Task.Run(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (string.IsNullOrWhiteSpace(rawContent))
+            {
+                return new ReferenceImportPreviewResult(false, "Unknown", "Pasted Text", [], [], "Paste BibTeX, RIS, EndNote, or formatted citation text first.");
+            }
+
+            if (rawContent.Length > 2 * 1024 * 1024)
+            {
+                return new ReferenceImportPreviewResult(false, "Unknown", "Pasted Text", [], [], "Pasted text exceeds the 2 MB safety limit.");
+            }
+
+            var hint = (formatHint ?? string.Empty).Trim().ToLowerInvariant();
+            var trimmed = rawContent.TrimStart();
+
+            if (hint is "bibtex" or ".bib" || (string.IsNullOrEmpty(hint) && trimmed.StartsWith('@')))
+            {
+                return ParseBibTex(rawContent, "Pasted BibTeX", cancellationToken);
+            }
+
+            if (hint is "ris" or ".ris" || (string.IsNullOrEmpty(hint) && rawContent.Contains("TY  -", StringComparison.Ordinal)))
+            {
+                return ParseRis(rawContent, "Pasted RIS", cancellationToken);
+            }
+
+            if (hint is "endnote" or ".enw" || (string.IsNullOrEmpty(hint) && (rawContent.Contains("%0 ", StringComparison.Ordinal) || rawContent.Contains("%T ", StringComparison.Ordinal))))
+            {
+                return ParseEndNoteTagged(rawContent, "Pasted EndNote", cancellationToken);
+            }
+
+            return ParseFormattedCitations(rawContent, "Pasted Formatted Citation", cancellationToken);
+        }, cancellationToken);
+    }
+
     public Task<ReferenceImportPreviewResult> ParseFileAsync(string filePath, CancellationToken cancellationToken = default)
     {
         return Task.Run(() =>
@@ -568,6 +617,216 @@ public sealed partial class ReferenceMetadataParser : IReferenceMetadataParser
 
         return new ReferenceImportPreviewResult(candidates.Count > 0, "EndNote Tagged", fileName, candidates, [],
             candidates.Count == 0 ? "No valid EndNote tagged entries found." : null);
+    }
+
+    private static ReferenceImportPreviewResult ParseFormattedCitations(
+        string content,
+        string sourceLabel,
+        CancellationToken cancellationToken)
+    {
+        var candidates = new List<ParsedReferenceCandidate>();
+        var fileWarnings = new List<string>
+        {
+            "Formatted citation parsing extracts identifiable fields heuristically. Review and confirm ambiguous or missing metadata before saving."
+        };
+
+        var entries = content
+            .Replace("\r\n", "\n")
+            .Replace('\r', '\n')
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(l => l.Length >= 15)
+            .ToList();
+
+        foreach (var rawEntry in entries)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var line = LeadingNumberRegex().Replace(rawEntry, string.Empty).Trim();
+            if (line.Length < 12) continue;
+
+            var doiMatch = CitationDoiRegex().Match(line);
+            var doi = doiMatch.Success ? doiMatch.Groups[1].Value.TrimEnd('.', ',', ';', ')') : null;
+            var urlMatch = CitationUrlRegex().Match(line);
+            var url = urlMatch.Success ? urlMatch.Value.TrimEnd('.', ',', ';', ')') : null;
+
+            // Strip trailing DOI/URL before parsing authors/year/title/venue
+            var working = line;
+            if (doiMatch.Success) working = working.Replace(doiMatch.Value, string.Empty, StringComparison.Ordinal).Trim();
+            if (urlMatch.Success) working = working.Replace(urlMatch.Value, string.Empty, StringComparison.Ordinal).Trim();
+            working = working.TrimEnd(' ', '.', ',');
+
+            string? title = null;
+            string? venue = null;
+            string? volume = null;
+            string? issue = null;
+            string? pages = null;
+            int? year = null;
+            var authors = new List<AcademicAuthorDto>();
+            var warnings = new List<string>();
+
+            // Pattern 1: IEEE quoted title: Author(s), "Title," Venue, vol. X, no. Y, pp. A-B, YEAR.
+            var ieeeQuoted = Regex.Match(working, @"^(.+?),\s*[""“](.+?)[""”],?\s*(.*)$");
+            // Pattern 2: APA / Harvard author-date: Author(s) (YEAR). Title. Venue...
+            var apaDate = Regex.Match(working, @"^(.+?)\s*\(\s*((?:19|20)\d{2})[a-z]?\s*\)\.?\s*(.+)$");
+
+            if (ieeeQuoted.Success)
+            {
+                authors.AddRange(ParseFormattedAuthors(ieeeQuoted.Groups[1].Value));
+                title = ieeeQuoted.Groups[2].Value.Trim().TrimEnd(',', '.');
+                var tail = ieeeQuoted.Groups[3].Value.Trim();
+                year = TryExtractYear(tail);
+                ExtractVenueVolIssuePages(tail, out venue, out volume, out issue, out pages);
+            }
+            else if (apaDate.Success)
+            {
+                authors.AddRange(ParseFormattedAuthors(apaDate.Groups[1].Value));
+                year = int.TryParse(apaDate.Groups[2].Value, out var y) ? y : null;
+                var rest = apaDate.Groups[3].Value.Trim();
+                var dotIdx = rest.IndexOf(". ", StringComparison.Ordinal);
+                if (dotIdx > 8)
+                {
+                    title = rest[..dotIdx].Trim().TrimEnd('.');
+                    var tail = rest[(dotIdx + 2)..].Trim();
+                    ExtractVenueVolIssuePages(tail, out venue, out volume, out issue, out pages);
+                }
+                else
+                {
+                    title = rest.TrimEnd('.');
+                }
+            }
+            else
+            {
+                year = TryExtractYear(working);
+                title = working;
+                warnings.Add("Citation format was not recognized as standard APA or IEEE; please review title, authors, and venue.");
+            }
+
+            var sourceType = BibliographicMetadataExtractor.ClassifySourceType(working, venue, null, null, volume, issue);
+            var missing = new List<string>();
+            if (string.IsNullOrWhiteSpace(title)) missing.Add("Title");
+            if (authors.Count == 0) missing.Add("Authors");
+            if (!year.HasValue) missing.Add("Publication Year");
+
+            var meta = new SaveAcademicSourceMetadataRequest(
+                Title: string.IsNullOrWhiteSpace(title) ? rawEntry : title,
+                PublicationYear: year,
+                PublicationDate: null,
+                SourceType: sourceType,
+                JournalOrConference: venue,
+                Publisher: null,
+                Edition: null,
+                Volume: volume,
+                Issue: issue,
+                PageRange: pages,
+                Doi: doi,
+                Isbn: null,
+                Issn: null,
+                Url: url,
+                Abstract: null,
+                Keywords: null,
+                Language: null,
+                Institution: null,
+                AccessDate: null,
+                UserNotes: null,
+                MetadataProvenance: MetadataProvenance.Manual,
+                Authors: authors,
+                Tags: []);
+
+            candidates.Add(new ParsedReferenceCandidate(
+                TempId: Guid.NewGuid(),
+                RawFormat: "Formatted Citation",
+                CitationKey: null,
+                Metadata: meta,
+                IsValid: !string.IsNullOrWhiteSpace(title),
+                Warnings: warnings,
+                MissingFields: missing,
+                DuplicateMatch: null,
+                IsSelected: !string.IsNullOrWhiteSpace(title)));
+        }
+
+        return new ReferenceImportPreviewResult(
+            Succeeded: candidates.Count > 0,
+            FormatName: "Formatted Citation",
+            FileName: sourceLabel,
+            Candidates: candidates,
+            FileWarnings: fileWarnings,
+            ErrorMessage: candidates.Count == 0 ? "No formatted citations could be parsed from the pasted text." : null);
+    }
+
+    private static List<AcademicAuthorDto> ParseFormattedAuthors(string raw)
+    {
+        var result = new List<AcademicAuthorDto>();
+        if (string.IsNullOrWhiteSpace(raw)) return result;
+
+        // Split APA "Surname, A. B., & Surname2, C." or IEEE "A. Smith and B. Jones"
+        var normalized = Regex.Replace(raw.Trim(), @"\s+&\s+|\s+and\s+", " ; ", RegexOptions.IgnoreCase);
+        // Also split between "Initials.," and next surname
+        normalized = Regex.Replace(normalized, @"(?<=[A-Z]\.),\s*(?=[A-Z][a-z])", " ; ");
+
+        var parts = normalized.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var order = 0;
+        foreach (var part in parts)
+        {
+            var clean = part.Trim().TrimEnd(',');
+            if (clean.Length < 3) continue;
+
+            string? family = null;
+            string? given = null;
+            if (clean.Contains(','))
+            {
+                var split = clean.Split(',', 2, StringSplitOptions.TrimEntries);
+                family = split[0];
+                given = split.Length > 1 ? split[1] : null;
+            }
+            else
+            {
+                var words = clean.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (words.Length >= 2)
+                {
+                    family = words[^1];
+                    given = string.Join(" ", words[..^1]);
+                }
+            }
+
+            result.Add(new AcademicAuthorDto(Guid.NewGuid(), clean, family, given, false, order++));
+        }
+
+        return result;
+    }
+
+    private static void ExtractVenueVolIssuePages(
+        string tail,
+        out string? venue,
+        out string? volume,
+        out string? issue,
+        out string? pages)
+    {
+        venue = null;
+        volume = null;
+        issue = null;
+        pages = null;
+        if (string.IsNullOrWhiteSpace(tail)) return;
+
+        var volMatch = Regex.Match(tail, @"\bvol\.?\s*(\d+)\b", RegexOptions.IgnoreCase);
+        if (volMatch.Success) volume = volMatch.Groups[1].Value;
+
+        var issMatch = Regex.Match(tail, @"\bno\.?\s*(\d+)\b", RegexOptions.IgnoreCase);
+        if (issMatch.Success) issue = issMatch.Groups[1].Value;
+
+        // APA "14(2), 45-62"
+        var apaVolIss = Regex.Match(tail, @",\s*(\d+)\s*\(\s*(\d+)\s*\)(?:,\s*(\d+\s*[-–]\s*\d+))?");
+        if (apaVolIss.Success)
+        {
+            volume ??= apaVolIss.Groups[1].Value;
+            issue ??= apaVolIss.Groups[2].Value;
+            if (apaVolIss.Groups[3].Success) pages = apaVolIss.Groups[3].Value.Replace(" ", string.Empty);
+        }
+
+        var pageMatch = Regex.Match(tail, @"\bpp?\.?\s*(\d+\s*[-–]\s*\d+)\b", RegexOptions.IgnoreCase);
+        if (pageMatch.Success) pages ??= pageMatch.Groups[1].Value.Replace(" ", string.Empty);
+
+        // Extract venue before volume/year markers
+        var venuePart = Regex.Split(tail, @",\s*(?:vol\.?\s*\d+|\d+\s*\(\d+\)|pp?\.?\s*\d+|\b(?:19|20)\d{2}\b)", RegexOptions.IgnoreCase)[0].Trim().TrimEnd(',', '.');
+        if (venuePart.Length >= 3) venue = venuePart;
     }
 
     private static AcademicSourceType MapRisType(string ty) => ty.ToUpperInvariant() switch

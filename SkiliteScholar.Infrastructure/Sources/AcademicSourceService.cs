@@ -28,8 +28,10 @@ public sealed class AcademicSourceService(
     IReferenceMetadataParser referenceParser,
     IMemoryCacheService memoryCache,
     TimeProvider timeProvider,
-    ILogger<AcademicSourceService> logger) : IAcademicSourceService, IRagPreparationService
+    ILogger<AcademicSourceService> logger,
+    IBibliographicMetadataExtractor? bibliographicExtractor = null) : IAcademicSourceService, IRagPreparationService
 {
+    private readonly IBibliographicMetadataExtractor _bibliographicExtractor = bibliographicExtractor ?? new BibliographicMetadataExtractor();
     private const int MaxConcurrentImports = 3;
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> WorkspaceGates = new();
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -289,7 +291,7 @@ public sealed class AcademicSourceService(
                     progress?.Report(new SourceImportProgress(Volatile.Read(ref completed), total, fileName, "Validating & extracting…"));
 
                     results[index] = await ImportSingleFileCoreAsync(
-                        researcherId, workspaceId, path, allowDuplicateImport, cancellationToken).ConfigureAwait(false);
+                        researcherId, workspaceId, path, null, allowDuplicateImport, cancellationToken).ConfigureAwait(false);
 
                     var done = Interlocked.Increment(ref completed);
                     progress?.Report(new SourceImportProgress(done, total, fileName, results[index].Succeeded ? "Imported" : "Finished with notice"));
@@ -306,10 +308,25 @@ public sealed class AcademicSourceService(
         return results;
     }
 
+    public async Task<SourceImportItemResult> ImportFileWithOriginalNameAsync(
+        Guid workspaceId,
+        string filePath,
+        string? originalFileNameOverride = null,
+        bool allowDuplicateImport = false,
+        CancellationToken cancellationToken = default)
+    {
+        var researcherId = await EnsureAuthorizedEditableAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+        var result = await ImportSingleFileCoreAsync(
+            researcherId, workspaceId, filePath, originalFileNameOverride, allowDuplicateImport, cancellationToken).ConfigureAwait(false);
+        InvalidateWorkspaceCache(researcherId, workspaceId);
+        return result;
+    }
+
     private async Task<SourceImportItemResult> ImportSingleFileCoreAsync(
         Guid researcherId,
         Guid workspaceId,
         string sourceFilePath,
+        string? originalFileNameOverride,
         bool allowDuplicateImport,
         CancellationToken cancellationToken)
     {
@@ -372,8 +389,21 @@ public sealed class AcademicSourceService(
             }
         }
 
-        // Extract text & inferred metadata before persisting so we never leave broken records.
+        // Extract text & layered bibliographic metadata before persisting so we never leave broken or poorly titled records.
         var extraction = await textExtractor.ExtractAsync(sourceFilePath, cancellationToken).ConfigureAwait(false);
+        ExtractedBibliographicMetadataDto? bibMeta = null;
+        try
+        {
+            bibMeta = await _bibliographicExtractor.ExtractFromFileAsync(sourceFilePath, null, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogDebug(ex, "Layered bibliographic extraction fell back to basic metadata for {FileName}", fileInfo.Name);
+        }
+
+        var effectiveOriginalFileName = !string.IsNullOrWhiteSpace(originalFileNameOverride)
+            ? Path.GetFileName(originalFileNameOverride.Trim())
+            : fileInfo.Name;
 
         var sourceId = Guid.NewGuid();
         var revisionId = Guid.NewGuid();
@@ -389,9 +419,14 @@ public sealed class AcademicSourceService(
             await EnsureAuthorizedEditableAsync(workspaceId, cancellationToken).ConfigureAwait(false);
 
             var utcNow = timeProvider.GetUtcNow().UtcDateTime;
-            var title = !string.IsNullOrWhiteSpace(extraction.InferredTitle)
-                ? extraction.InferredTitle
-                : Path.GetFileNameWithoutExtension(fileInfo.Name);
+            var title = ResolveInitialTitle(bibMeta?.Title, extraction.InferredTitle, effectiveOriginalFileName);
+
+            var eligibleFrontMatterDois = bibMeta?.DoiCandidates
+                .Where(d => d.IsEligibleForAutoProposal)
+                .Select(d => d.NormalizedDoi)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList() ?? [];
+            var autoDoi = eligibleFrontMatterDois.Count == 1 ? eligibleFrontMatterDois[0] : null;
 
             var status = !extraction.Succeeded
                 ? DocumentProcessingStatus.ProcessingFailed
@@ -405,8 +440,19 @@ public sealed class AcademicSourceService(
                 WorkspaceId = workspaceId,
                 Title = Truncate(title, AcademicSource.MaxTitleLength)!,
                 NormalizedTitle = AcademicSource.NormalizeTitle(title),
-                PublicationYear = extraction.InferredYear,
-                SourceType = AcademicSourceType.Other,
+                PublicationYear = bibMeta?.PublicationYear ?? extraction.InferredYear,
+                SourceType = bibMeta?.InferredSourceType ?? AcademicSourceType.Other,
+                JournalOrConference = Truncate(bibMeta?.JournalOrConference, AcademicSource.MaxShortFieldLength),
+                Publisher = Truncate(bibMeta?.Publisher, AcademicSource.MaxShortFieldLength),
+                Volume = Truncate(bibMeta?.Volume, 60),
+                Issue = Truncate(bibMeta?.Issue, 60),
+                PageRange = Truncate(bibMeta?.PageRange, 80),
+                Doi = Truncate(autoDoi, 200),
+                NormalizedDoi = AcademicSource.NormalizeDoi(autoDoi),
+                Isbn = Truncate(bibMeta?.Isbn, 60),
+                NormalizedIsbn = AcademicSource.NormalizeIsbn(bibMeta?.Isbn),
+                Issn = Truncate(bibMeta?.Issn, 60),
+                Abstract = Truncate(bibMeta?.Abstract, AcademicSource.MaxAbstractLength),
                 MetadataProvenance = MetadataProvenance.InferredFromDocument,
                 ProcessingStatus = status,
                 ProcessingError = extraction.Succeeded ? null : extraction.ErrorMessage,
@@ -418,7 +464,26 @@ public sealed class AcademicSourceService(
                 ConcurrencyVersion = 1
             };
 
-            if (!string.IsNullOrWhiteSpace(extraction.InferredAuthor))
+            if (bibMeta is { Authors.Count: > 0 })
+            {
+                var order = 0;
+                foreach (var a in bibMeta.Authors)
+                {
+                    if (string.IsNullOrWhiteSpace(a.DisplayName)) continue;
+                    source.Authors.Add(new AcademicAuthor
+                    {
+                        Id = Guid.NewGuid(),
+                        AcademicSourceId = sourceId,
+                        DisplayName = Truncate(a.DisplayName, 200)!,
+                        FamilyName = Truncate(a.FamilyName, 120),
+                        GivenName = Truncate(a.GivenName, 120),
+                        IsOrganization = a.IsOrganization,
+                        DisplayOrder = order++
+                    });
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(extraction.InferredAuthor)
+                && !_bibliographicExtractor.IsSuspiciousAuthorValue(extraction.InferredAuthor))
             {
                 source.Authors.Add(new AcademicAuthor
                 {
@@ -435,7 +500,7 @@ public sealed class AcademicSourceService(
                 AcademicSourceId = sourceId,
                 RevisionNumber = 1,
                 ContentHash = fileHash,
-                OriginalFileName = fileInfo.Name,
+                OriginalFileName = effectiveOriginalFileName,
                 StoredFileName = storedFileName,
                 ChangeSummary = "Initial document import.",
                 CreatedUtc = utcNow
@@ -447,7 +512,7 @@ public sealed class AcademicSourceService(
                 Id = Guid.NewGuid(),
                 AcademicSourceId = sourceId,
                 SourceRevisionId = revisionId,
-                OriginalFileName = fileInfo.Name,
+                OriginalFileName = effectiveOriginalFileName,
                 StoredFileName = storedFileName,
                 FileExtension = ext,
                 MimeType = GetMimeType(ext),
@@ -666,6 +731,10 @@ public sealed class AcademicSourceService(
             ? DocumentProcessingStatus.ReadyForEmbedding
             : DocumentProcessingStatus.TextUnavailable;
         source.ProcessingError = null;
+        if (source.SemanticIndexingStatus == SemanticIndexingStatus.Indexed)
+        {
+            source.SemanticIndexingStatus = SemanticIndexingStatus.Stale;
+        }
         source.UpdatedUtc = utcNow;
         source.ConcurrencyVersion++;
 
@@ -675,6 +744,142 @@ public sealed class AcademicSourceService(
         return MapDetail(source, researcherId, false, source.Chunks.Count(c => c.IsCurrent));
     }
 
+    public async Task<AcademicSourceDetailDto> ReExtractMetadataAsync(
+        Guid workspaceId,
+        Guid sourceId,
+        bool preserveManualOverrides = true,
+        CancellationToken cancellationToken = default)
+    {
+        var researcherId = await EnsureAuthorizedEditableAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        var source = await LoadFullSourceAsync(context, workspaceId, sourceId, asNoTracking: false, cancellationToken).ConfigureAwait(false)
+            ?? throw new UnauthorizedAccessException("Academic source not found or does not belong to this workspace.");
+
+        if (source.LifecycleStatus == SourceLifecycleStatus.Archived)
+        {
+            throw new InvalidOperationException("Archived academic sources are read-only. Restore the source before re-extracting metadata.");
+        }
+
+        var currentAtt = source.Attachments.FirstOrDefault(a => a.IsCurrent)
+            ?? throw new InvalidOperationException("This source is metadata-only and has no attached document to re-extract metadata from.");
+
+        var fullPath = GetManagedSourceFilePath(researcherId, workspaceId, sourceId, currentAtt.StoredFileName);
+        if (!File.Exists(fullPath))
+        {
+            throw new FileNotFoundException("Managed document file is missing from local workspace storage.", fullPath);
+        }
+
+        var bibMeta = await _bibliographicExtractor.ExtractFromFileAsync(fullPath, null, cancellationToken).ConfigureAwait(false);
+        var isProtectedManual = preserveManualOverrides
+            && source.MetadataProvenance is MetadataProvenance.Manual or MetadataProvenance.Verified;
+
+        // Title: always replace internal storage IDs or blank titles; otherwise respect manual overrides.
+        var titleIsInternalOrMissing = string.IsNullOrWhiteSpace(source.Title)
+            || BibliographicMetadataExtractor.IsInternalStorageIdentifier(source.Title);
+        if (!string.IsNullOrWhiteSpace(bibMeta.Title) && (titleIsInternalOrMissing || !isProtectedManual))
+        {
+            source.Title = Truncate(bibMeta.Title, AcademicSource.MaxTitleLength)!;
+            source.NormalizedTitle = AcademicSource.NormalizeTitle(source.Title);
+        }
+
+        // Authors: replace if none, or if all existing authors are suspicious/contaminated, or if not manually confirmed.
+        var existingAuthorsAllSuspicious = source.Authors.Count == 0
+            || source.Authors.All(a => _bibliographicExtractor.IsSuspiciousAuthorValue(a.DisplayName));
+        if (bibMeta.Authors.Count > 0 && (existingAuthorsAllSuspicious || !isProtectedManual))
+        {
+            context.AcademicAuthors.RemoveRange(source.Authors);
+            source.Authors.Clear();
+            var order = 0;
+            foreach (var a in bibMeta.Authors)
+            {
+                if (string.IsNullOrWhiteSpace(a.DisplayName)) continue;
+                var author = new AcademicAuthor
+                {
+                    Id = Guid.NewGuid(),
+                    AcademicSourceId = source.Id,
+                    DisplayName = Truncate(a.DisplayName, 200)!,
+                    FamilyName = Truncate(a.FamilyName, 120),
+                    GivenName = Truncate(a.GivenName, 120),
+                    IsOrganization = a.IsOrganization,
+                    DisplayOrder = order++
+                };
+                source.Authors.Add(author);
+                context.AcademicAuthors.Add(author);
+            }
+        }
+
+        if (bibMeta.PublicationYear.HasValue && (!source.PublicationYear.HasValue || !isProtectedManual))
+        {
+            source.PublicationYear = bibMeta.PublicationYear;
+        }
+
+        if (bibMeta.InferredSourceType != AcademicSourceType.Other && (source.SourceType == AcademicSourceType.Other || !isProtectedManual))
+        {
+            source.SourceType = bibMeta.InferredSourceType;
+        }
+
+        if (!string.IsNullOrWhiteSpace(bibMeta.JournalOrConference) && (string.IsNullOrWhiteSpace(source.JournalOrConference) || !isProtectedManual))
+        {
+            source.JournalOrConference = Truncate(bibMeta.JournalOrConference, AcademicSource.MaxShortFieldLength);
+        }
+
+        if (!string.IsNullOrWhiteSpace(bibMeta.Publisher) && (string.IsNullOrWhiteSpace(source.Publisher) || !isProtectedManual))
+        {
+            source.Publisher = Truncate(bibMeta.Publisher, AcademicSource.MaxShortFieldLength);
+        }
+
+        if (!string.IsNullOrWhiteSpace(bibMeta.Volume) && (string.IsNullOrWhiteSpace(source.Volume) || !isProtectedManual))
+        {
+            source.Volume = Truncate(bibMeta.Volume, 60);
+        }
+
+        if (!string.IsNullOrWhiteSpace(bibMeta.Issue) && (string.IsNullOrWhiteSpace(source.Issue) || !isProtectedManual))
+        {
+            source.Issue = Truncate(bibMeta.Issue, 60);
+        }
+
+        if (!string.IsNullOrWhiteSpace(bibMeta.PageRange) && (string.IsNullOrWhiteSpace(source.PageRange) || !isProtectedManual))
+        {
+            source.PageRange = Truncate(bibMeta.PageRange, 80);
+        }
+
+        var eligibleDois = bibMeta.DoiCandidates
+            .Where(d => d.IsEligibleForAutoProposal)
+            .Select(d => d.NormalizedDoi)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (eligibleDois.Count == 1 && (string.IsNullOrWhiteSpace(source.Doi) || !isProtectedManual))
+        {
+            source.Doi = Truncate(eligibleDois[0], 200);
+            source.NormalizedDoi = AcademicSource.NormalizeDoi(eligibleDois[0]);
+        }
+
+        if (!string.IsNullOrWhiteSpace(bibMeta.Isbn) && (string.IsNullOrWhiteSpace(source.Isbn) || !isProtectedManual))
+        {
+            source.Isbn = Truncate(bibMeta.Isbn, 60);
+            source.NormalizedIsbn = AcademicSource.NormalizeIsbn(bibMeta.Isbn);
+        }
+
+        if (!string.IsNullOrWhiteSpace(bibMeta.Issn) && (string.IsNullOrWhiteSpace(source.Issn) || !isProtectedManual))
+        {
+            source.Issn = Truncate(bibMeta.Issn, 60);
+        }
+
+        if (!string.IsNullOrWhiteSpace(bibMeta.Abstract) && (string.IsNullOrWhiteSpace(source.Abstract) || !isProtectedManual))
+        {
+            source.Abstract = Truncate(bibMeta.Abstract, AcademicSource.MaxAbstractLength);
+        }
+
+        source.UpdatedUtc = timeProvider.GetUtcNow().UtcDateTime;
+        source.ConcurrencyVersion++;
+        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        InvalidateWorkspaceCache(researcherId, workspaceId);
+
+        var chunkCount = await context.DocumentChunks.CountAsync(c => c.AcademicSourceId == sourceId && c.IsCurrent, cancellationToken).ConfigureAwait(false);
+        return MapDetail(source, researcherId, false, chunkCount);
+    }
+
     public async Task<ReferenceImportPreviewResult> PreviewReferenceFileAsync(
         Guid workspaceId,
         string filePath,
@@ -682,6 +887,25 @@ public sealed class AcademicSourceService(
     {
         await EnsureAuthorizedEditableAsync(workspaceId, cancellationToken).ConfigureAwait(false);
         var parsed = await referenceParser.ParseFileAsync(filePath, cancellationToken).ConfigureAwait(false);
+        return await EnrichReferencePreviewWithDuplicatesAsync(workspaceId, parsed, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<ReferenceImportPreviewResult> PreviewReferenceTextAsync(
+        Guid workspaceId,
+        string rawContent,
+        string? formatHint = null,
+        CancellationToken cancellationToken = default)
+    {
+        await EnsureAuthorizedEditableAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+        var parsed = await referenceParser.ParseTextAsync(rawContent, formatHint, cancellationToken).ConfigureAwait(false);
+        return await EnrichReferencePreviewWithDuplicatesAsync(workspaceId, parsed, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<ReferenceImportPreviewResult> EnrichReferencePreviewWithDuplicatesAsync(
+        Guid workspaceId,
+        ReferenceImportPreviewResult parsed,
+        CancellationToken cancellationToken)
+    {
         if (!parsed.Succeeded || parsed.Candidates.Count == 0)
         {
             return parsed;
@@ -1102,6 +1326,27 @@ public sealed class AcademicSourceService(
         {
             // Best-effort cleanup of failed compensation file.
         }
+    }
+
+    private static string ResolveInitialTitle(string? bibTitle, string? extractedTitle, string effectiveOriginalFileName)
+    {
+        if (!string.IsNullOrWhiteSpace(bibTitle) && !BibliographicMetadataExtractor.IsInternalStorageIdentifier(bibTitle))
+        {
+            return bibTitle.Trim();
+        }
+
+        if (!string.IsNullOrWhiteSpace(extractedTitle) && !BibliographicMetadataExtractor.IsInternalStorageIdentifier(extractedTitle))
+        {
+            return extractedTitle.Trim();
+        }
+
+        var stem = Path.GetFileNameWithoutExtension(effectiveOriginalFileName).Trim();
+        if (!string.IsNullOrWhiteSpace(stem) && !BibliographicMetadataExtractor.IsInternalStorageIdentifier(stem))
+        {
+            return stem.Replace('_', ' ').Trim();
+        }
+
+        return "Untitled Academic Document (Review Metadata)";
     }
 
     private static void ValidateMetadataRequest(SaveAcademicSourceMetadataRequest request)

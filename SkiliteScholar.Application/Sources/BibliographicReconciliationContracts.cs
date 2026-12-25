@@ -25,7 +25,10 @@ public sealed record ExtractedBibliographicMetadataDto(
     string? PageRange,
     string? Abstract,
     IReadOnlyList<DoiCandidateDto> DoiCandidates,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    AcademicSourceType InferredSourceType = AcademicSourceType.Other,
+    string? Isbn = null,
+    string? Issn = null);
 
 public sealed record MetadataQualityIssueDto(
     string Field,
