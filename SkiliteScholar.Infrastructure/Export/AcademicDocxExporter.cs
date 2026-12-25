@@ -67,6 +67,9 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
                 var body = mainPart.Document.AppendChild(new Body());
 
                 AddAcademicStyles(mainPart, snapshot.Profile);
+                var numbering = AddAcademicNumbering(mainPart);
+                AddDocumentSettings(mainPart);
+                int nextOrderedNumId = 2;
 
                 var footerPart = mainPart.AddNewPart<FooterPart>();
                 footerPart.Footer = BuildPageNumberFooter(snapshot.Profile.FooterText);
@@ -100,7 +103,7 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
                 if (includeCover)
                 {
                     ct.ThrowIfCancellationRequested();
-                    AppendCoverPage(body, p);
+                    AppendCoverPage(body, p, snapshot.DocumentTitle);
                     // End Cover Section (no page number)
                     body.AppendChild(new Paragraph(new ParagraphProperties(
                         BuildSectionProperties(p, landscape: false, headerRelId: null, footerRelId: null, NumberFormatValues.LowerRoman, startPage: null, titlePage: true))));
@@ -214,12 +217,27 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
 
                         if (blk.BlockType is "bullet_list" or "numbered_list" && blk.ListItems is { Count: > 0 })
                         {
-                            var idx = 1;
+                            int listNumId;
+                            if (blk.BlockType == "numbered_list")
+                            {
+                                listNumId = AllocateOrderedListInstance(numbering, ref nextOrderedNumId);
+                            }
+                            else
+                            {
+                                listNumId = 1; // Bullet list instance
+                            }
+
                             foreach (var itemRuns in blk.ListItems)
                             {
-                                var prefix = blk.BlockType == "numbered_list" ? $"{idx++}. " : "• ";
-                                var itemPara = CreateRichBodyParagraph(itemRuns, p, JustificationValues.Left, prefix, embedRoundTrip, ref bookmarkId, leftIndentDxa: 360);
-                                if (itemPara is not null) body.AppendChild(itemPara);
+                                var itemPara = CreateRichBodyParagraph(itemRuns, p, JustificationValues.Left, prefix: null, embedRoundTrip, ref bookmarkId, leftIndentDxa: 0);
+                                if (itemPara is not null)
+                                {
+                                    itemPara.ParagraphProperties ??= new ParagraphProperties();
+                                    itemPara.ParagraphProperties.Append(new NumberingProperties(
+                                        new NumberingLevelReference { Val = 0 },
+                                        new NumberingId { Val = listNumId }));
+                                    body.AppendChild(itemPara);
+                                }
                             }
                             continue;
                         }
@@ -308,6 +326,7 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
                     EmbedRoundTripCustomProperties(wordDoc, manifest);
                 }
 
+                mainPart.NumberingDefinitionsPart?.Numbering?.Save();
                 mainPart.Document.Save();
             }
 
@@ -366,7 +385,54 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
         };
     }
 
-    private static void AppendCoverPage(Body body, DocumentExportProfileDto p)
+    private static Numbering AddAcademicNumbering(MainDocumentPart mainPart)
+    {
+        var numPart = mainPart.AddNewPart<NumberingDefinitionsPart>();
+        var numbering = new Numbering(
+            // AbstractNum 1: Bulleted list
+            new AbstractNum(
+                new Level(
+                    new NumberingFormat { Val = NumberFormatValues.Bullet },
+                    new LevelText { Val = "•" },
+                    new LevelJustification { Val = LevelJustificationValues.Left },
+                    new PreviousParagraphProperties(new Indentation { Left = "720", Hanging = "360" })
+                ) { LevelIndex = 0 }
+            ) { AbstractNumberId = 1 },
+            // AbstractNum 2: Decimal ordered list (1., 2., 3., ...)
+            new AbstractNum(
+                new Level(
+                    new StartNumberingValue { Val = 1 },
+                    new NumberingFormat { Val = NumberFormatValues.Decimal },
+                    new LevelText { Val = "%1." },
+                    new LevelJustification { Val = LevelJustificationValues.Left },
+                    new PreviousParagraphProperties(new Indentation { Left = "720", Hanging = "360" })
+                ) { LevelIndex = 0 }
+            ) { AbstractNumberId = 2 },
+            // NumId 1 -> Bullet list
+            new NumberingInstance(new AbstractNumId { Val = 1 }) { NumberID = 1 }
+        );
+        numPart.Numbering = numbering;
+        return numbering;
+    }
+
+    private static int AllocateOrderedListInstance(Numbering numbering, ref int nextOrderedNumId)
+    {
+        var numId = nextOrderedNumId++;
+        numbering.Append(new NumberingInstance(
+            new AbstractNumId { Val = 2 },
+            new LevelOverride(new StartOverrideNumberingValue { Val = 1 }) { LevelIndex = 0 }
+        ) { NumberID = numId });
+        return numId;
+    }
+
+    private static void AddDocumentSettings(MainDocumentPart mainPart)
+    {
+        var settingsPart = mainPart.AddNewPart<DocumentSettingsPart>();
+        settingsPart.Settings = new DocumentFormat.OpenXml.Wordprocessing.Settings(new UpdateFieldsOnOpen { Val = true });
+        settingsPart.Settings.Save();
+    }
+
+    private static void AppendCoverPage(Body body, DocumentExportProfileDto p, string? fallbackDocumentTitle)
     {
         if (!string.IsNullOrWhiteSpace(p.InstitutionName))
             body.AppendChild(CreateBodyParagraph(p.InstitutionName.ToUpperInvariant(), p, JustificationValues.Center, bold: true, fontSizeOverridePt: 16));
@@ -376,7 +442,10 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
             body.AppendChild(CreateBodyParagraph(p.Department.ToUpperInvariant(), p, JustificationValues.Center, fontSizeOverridePt: 12));
 
         body.AppendChild(CreateBodyParagraph(" ", p, JustificationValues.Center));
-        body.AppendChild(CreateBodyParagraph((p.ResearchTitle ?? "ACADEMIC RESEARCH PROJECT").ToUpperInvariant(), p, JustificationValues.Center, bold: true, fontSizeOverridePt: 17));
+        var effectiveTitle = !string.IsNullOrWhiteSpace(p.ResearchTitle)
+            ? p.ResearchTitle
+            : (!string.IsNullOrWhiteSpace(fallbackDocumentTitle) ? fallbackDocumentTitle : "ACADEMIC RESEARCH PROJECT");
+        body.AppendChild(CreateBodyParagraph(effectiveTitle.ToUpperInvariant(), p, JustificationValues.Center, bold: true, fontSizeOverridePt: 17));
         body.AppendChild(CreateBodyParagraph(" ", p, JustificationValues.Center));
 
         if (!string.IsNullOrWhiteSpace(p.StudentName))

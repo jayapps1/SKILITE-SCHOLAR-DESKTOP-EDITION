@@ -89,8 +89,25 @@ public sealed partial class AcademicDocumentCompiler(
         if (!includeAppendices)
         {
             scopedSections = scopedSections.Where(s => s.Classification != SectionClassification.Appendix).ToList();
-            scopedSectionIds = scopedSections.Select(s => s.Id).ToHashSet();
         }
+
+        // Phase 7B.3: Prevent duplicate empty Contents / List of Figures / List of Tables / References headings
+        // when the compiler generates those canonical sections automatically.
+        scopedSections = scopedSections.Where(s =>
+        {
+            var isEmpty = s.WordCount == 0 && string.IsNullOrWhiteSpace(s.PlainTextSnapshot);
+            if (!isEmpty) return true;
+            if (includeToc && IsNamedStructuralHeading(s.Title, "contents", "table of contents"))
+                return false;
+            if (includeLof && IsNamedStructuralHeading(s.Title, "list of figures"))
+                return false;
+            if (includeLot && IsNamedStructuralHeading(s.Title, "list of tables"))
+                return false;
+            if (includeRefs && (s.Classification == SectionClassification.References || IsNamedStructuralHeading(s.Title, "references", "bibliography")))
+                return false;
+            return true;
+        }).ToList();
+        scopedSectionIds = scopedSections.Select(s => s.Id).ToHashSet();
 
         // Load figures & tables scoped to exported sections
         var lofReport = await figureService.BuildListOfFiguresAsync(request.WorkspaceId, request.FigureNumberingMode, ct).ConfigureAwait(false);
@@ -178,7 +195,7 @@ public sealed partial class AcademicDocumentCompiler(
             bibliography.Add(new CompiledBibliographyEntry(refId, num, formatted, $"[{num}]"));
         }
 
-        if (effectiveStyle is CitationStyleOption.APA or CitationStyleOption.Harvard)
+        if (effectiveStyle is CitationStyleOption.APA or CitationStyleOption.Harvard or CitationStyleOption.Chicago or CitationStyleOption.MLA)
         {
             bibliography = bibliography.OrderBy(b => b.FormattedReference, StringComparer.OrdinalIgnoreCase).ToList();
         }
@@ -187,12 +204,14 @@ public sealed partial class AcademicDocumentCompiler(
             bibliography = bibliography.OrderBy(b => b.DisplayOrder).ToList();
         }
 
-        // Build compiled section items with live citation policy applied
+        // Build compiled section items with live citation policy, duplicate-heading stripping & list grouping applied
         var anchorById = scopedAnchors.ToDictionary(a => a.Id);
         var compiledSections = new List<CompiledSectionItem>();
         foreach (var sec in scopedSections)
         {
             var blocks = DeserializeBlocks(sec.StructuredContentJson);
+            blocks = ManuscriptSanitizationAndCitationResolver.StripDuplicateLeadingHeading(blocks, sec.DisplayNumber, sec.Title).ToList();
+            blocks = ManuscriptSanitizationAndCitationResolver.GroupConsecutiveListBlocks(blocks).ToList();
             var rewrittenBlocks = RewriteBlocksForCitationStyle(blocks, anchorById, refById, activeNumberMap, effectiveStyle);
             var plain = string.Join("\n\n", rewrittenBlocks
                 .Where(b => b.Runs is { Count: > 0 })
@@ -303,6 +322,13 @@ public sealed partial class AcademicDocumentCompiler(
         return (allSections, "Complete Academic Project");
     }
 
+    private static bool IsNamedStructuralHeading(string? title, params string[] names)
+    {
+        if (string.IsNullOrWhiteSpace(title)) return false;
+        var trimmed = title.Trim();
+        return names.Any(n => string.Equals(trimmed, n, StringComparison.OrdinalIgnoreCase));
+    }
+
     private static void CollectDescendants(List<ResearchDocumentSection> all, Guid parentId, List<ResearchDocumentSection> acc)
     {
         foreach (var child in all.Where(s => s.ParentSectionId == parentId).OrderBy(s => s.DisplayOrder))
@@ -365,6 +391,23 @@ public sealed partial class AcademicDocumentCompiler(
             if (string.IsNullOrWhiteSpace(tbl.Caption))
             {
                 issues.Add(new("EXP_MISSING_TBL_CAPTION", "Missing Caption", $"{tbl.FormattedLabel} has no academic caption.", null, false, "Add a table caption."));
+            }
+        }
+
+        // Check for unresolved internal evidence markers ([E1], [E2], etc.) in manuscript sections
+        foreach (var sec in sections)
+        {
+            var unresolved = ManuscriptSanitizationAndCitationResolver.FindUnresolvedEvidenceMarkers(sec.Blocks);
+            if (unresolved.Count > 0)
+            {
+                var distinctMarkers = string.Join(", ", unresolved.Select(u => u.Marker).Distinct().Take(6));
+                issues.Add(new(
+                    "EXP_UNRESOLVED_EVIDENCE_MARKER",
+                    "Citation Problems",
+                    $"Section \"{sec.FullHeading}\" contains {unresolved.Count} unresolved internal evidence marker(s): {distinctMarkers}.",
+                    sec.FullHeading,
+                    IsBlockingError: false,
+                    "Open Research Writer and replace or re-link these evidence markers with verified citations before final submission."));
             }
         }
 

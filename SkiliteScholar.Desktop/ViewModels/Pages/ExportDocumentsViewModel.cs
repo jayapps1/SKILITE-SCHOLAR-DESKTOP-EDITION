@@ -205,13 +205,21 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
         if (value is null)
         {
             PreviewPageRenderedText = "No page selected.";
+            PreviewPageStatusBarText = "No page selected.";
             return;
         }
 
+        var totalPages = PreviewPages.Count;
+        var displayNum = string.IsNullOrEmpty(value.FormattedPageNumber) ? "Cover Page" : $"Page {value.FormattedPageNumber}";
+        var orient = value.IsLandscape ? "Landscape" : "Portrait";
+        PreviewPageStatusBarText = $"Sheet {value.PhysicalPageIndex} of {Math.Max(1, totalPages)} · {displayNum} · {orient}";
+
         var sb = new StringBuilder();
-        sb.AppendLine($"[Page {value.PhysicalPageIndex} | Display Number: {(string.IsNullOrEmpty(value.FormattedPageNumber) ? "(Hidden - Cover)" : value.FormattedPageNumber)} | {(value.IsLandscape ? "Landscape" : "Portrait")}]");
-        if (value.ShowDraftWatermark) sb.AppendLine("--- DRAFT WATERMARK ENABLED ---");
-        sb.AppendLine();
+        if (value.ShowDraftWatermark)
+        {
+            sb.AppendLine("DRAFT — WORKING COPY");
+            sb.AppendLine();
+        }
 
         foreach (var b in value.Blocks)
         {
@@ -228,7 +236,6 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
             }
             else if (b.Kind == "figure")
             {
-                sb.AppendLine($"[FIGURE IMAGE: {b.Figure?.WidthPx ?? 0}x{b.Figure?.HeightPx ?? 0}px]");
                 sb.AppendLine(b.Text);
                 sb.AppendLine();
             }
@@ -499,6 +506,7 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
 
             if (res.Succeeded && res.HistoryRecord is not null)
             {
+                LastExportedFilePath = res.HistoryRecord.FilePath;
                 await RefreshHistoryAsync(_workspaceContext.Current.Id);
                 _notifications.ShowSuccess("Export succeeded", $"Saved {res.HistoryRecord.FileName} ({res.HistoryRecord.PageCount} pages).");
             }
