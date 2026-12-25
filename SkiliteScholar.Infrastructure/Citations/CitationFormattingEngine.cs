@@ -83,7 +83,16 @@ public sealed class CitationFormattingEngine : ICitationFormattingEngine
     private static string FormatIeeeInText(
         IReadOnlyList<(WorkspaceReferenceDto Reference, int? AssignedNumber, string? YearSuffix, string? Locator)> items)
     {
-        var parts = items.Select(i =>
+        // Deduplicate by (Reference.Id, Locator) and sort ascending by AssignedNumber so [5, 4, 6] becomes [4, 5, 6]
+        // and duplicate [5, 5, 2] becomes [2, 5].
+        var ordered = items
+            .GroupBy(i => (i.Reference.Id, Loc: (i.Locator ?? string.Empty).Trim()))
+            .Select(g => g.First())
+            .OrderBy(i => i.AssignedNumber ?? int.MaxValue)
+            .ThenBy(i => i.Locator, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var parts = ordered.Select(i =>
         {
             var num = i.AssignedNumber?.ToString() ?? "?";
             return string.IsNullOrWhiteSpace(i.Locator) ? num : $"{num}, {i.Locator.Trim()}";
@@ -94,7 +103,14 @@ public sealed class CitationFormattingEngine : ICitationFormattingEngine
     private static string FormatVancouverInText(
         IReadOnlyList<(WorkspaceReferenceDto Reference, int? AssignedNumber, string? YearSuffix, string? Locator)> items)
     {
-        var parts = items.Select(i =>
+        var ordered = items
+            .GroupBy(i => (i.Reference.Id, Loc: (i.Locator ?? string.Empty).Trim()))
+            .Select(g => g.First())
+            .OrderBy(i => i.AssignedNumber ?? int.MaxValue)
+            .ThenBy(i => i.Locator, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var parts = ordered.Select(i =>
         {
             var num = i.AssignedNumber?.ToString() ?? "?";
             return string.IsNullOrWhiteSpace(i.Locator) ? num : $"{num} {i.Locator.Trim()}";

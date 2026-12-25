@@ -31,7 +31,7 @@
                         <ComboBoxItem Content="Heading 3" Tag="heading3" />
                     </ComboBox>
 
-                    <ComboBox x:Name="FontFamilyCombo" Width="130" Margin="0,0,4,2" SelectedIndex="0"
+                    <ComboBox x:Name="FontFamilyCombo" Width="156" Margin="0,0,4,2" SelectedIndex="0"
                               SelectionChanged="OnFontFamilyChanged" ToolTip="Font Family">
                         <ComboBoxItem Content="Times New Roman" />
                         <ComboBoxItem Content="Georgia" />
@@ -72,7 +72,7 @@
                         <ComboBoxItem Content="Slate" Tag="Slate" />
                     </ComboBox>
 
-                    <ComboBox x:Name="HighlightCombo" Width="96" Margin="0,0,8,2" SelectedIndex="0"
+                    <ComboBox x:Name="HighlightCombo" Width="118" Margin="0,0,8,2" SelectedIndex="0"
                               SelectionChanged="OnHighlightChanged" ToolTip="Text Highlighting">
                         <ComboBoxItem Content="No Highlight" Tag="None" />
                         <ComboBoxItem Content="Yellow" Tag="Yellow" />
@@ -109,14 +109,14 @@
                         <ComboBoxItem Content="2.0×" Tag="2.0" />
                     </ComboBox>
 
-                    <ComboBox x:Name="SpaceBeforeCombo" Width="96" Margin="0,0,4,2" SelectedIndex="0"
+                    <ComboBox x:Name="SpaceBeforeCombo" Width="110" Margin="0,0,4,2" SelectedIndex="0"
                               SelectionChanged="OnSpaceBeforeChanged" ToolTip="Paragraph Spacing Before">
                         <ComboBoxItem Content="Before 0pt" Tag="0" />
                         <ComboBoxItem Content="Before 6pt" Tag="6" />
                         <ComboBoxItem Content="Before 12pt" Tag="12" />
                     </ComboBox>
 
-                    <ComboBox x:Name="SpaceAfterCombo" Width="90" Margin="0,0,8,2" SelectedIndex="1"
+                    <ComboBox x:Name="SpaceAfterCombo" Width="104" Margin="0,0,8,2" SelectedIndex="1"
                               SelectionChanged="OnSpaceAfterChanged" ToolTip="Paragraph Spacing After">
                         <ComboBoxItem Content="After 0pt" Tag="0" />
                         <ComboBoxItem Content="After 6pt" Tag="6" />

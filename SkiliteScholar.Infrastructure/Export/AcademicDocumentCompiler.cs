@@ -67,13 +67,12 @@ public sealed partial class AcademicDocumentCompiler(
 
         var effectiveStyle = request.CitationStyleOverride ?? doc.CitationStyle;
 
-        var allActiveSections = doc.Sections
-            .Where(s => !s.IsArchivedByTemplateSync)
-            .OrderBy(s => s.DisplayOrder)
-            .ToList();
+        var allActiveSections = DocumentHierarchyHelper.OrderHierarchically(
+            doc.Sections.Where(s => !s.IsArchivedByTemplateSync));
 
-        // Resolve requested export scope
+        // Resolve requested export scope (preserving hierarchical parent-before-child order, no duplicates)
         var (scopedSections, scopeDescription) = ResolveScopeSections(allActiveSections, request);
+        scopedSections = DocumentHierarchyHelper.OrderHierarchically(scopedSections);
         var scopedSectionIds = scopedSections.Select(s => s.Id).ToHashSet();
 
         var includeCover = request.IncludeCoverPage ?? (request.Scope == ExportScopeKind.CompleteProject && profile.IncludeCoverPage);
@@ -89,8 +88,9 @@ public sealed partial class AcademicDocumentCompiler(
             scopedSections = scopedSections.Where(s => s.Classification != SectionClassification.Appendix).ToList();
         }
 
-        // Phase 7B.3: Prevent duplicate empty Contents / List of Figures / List of Tables / References headings
-        // when the compiler generates those canonical sections automatically.
+        // Phase 7B.3 & 7B.4: Prevent duplicate empty canonical headings AND empty child subsection headings
+        // whose heading/content is already authored inside the parent section's body (e.g. 1.4.1 / 1.4.2 inside 1.4).
+        var sectionByIdMap = scopedSections.ToDictionary(s => s.Id);
         scopedSections = scopedSections.Where(s =>
         {
             var isEmpty = s.WordCount == 0 && string.IsNullOrWhiteSpace(s.PlainTextSnapshot);
@@ -103,6 +103,22 @@ public sealed partial class AcademicDocumentCompiler(
                 return false;
             if (includeRefs && (s.Classification == SectionClassification.References || IsNamedStructuralHeading(s.Title, "references", "bibliography")))
                 return false;
+
+            // Suppress redundant empty child subsection heading when its parent already embeds that subsection heading
+            if (s.ParentSectionId.HasValue &&
+                sectionByIdMap.TryGetValue(s.ParentSectionId.Value, out var parent) &&
+                !string.IsNullOrWhiteSpace(parent.PlainTextSnapshot))
+            {
+                var normParent = NormalizeForHeadingMatch(parent.PlainTextSnapshot);
+                var normChildTitle = NormalizeForHeadingMatch(s.Title);
+                var normChildNum = NormalizeForHeadingMatch(s.DisplayNumber);
+                if (!string.IsNullOrWhiteSpace(normChildTitle) &&
+                    normParent.Contains(normChildTitle, StringComparison.OrdinalIgnoreCase) &&
+                    (string.IsNullOrWhiteSpace(normChildNum) || normParent.Contains(normChildNum, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return false;
+                }
+            }
             return true;
         }).ToList();
         scopedSectionIds = scopedSections.Select(s => s.Id).ToHashSet();
@@ -160,11 +176,56 @@ public sealed partial class AcademicDocumentCompiler(
         var allWorkspaceRefs = await referenceLibrary.ListForWorkspaceAsync(request.WorkspaceId, cancellationToken: ct).ConfigureAwait(false);
         var refById = allWorkspaceRefs.ToDictionary(r => r.Id);
 
-        // Compute complete-document numeric numbering map (first-appearance order)
+        // Phase 7B.4: Identify which citation anchors (and their CitationGroupKey co-members) are ACTUALLY
+        // referenced inside runs/list items:
+        // - allDocVisiblyCitedAnchorIds (across allActiveSections) drives PreserveCompleteDocumentNumbering!
+        // - scopedVisiblyCitedAnchorIds (across scopedSections) drives the exported bibliography so ghost anchors never leak!
+        static HashSet<Guid> CollectCitedAnchors(IEnumerable<List<StructuredBlock>> blockLists)
+        {
+            var set = new HashSet<Guid>();
+            foreach (var secBlocks in blockLists)
+            {
+                foreach (var blk in secBlocks)
+                {
+                    if (blk.Runs is { Count: > 0 })
+                    {
+                        foreach (var r in blk.Runs)
+                            if (r.CitationAnchorId.HasValue) set.Add(r.CitationAnchorId.Value);
+                    }
+                    if (blk.ListItems is { Count: > 0 })
+                    {
+                        foreach (var item in blk.ListItems)
+                            foreach (var r in item)
+                                if (r.CitationAnchorId.HasValue) set.Add(r.CitationAnchorId.Value);
+                    }
+                }
+            }
+            return set;
+        }
+
+        var allRawBlocksBySectionId = allActiveSections.ToDictionary(s => s.Id, s => DeserializeBlocks(s.StructuredContentJson));
+        var rawBlocksBySectionId = scopedSections.ToDictionary(s => s.Id, s => allRawBlocksBySectionId[s.Id]);
+        var allDocVisiblyCitedAnchorIds = CollectCitedAnchors(allRawBlocksBySectionId.Values);
+        var visiblyCitedAnchorIds = CollectCitedAnchors(rawBlocksBySectionId.Values);
+
+        var allAnchorsById = allDocAnchors.ToDictionary(a => a.Id);
+        var allDocVisiblyCitedGroupKeys = allDocVisiblyCitedAnchorIds
+            .Where(allAnchorsById.ContainsKey)
+            .Select(id => allAnchorsById[id].CitationGroupKey)
+            .Where(k => !string.IsNullOrWhiteSpace(k))
+            .ToHashSet(StringComparer.Ordinal);
+        var visiblyCitedGroupKeys = visiblyCitedAnchorIds
+            .Where(allAnchorsById.ContainsKey)
+            .Select(id => allAnchorsById[id].CitationGroupKey)
+            .Where(k => !string.IsNullOrWhiteSpace(k))
+            .ToHashSet(StringComparer.Ordinal);
+
+        // Compute complete-document numeric numbering map (first-appearance order in TRUE hierarchical order)
         var secOrderMap = allActiveSections.Select((s, i) => (s.Id, i)).ToDictionary(x => x.Id, x => x.i);
         var completeOrderedRefIds = allDocAnchors
-            .Where(a => a.ReferenceId.HasValue)
+            .Where(a => a.ReferenceId.HasValue && (allDocVisiblyCitedAnchorIds.Count == 0 || allDocVisiblyCitedAnchorIds.Contains(a.Id) || allDocVisiblyCitedGroupKeys.Contains(a.CitationGroupKey)))
             .OrderBy(a => secOrderMap.TryGetValue(a.ResearchDocumentSectionId, out var o) ? o : int.MaxValue)
+            .ThenBy(a => a.PositionOrder)
             .ThenBy(a => a.CreatedUtc)
             .Select(a => a.ReferenceId!.Value)
             .Distinct()
@@ -174,10 +235,17 @@ public sealed partial class AcademicDocumentCompiler(
             .ToDictionary(x => x.id, x => x.Item2);
 
         var scopedAnchors = allDocAnchors
-            .Where(a => scopedSectionIds.Contains(a.ResearchDocumentSectionId))
+            .Where(a => scopedSectionIds.Contains(a.ResearchDocumentSectionId) &&
+                        (visiblyCitedAnchorIds.Count == 0 || visiblyCitedAnchorIds.Contains(a.Id) || visiblyCitedGroupKeys.Contains(a.CitationGroupKey)))
             .OrderBy(a => secOrderMap.TryGetValue(a.ResearchDocumentSectionId, out var o) ? o : int.MaxValue)
+            .ThenBy(a => a.PositionOrder)
             .ThenBy(a => a.CreatedUtc)
             .ToList();
+
+        var anchorsByGroupKey = scopedAnchors
+            .Where(a => !string.IsNullOrWhiteSpace(a.CitationGroupKey))
+            .GroupBy(a => a.CitationGroupKey)
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
 
         var scopedRefIds = scopedAnchors.Where(a => a.ReferenceId.HasValue).Select(a => a.ReferenceId!.Value).Distinct().ToList();
         var activeNumberMap = request.CitationPolicy == PartialExportCitationPolicy.RenumberWithinSelection
@@ -211,15 +279,16 @@ public sealed partial class AcademicDocumentCompiler(
             bibliography = bibliography.OrderBy(b => b.DisplayOrder).ToList();
         }
 
-        // Build compiled section items with live citation policy, duplicate-heading stripping & list grouping applied
+        // Build compiled section items with live citation policy, full citation group preservation,
+        // adjacent duplicate citation merging, duplicate-heading stripping & list grouping applied
         var anchorById = scopedAnchors.ToDictionary(a => a.Id);
         var compiledSections = new List<CompiledSectionItem>();
         foreach (var sec in scopedSections)
         {
-            var blocks = DeserializeBlocks(sec.StructuredContentJson);
+            var blocks = rawBlocksBySectionId[sec.Id];
             blocks = ManuscriptSanitizationAndCitationResolver.StripDuplicateLeadingHeading(blocks, sec.DisplayNumber, sec.Title).ToList();
             blocks = ManuscriptSanitizationAndCitationResolver.GroupConsecutiveListBlocks(blocks).ToList();
-            var rewrittenBlocks = RewriteBlocksForCitationStyle(blocks, anchorById, refById, activeNumberMap, yearSuffixMap, effectiveStyle);
+            var rewrittenBlocks = RewriteBlocksForCitationStyle(blocks, anchorById, anchorsByGroupKey, refById, activeNumberMap, yearSuffixMap, effectiveStyle);
             var plainParts = new List<string>();
             foreach (var b in rewrittenBlocks)
             {
@@ -857,9 +926,18 @@ public sealed partial class AcademicDocumentCompiler(
 
     // ─── Citation Rewriting & Helpers ─────────────────────────────────────────
 
+    private static string NormalizeForHeadingMatch(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return string.Empty;
+        // Normalize ligatures (e.g. ﬁ -> fi) and whitespace
+        var s = text.Replace("ﬁ", "fi", StringComparison.Ordinal).Replace("ﬂ", "fl", StringComparison.Ordinal);
+        return Regex.Replace(s.Trim(), @"\s+", " ");
+    }
+
     private List<StructuredBlock> RewriteBlocksForCitationStyle(
         List<StructuredBlock> blocks,
         Dictionary<Guid, DocumentCitationAnchor> anchorById,
+        Dictionary<string, List<DocumentCitationAnchor>> anchorsByGroupKey,
         Dictionary<Guid, WorkspaceReferenceDto> refById,
         Dictionary<Guid, int> numberMap,
         IReadOnlyDictionary<Guid, string> yearSuffixMap,
@@ -868,23 +946,82 @@ public sealed partial class AcademicDocumentCompiler(
         List<StructuredInlineRun> RewriteRuns(IReadOnlyList<StructuredInlineRun> runs)
         {
             var updated = new List<StructuredInlineRun>(runs.Count);
-            foreach (var run in runs)
+            var i = 0;
+            while (i < runs.Count)
             {
-                if (run.CitationAnchorId.HasValue &&
-                    anchorById.TryGetValue(run.CitationAnchorId.Value, out var anchor) &&
-                    anchor.ReferenceId.HasValue &&
-                    refById.TryGetValue(anchor.ReferenceId.Value, out var wRef))
+                var run = runs[i];
+                if (run.CitationAnchorId.HasValue && anchorById.TryGetValue(run.CitationAnchorId.Value, out var firstAnchor))
                 {
-                    var num = numberMap.TryGetValue(anchor.ReferenceId.Value, out var n) ? n : 1;
-                    yearSuffixMap.TryGetValue(anchor.ReferenceId.Value, out var suffix);
-                    var formattedInline = citationFormatter.FormatInTextCitationGroup(
-                        style, [(wRef, num, suffix, anchor.Locator)], anchor.IsNarrative);
-                    updated.Add(run with { Text = formattedInline });
+                    // Collect full citation group for this anchor PLUS any immediately adjacent citation runs
+                    // separated only by ",", ";", or whitespace (prevents [2], [2] and [5], [5], [2] duplicates
+                    // AND preserves all secondary references in multi-source groups like [5, 4, 6] -> [4, 5, 6]!).
+                    var groupAnchors = new List<DocumentCitationAnchor>();
+                    void AddAnchorAndGroup(DocumentCitationAnchor a)
+                    {
+                        if (!string.IsNullOrWhiteSpace(a.CitationGroupKey) &&
+                            anchorsByGroupKey.TryGetValue(a.CitationGroupKey, out var members))
+                        {
+                            groupAnchors.AddRange(members);
+                        }
+                        else
+                        {
+                            groupAnchors.Add(a);
+                        }
+                    }
+
+                    AddAnchorAndGroup(firstAnchor);
+                    var j = i + 1;
+                    while (j < runs.Count)
+                    {
+                        var next = runs[j];
+                        if (next.CitationAnchorId.HasValue && anchorById.TryGetValue(next.CitationAnchorId.Value, out var nextAnchor))
+                        {
+                            AddAnchorAndGroup(nextAnchor);
+                            j++;
+                            continue;
+                        }
+                        // Check if separator between two adjacent citation runs (e.g., ", ", "; ", " ")
+                        if (!next.CitationAnchorId.HasValue &&
+                            string.IsNullOrWhiteSpace(next.Text.Trim(',', ';')) &&
+                            j + 1 < runs.Count &&
+                            runs[j + 1].CitationAnchorId.HasValue &&
+                            anchorById.ContainsKey(runs[j + 1].CitationAnchorId!.Value))
+                        {
+                            j++;
+                            continue;
+                        }
+                        break;
+                    }
+
+                    var seenKeys = new HashSet<(Guid RefId, string Locator)>();
+                    var groupItems = new List<(WorkspaceReferenceDto Reference, int? AssignedNumber, string? YearSuffix, string? Locator)>();
+                    foreach (var a in groupAnchors)
+                    {
+                        if (!a.ReferenceId.HasValue || !refById.TryGetValue(a.ReferenceId.Value, out var wRef)) continue;
+                        var locKey = (a.Locator ?? string.Empty).Trim();
+                        if (!seenKeys.Add((a.ReferenceId.Value, locKey))) continue;
+                        var num = numberMap.TryGetValue(a.ReferenceId.Value, out var n) ? n : 1;
+                        yearSuffixMap.TryGetValue(a.ReferenceId.Value, out var suffix);
+                        groupItems.Add((wRef, num, suffix, a.Locator));
+                    }
+
+                    if (groupItems.Count > 0)
+                    {
+                        var formattedInline = citationFormatter.FormatInTextCitationGroup(
+                            style, groupItems, firstAnchor.IsNarrative);
+                        updated.Add(run with { Text = formattedInline });
+                    }
+                    else
+                    {
+                        updated.Add(run);
+                    }
+
+                    i = j;
+                    continue;
                 }
-                else
-                {
-                    updated.Add(run);
-                }
+
+                updated.Add(run);
+                i++;
             }
             return updated;
         }

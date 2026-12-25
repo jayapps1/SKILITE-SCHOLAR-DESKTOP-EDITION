@@ -757,11 +757,18 @@ public sealed class ResearchDocumentService(
         catch { return []; }
     }
 
-    private static ResearchDocumentDto MapDocumentDto(ResearchDocument d, bool isArchived, bool hasTemplateUpdate) => new(
-        d.Id, d.WorkspaceId, d.Title, d.Subtitle, d.ActiveTemplateId, d.ActiveTemplateRevision,
-        isArchived, hasTemplateUpdate, DeserializeFormatting(d.FormattingJson),
-        d.TotalWordCount, d.TotalCharacterCount, d.CreatedUtc, d.UpdatedUtc, d.LastSavedUtc, d.ConcurrencyVersion,
-        d.Sections.OrderBy(s => s.IsArchivedByTemplateSync).ThenBy(s => s.DisplayOrder).Select(MapSectionSummary).ToList());
+    private static ResearchDocumentDto MapDocumentDto(ResearchDocument d, bool isArchived, bool hasTemplateUpdate)
+    {
+        var activeOrdered = DocumentHierarchyHelper.OrderHierarchically(d.Sections.Where(s => !s.IsArchivedByTemplateSync));
+        var archivedOrdered = DocumentHierarchyHelper.OrderHierarchically(d.Sections.Where(s => s.IsArchivedByTemplateSync));
+        var allOrdered = activeOrdered.Concat(archivedOrdered).Select(MapSectionSummary).ToList();
+
+        return new(
+            d.Id, d.WorkspaceId, d.Title, d.Subtitle, d.ActiveTemplateId, d.ActiveTemplateRevision,
+            isArchived, hasTemplateUpdate, DeserializeFormatting(d.FormattingJson),
+            d.TotalWordCount, d.TotalCharacterCount, d.CreatedUtc, d.UpdatedUtc, d.LastSavedUtc, d.ConcurrencyVersion,
+            allOrdered);
+    }
 
     private static ResearchDocumentSectionSummaryDto MapSectionSummary(ResearchDocumentSection s) => new(
         s.Id, s.TemplateSectionId, s.ParentSectionId, s.Title, s.DisplayNumber, s.Classification,

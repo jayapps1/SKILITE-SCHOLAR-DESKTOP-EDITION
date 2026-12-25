@@ -349,12 +349,15 @@ public sealed partial class BibliographicMetadataExtractor : IBibliographicMetad
     {
         if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
         var s = Regex.Replace(raw.Trim(), @"\s+", " ");
+        // Strip leading publisher / open-access badges ("PAPER • OPEN ACCESS ", "OPEN ACCESS ")
+        s = Regex.Replace(s, @"^(?:PAPER\s*[•·\-|]\s*)?OPEN\s+ACCESS\s+", string.Empty, RegexOptions.IgnoreCase);
         // Strip leading OJS / web viewer prefix ("View of ...")
         s = Regex.Replace(s, @"^View\s+of\s+", string.Empty, RegexOptions.IgnoreCase);
         // Strip leading journal masthead + page number / DOI banners glued onto title
         s = Regex.Replace(s, @"^\([A-Z]{2,12}\)\s+[^,]{8,90},\s*\d+\s*\|\s*P\s*a\s*g\s*e\s+", string.Empty, RegexOptions.IgnoreCase);
         s = Regex.Replace(s, @"^I\.?J\.?\s+[A-Za-z\s&]+,\s*\d{4},\s*\d+,\s*\d+[-–]\d+\s+DOI:\s*10\.\d{4,9}/\S+\s+", string.Empty, RegexOptions.IgnoreCase);
         s = Regex.Replace(s, @"^Published\s+by\s+[^,]{5,80},?\s*\d{4}[^a-zA-Z]*", string.Empty, RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"^(?:Indonesian|International|European|American|African|Asian)\s+Journal\s+of\s+[A-Za-z\s&]{6,60}?\s+(?=(?:Implementation|Design|Development|An?\s+|The\s+|A\s+|Smart|Digital|Mobile|Automated|Integrating|Using|Towards?|Evaluation|Analysis|Study)\b)", string.Empty, RegexOptions.IgnoreCase);
         return Regex.Replace(s, @"\s+", " ").Trim(' ', '-', '–', '|', ',');
     }
 

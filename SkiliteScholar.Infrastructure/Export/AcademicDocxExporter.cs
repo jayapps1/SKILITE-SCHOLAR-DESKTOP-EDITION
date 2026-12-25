@@ -479,9 +479,11 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
         var pPr = new ParagraphProperties(
             new ParagraphStyleId { Val = styleId },
             new Justification { Val = align },
-            new SpacingBetweenLines { Before = "200", After = "120" });
-        if (keepNext) pPr.Append(new KeepNext());
-        return new Paragraph(pPr, new Run(new Text(text) { Space = SpaceProcessingModeValues.Preserve }));
+            new SpacingBetweenLines { Before = "200", After = "120" },
+            new KeepNext());
+        var rPr = new RunProperties(
+            new RunFonts { Ascii = p.FontFamily, HighAnsi = p.FontFamily, ComplexScript = p.FontFamily, EastAsia = p.FontFamily });
+        return new Paragraph(pPr, new Run(rPr, new Text(text) { Space = SpaceProcessingModeValues.Preserve }));
     }
 
     private static Paragraph CreateBodyParagraph(
@@ -507,7 +509,7 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
 
         var fontPt = fontSizeOverridePt ?? p.BodyFontSizePt;
         var rPr = new RunProperties(
-            new RunFonts { Ascii = p.FontFamily, HighAnsi = p.FontFamily },
+            new RunFonts { Ascii = p.FontFamily, HighAnsi = p.FontFamily, ComplexScript = p.FontFamily, EastAsia = p.FontFamily },
             new FontSize { Val = ((int)Math.Round(fontPt * 2)).ToString() });
         if (bold) rPr.Append(new Bold());
         if (italic) rPr.Append(new Italic());
@@ -764,11 +766,14 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
             var fontFamily = string.IsNullOrWhiteSpace(r.FontFamily) ? p.FontFamily : r.FontFamily;
             var fontPt = r.FontSizePt ?? p.BodyFontSizePt;
             var rPr = new RunProperties(
-                new RunFonts { Ascii = fontFamily, HighAnsi = fontFamily },
+                new RunFonts { Ascii = fontFamily, HighAnsi = fontFamily, ComplexScript = fontFamily, EastAsia = fontFamily },
                 new FontSize { Val = ((int)Math.Round(fontPt * 2)).ToString() });
             if (r.Bold) rPr.Append(new Bold());
             if (r.Italic) rPr.Append(new Italic());
             if (r.Underline) rPr.Append(new Underline { Val = UnderlineValues.Single });
+            if (r.Strikethrough) rPr.Append(new Strike());
+            if (r.Superscript) rPr.Append(new VerticalTextAlignment { Val = VerticalPositionValues.Superscript });
+            else if (r.Subscript) rPr.Append(new VerticalTextAlignment { Val = VerticalPositionValues.Subscript });
 
             var run = new Run(rPr, new Text(r.Text) { Space = SpaceProcessingModeValues.Preserve });
             if (embedCitationBookmarks && r.CitationAnchorId.HasValue)

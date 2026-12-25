@@ -368,12 +368,13 @@ public sealed class DocumentCitationService(
         var style = doc?.CitationStyle ?? CitationStyleOption.IEEE;
         var docId = doc?.Id ?? Guid.Empty;
 
-        var sectionOrderMap = doc?.Sections
-            .Where(s => !s.IsArchivedByTemplateSync)
-            .OrderBy(s => s.DisplayOrder)
+        var orderedActiveSections = doc is null
+            ? []
+            : DocumentHierarchyHelper.OrderHierarchically(doc.Sections.Where(s => !s.IsArchivedByTemplateSync));
+
+        var sectionOrderMap = orderedActiveSections
             .Select((s, idx) => new { s.Id, Order = idx, Heading = string.IsNullOrWhiteSpace(s.DisplayNumber) ? s.Title : $"{s.DisplayNumber} {s.Title}" })
-            .ToDictionary(x => x.Id)
-            ?? [];
+            .ToDictionary(x => x.Id);
 
         var rawAnchors = doc is null
             ? []
