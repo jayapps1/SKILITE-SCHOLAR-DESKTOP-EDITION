@@ -58,6 +58,7 @@ public static class Glyphs
         AppRoutes.DiagramStudio => Diagram,
         AppRoutes.LiteratureMatrix => Matrix,
         AppRoutes.QuestionnairesData => Questionnaires,
+        AppRoutes.ResearchAnalysis => "\uE9D2",
         AppRoutes.ReferencesCitations => References,
         AppRoutes.ExportDocuments => Export,
         AppRoutes.Settings => Settings,

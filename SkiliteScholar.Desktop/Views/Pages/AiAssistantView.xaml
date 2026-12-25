@@ -52,7 +52,7 @@
                         <Button Style="{StaticResource Button.Secondary}" Content="Plans &amp; Billing" Padding="8,3" Margin="6,0,0,0"
                                 Command="{Binding OpenPlansAndBillingCommand}" />
                     </WrapPanel>
-                    <TextBlock Style="{StaticResource Text.Body}" Foreground="{DynamicResource Brush.Danger}"
+                    <TextBlock Style="{StaticResource Text.Body}" Foreground="{DynamicResource Brush.ErrorText}"
                                Text="{Binding ErrorMessage}" TextWrapping="Wrap" VerticalAlignment="Center" />
                 </DockPanel>
             </Border>
@@ -109,16 +109,24 @@
                         <TextBlock Style="{StaticResource Text.CardTitle}" Text="Conversations" VerticalAlignment="Center" />
                     </DockPanel>
 
-                    <Grid Grid.Row="1" Margin="0,0,0,8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBox Grid.Column="0" Text="{Binding ConversationSearchQuery, UpdateSourceTrigger=PropertyChanged}"
-                                 ToolTip="Search conversations in this workspace" Margin="0,0,4,0" />
-                        <Button Grid.Column="1" Style="{StaticResource Button.Secondary}" Content="Go" Padding="8,4"
-                                Command="{Binding SearchConversationsCommand}" />
-                    </Grid>
+                    <StackPanel Grid.Row="1" Margin="0,0,0,8">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox Grid.Column="0" Text="{Binding ConversationSearchQuery, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="Search conversation titles and messages" Margin="0,0,4,0" />
+                            <Button Grid.Column="1" Style="{StaticResource Button.Secondary}" Content="Search" Padding="7,4" Margin="0,0,4,0"
+                                    Command="{Binding SearchConversationsCommand}" />
+                            <Button Grid.Column="2" Style="{StaticResource Button.Ghost}" Content="Clear" Padding="6,4"
+                                    Command="{Binding ClearConversationSearchCommand}" />
+                        </Grid>
+                        <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding ConversationSearchStatusText}"
+                                   TextWrapping="Wrap" Margin="0,4,0,0"
+                                   Visibility="{Binding ConversationSearchStatusText, Converter={StaticResource NullToVisibility}}" />
+                    </StackPanel>
 
                     <ListBox Grid.Row="2" ItemsSource="{Binding Conversations}" SelectedItem="{Binding SelectedConversation}"
                              BorderThickness="0" Background="Transparent"
@@ -222,7 +230,7 @@
                     </Border>
 
                     <!-- ROW 1: Scrollable Conversation Thread (+ Collapsible Suggested Prompts inside ScrollViewer) -->
-                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                    <ScrollViewer x:Name="ConversationScrollViewer" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                                   Padding="0,0,4,0">
                         <StackPanel>
                             <!-- Suggested Research Actions (Auto-collapses once messages exist; never hides composer) -->
@@ -258,24 +266,11 @@
                                     <DataTemplate>
                                         <Border Style="{StaticResource Panel.Inset}" Padding="12" Margin="0,0,0,10">
                                             <StackPanel>
-                                                <DockPanel LastChildFill="True" Margin="0,0,0,8">
-                                                    <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
-                                                        <Button Style="{StaticResource Button.Secondary}" Content="Copy" Padding="7,2" Margin="0,0,4,2"
-                                                                Command="{Binding DataContext.CopyMessageContentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                                CommandParameter="{Binding}" />
-                                                        <Button Style="{StaticResource Button.Secondary}" Content="Save as Draft" Padding="7,2" Margin="0,0,4,2"
-                                                                Command="{Binding DataContext.SaveAsResearchDraftCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                                CommandParameter="{Binding}" />
-                                                        <Button Style="{StaticResource Button.Secondary}" Content="Expand" Padding="7,2" Margin="0,0,4,2"
-                                                                Command="{Binding DataContext.ExpandMessageCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                                CommandParameter="{Binding}" />
-                                                        <Button Style="{StaticResource Button.Secondary}" Content="Shorten" Padding="7,2" Margin="0,0,4,2"
-                                                                Command="{Binding DataContext.ShortenMessageCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                                CommandParameter="{Binding}" />
-                                                        <Button Style="{StaticResource Button.Secondary}" Content="Improve Tone" Padding="7,2" Margin="0,0,0,2"
-                                                                Command="{Binding DataContext.ImproveToneCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                                CommandParameter="{Binding}" />
-                                                    </WrapPanel>
+                                                <Grid Margin="0,0,0,8">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
                                                     <WrapPanel VerticalAlignment="Center">
                                                         <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding Role}" Margin="0,0,8,2" VerticalAlignment="Center" />
                                                         <Border Style="{StaticResource Badge.Info}" Margin="0,0,6,2"
@@ -287,10 +282,33 @@
                                                             <TextBlock Text="Context Updated" />
                                                         </Border>
                                                     </WrapPanel>
-                                                </DockPanel>
+                                                    <Button Grid.Column="1" Style="{StaticResource Button.Ghost}" Content="Copy" Padding="8,2"
+                                                            Command="{Binding DataContext.CopyMessageContentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CommandParameter="{Binding}" VerticalAlignment="Center" />
+                                                </Grid>
 
-                                                <TextBlock Style="{StaticResource Text.Body}" Text="{Binding Content}"
-                                                           TextWrapping="Wrap" LineHeight="21" Margin="0,0,0,8" />
+                                                <TextBox Text="{Binding Content, Mode=OneWay}" IsReadOnly="True"
+                                                         BorderThickness="0" Background="Transparent" Padding="0"
+                                                         Foreground="{DynamicResource Brush.Text.Primary}"
+                                                         FontSize="{DynamicResource FontSize.Body}"
+                                                         TextWrapping="Wrap" Margin="0,0,0,8" />
+
+                                                <Expander Header="Message Actions" IsExpanded="False" Margin="0,0,0,6">
+                                                    <WrapPanel Margin="0,6,0,0">
+                                                        <Button Style="{StaticResource Button.Secondary}" Content="Save as Draft" Padding="8,3" Margin="0,0,6,2"
+                                                                Command="{Binding DataContext.SaveAsResearchDraftCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                CommandParameter="{Binding}" />
+                                                        <Button Style="{StaticResource Button.Secondary}" Content="Expand" Padding="8,3" Margin="0,0,6,2"
+                                                                Command="{Binding DataContext.ExpandMessageCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                CommandParameter="{Binding}" />
+                                                        <Button Style="{StaticResource Button.Secondary}" Content="Shorten" Padding="8,3" Margin="0,0,6,2"
+                                                                Command="{Binding DataContext.ShortenMessageCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                CommandParameter="{Binding}" />
+                                                        <Button Style="{StaticResource Button.Secondary}" Content="Improve Tone" Padding="8,3" Margin="0,0,0,2"
+                                                                Command="{Binding DataContext.ImproveToneCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                CommandParameter="{Binding}" />
+                                                    </WrapPanel>
+                                                </Expander>
 
                                                 <!-- Clickable Provisional Citations -->
                                                 <ItemsControl ItemsSource="{Binding Citations}" Focusable="False">
@@ -329,7 +347,7 @@
                     </ScrollViewer>
 
                     <!-- ROW 2: Permanently Pinned Bottom Message Composer -->
-                    <Border Grid.Row="2" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,1,0,0"
+                    <Border Grid.Row="2" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,1,0,0"
                             Padding="0,10,0,0" Margin="0,8,0,0">
                         <StackPanel>
                             <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding LastUsageSummary}"
@@ -412,6 +430,21 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
+
+                        <TextBlock Style="{StaticResource Text.Overline}" Text="SEARCH INDEXED ACADEMIC SOURCES" Margin="0,4,0,6" />
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox Grid.Column="0" Text="{Binding SourceSearchQuery, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="Search indexed workspace academic papers and evidence" Margin="0,0,4,0" />
+                            <Button Grid.Column="1" Style="{StaticResource Button.Secondary}" Content="Find" Padding="8,4"
+                                    Command="{Binding SearchIndexedSourcesCommand}" />
+                        </Grid>
+                        <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding SourceSearchStatusText}"
+                                   TextWrapping="Wrap" Margin="0,0,0,8"
+                                   Visibility="{Binding SourceSearchStatusText, Converter={StaticResource NullToVisibility}}" />
 
                         <TextBlock Style="{StaticResource Text.Overline}" Text="SUPPLIED ACADEMIC EVIDENCE" Margin="0,4,0,6" />
                         <ItemsControl ItemsSource="{Binding PreviewEvidence}" Margin="0,0,0,12" Focusable="False">

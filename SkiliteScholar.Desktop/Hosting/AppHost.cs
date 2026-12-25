@@ -83,6 +83,7 @@ internal static class AppHost
         services.AddPage<DiagramStudioView, DiagramStudioViewModel>(AppRoutes.DiagramStudio);
         services.AddPage<LiteratureMatrixView, LiteratureMatrixViewModel>(AppRoutes.LiteratureMatrix);
         services.AddPage<QuestionnairesDataView, QuestionnairesDataViewModel>(AppRoutes.QuestionnairesData);
+        services.AddPage<ResearchAnalysisView, ResearchAnalysisViewModel>(AppRoutes.ResearchAnalysis);
         services.AddPage<ReferencesCitationsView, ReferencesCitationsViewModel>(AppRoutes.ReferencesCitations);
         services.AddPage<ExportDocumentsView, ExportDocumentsViewModel>(AppRoutes.ExportDocuments);
         services.AddPage<SettingsView, SettingsViewModel>(AppRoutes.Settings);

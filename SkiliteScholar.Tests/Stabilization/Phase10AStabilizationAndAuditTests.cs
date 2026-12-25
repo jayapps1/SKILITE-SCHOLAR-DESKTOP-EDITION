@@ -22,7 +22,7 @@ public sealed class Phase10AStabilizationAndAuditTests
     [Fact]
     public void NavigationCatalog_AllFifteenPrimaryModules_AreMarkedAvailable()
     {
-        Assert.Equal(16, NavigationCatalog.All.Count);
+        Assert.Equal(17, NavigationCatalog.All.Count);
         foreach (var dest in NavigationCatalog.All)
         {
             Assert.True(dest.IsAvailable, $"Module '{dest.Title}' ({dest.Key}) should be marked IsAvailable = true.");
@@ -181,7 +181,9 @@ public sealed class Phase10AStabilizationAndAuditTests
         var targetViews = new[]
         {
             Path.Combine(desktopDir, "Views", "Pages", "QuestionnairesDataView.xaml"),
-            Path.Combine(desktopDir, "Views", "Pages", "SettingsView.xaml")
+            Path.Combine(desktopDir, "Views", "Pages", "SettingsView.xaml"),
+            Path.Combine(desktopDir, "Views", "Pages", "ResearchAnalysisView.xaml"),
+            Path.Combine(desktopDir, "Views", "Pages", "AiAssistantView.xaml")
         };
 
         var missing = new List<string>();

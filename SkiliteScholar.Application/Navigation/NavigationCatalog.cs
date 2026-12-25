@@ -29,6 +29,8 @@ public static class NavigationCatalog
             "Compare studies, existing systems, research gaps and synthesis.", RequiresWorkspace: true, IsAvailable: true),
         new(AppRoutes.QuestionnairesData, "Questionnaires and Data", NavigationGroup.ResearchTools,
             "Build questionnaires, enter responses, import Excel/CSV datasets and map to objectives.", RequiresWorkspace: true, IsAvailable: true),
+        new(AppRoutes.ResearchAnalysis, "Research Analysis", NavigationGroup.ResearchTools,
+            "Deterministic statistical summaries, inferential tests, visualizations and academic findings.", RequiresWorkspace: true, IsAvailable: true),
 
         new(AppRoutes.ReferencesCitations, "References and Citations", NavigationGroup.Documentation,
             "Manage academic references, citations and formatted bibliographies.", RequiresWorkspace: true, IsAvailable: true),

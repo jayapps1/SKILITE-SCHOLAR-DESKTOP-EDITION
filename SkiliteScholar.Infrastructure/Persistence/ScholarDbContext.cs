@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using SkiliteScholar.Domain.AI;
+using SkiliteScholar.Domain.Analysis;
 using SkiliteScholar.Domain.Assistant;
 using SkiliteScholar.Domain.Auth;
 using SkiliteScholar.Domain.Diagrams;
@@ -96,6 +97,10 @@ public sealed class ScholarDbContext(DbContextOptions<ScholarDbContext> options)
     public DbSet<QuestionnaireResponseValue> QuestionnaireResponseValues => Set<QuestionnaireResponseValue>();
     public DbSet<QuestionnaireQuestionMapping> QuestionnaireQuestionMappings => Set<QuestionnaireQuestionMapping>();
     public DbSet<QuestionnaireDatasetRevision> QuestionnaireDatasetRevisions => Set<QuestionnaireDatasetRevision>();
+
+    // Research Analysis Workspace: Saved deterministic statistical runs & qualitative theme codes
+    public DbSet<ResearchAnalysisRun> ResearchAnalysisRuns => Set<ResearchAnalysisRun>();
+    public DbSet<QualitativeThemeCode> QualitativeThemeCodes => Set<QualitativeThemeCode>();
 
     public DbSet<ResearchMessage> ResearchMessages => Set<ResearchMessage>();
 
@@ -386,6 +391,32 @@ public sealed class ScholarDbContext(DbContextOptions<ScholarDbContext> options)
             b.Property(x => x.FileName).IsRequired().HasMaxLength(300);
             b.Property(x => x.ErrorMessage).HasMaxLength(2000);
             b.HasIndex(x => new { x.WorkspaceId, x.CreatedUtc });
+            b.HasOne<Workspace>().WithMany().HasForeignKey(x => x.WorkspaceId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ResearchAnalysisRun>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Title).IsRequired().HasMaxLength(ResearchAnalysisRun.MaxTitleLength);
+            b.Property(x => x.SelectedVariablesJson).IsRequired();
+            b.Property(x => x.ParametersJson).IsRequired();
+            b.Property(x => x.ResultsJson).IsRequired();
+            b.Property(x => x.ChartConfigJson).IsRequired();
+            b.Property(x => x.LinkedObjectiveIdsJson).IsRequired();
+            b.Property(x => x.LinkedResearchQuestionIdsJson).IsRequired();
+            b.HasIndex(x => new { x.WorkspaceId, x.ResearcherId, x.QuestionnaireId, x.CreatedUtc });
+            b.HasOne<Workspace>().WithMany().HasForeignKey(x => x.WorkspaceId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<QualitativeThemeCode>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.Property(x => x.ThemeName).IsRequired().HasMaxLength(QualitativeThemeCode.MaxThemeNameLength);
+            b.Property(x => x.Description).HasMaxLength(2000);
+            b.Property(x => x.SupportingRespondentIdsJson).IsRequired();
+            b.Property(x => x.SupportingQuotesJson).IsRequired();
+            b.Property(x => x.LinkedObjectiveIdsJson).IsRequired();
+            b.HasIndex(x => new { x.WorkspaceId, x.ResearcherId, x.QuestionnaireId, x.QuestionId });
             b.HasOne<Workspace>().WithMany().HasForeignKey(x => x.WorkspaceId).OnDelete(DeleteBehavior.Cascade);
         });
     }

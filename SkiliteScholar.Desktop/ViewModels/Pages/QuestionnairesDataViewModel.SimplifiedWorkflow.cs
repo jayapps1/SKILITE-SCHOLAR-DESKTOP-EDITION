@@ -288,9 +288,13 @@ public sealed partial class QuestionnairesDataViewModel
         }
 
         IsAddDataPanelOpen = false;
-        _navigationService.NavigateTo(AppRoutes.AiAssistant);
-        _notifications.ShowSuccess("Dataset ready for analysis",
-            $"Opened AI Research Assistant with \"{ActiveQuestionnaire.Title}\" ({ActiveQuestionnaire.Respondents.Count} response(s)) in your active workspace context.");
+        if (_analysisNavContext is not null)
+        {
+            _analysisNavContext.PendingQuestionnaireId = ActiveQuestionnaire.Id;
+        }
+        _navigationService.NavigateTo(AppRoutes.ResearchAnalysis);
+        _notifications.ShowSuccess("Opened Research Analysis",
+            $"Loaded \"{ActiveQuestionnaire.Title}\" ({ActiveQuestionnaire.Respondents.Count} response(s)) in the dedicated Research Analysis workspace.");
     }
 
     [RelayCommand]

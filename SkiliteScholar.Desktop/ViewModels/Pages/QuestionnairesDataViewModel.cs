@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
+using SkiliteScholar.Application.Analysis;
 using SkiliteScholar.Application.Navigation;
 using SkiliteScholar.Application.Questionnaires;
 using SkiliteScholar.Application.ResearchStarter;
@@ -71,6 +72,7 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
     private readonly IQuestionnaireDocumentExtractorService _documentExtractor;
     private readonly IGoogleOAuthService _googleOAuth;
     private readonly IGoogleFormsAndSheetsService _googleDataService;
+    private readonly IResearchAnalysisNavigationContext? _analysisNavContext;
     private readonly IResearchStarterService _starterService;
     private readonly IResearchTemplateService _templateService;
     private readonly IWorkspaceContext _workspaceContext;
@@ -93,9 +95,11 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
         IWorkspaceContext workspaceContext,
         INavigationService navigationService,
         INotificationService notifications,
-        ILogger<QuestionnairesDataViewModel> logger)
+        ILogger<QuestionnairesDataViewModel> logger,
+        IResearchAnalysisNavigationContext? analysisNavContext = null)
         : base(AppRoutes.QuestionnairesData)
     {
+        _analysisNavContext = analysisNavContext;
         _workbenchService = workbenchService;
         _importService = importService;
         _documentExtractor = documentExtractor;

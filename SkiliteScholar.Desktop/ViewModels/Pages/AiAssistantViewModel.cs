@@ -112,6 +112,11 @@ public sealed partial class AiAssistantViewModel : PageViewModel
     public ObservableCollection<SavedResearchDraftDto> SavedDrafts { get; } = [];
 
     [ObservableProperty] public partial bool IsLeftSidebarExpanded { get; set; } = true;
+    [ObservableProperty] public partial string ConversationSearchStatusText { get; set; } = string.Empty;
+    [ObservableProperty] public partial string SourceSearchQuery { get; set; } = string.Empty;
+    [ObservableProperty] public partial string SourceSearchStatusText { get; set; } = string.Empty;
+
+    public event EventHandler? ScrollToLatestMessageRequested;
     [ObservableProperty] public partial AiProviderProfileDto? SelectedProviderProfile { get; set; }
     [ObservableProperty] public partial string? SelectedModelId { get; set; }
     [ObservableProperty] public partial string ActiveProviderModeLabel { get; set; } = "Not Configured";
@@ -140,7 +145,7 @@ public sealed partial class AiAssistantViewModel : PageViewModel
 
     [ObservableProperty] public partial string PromptInput { get; set; } = string.Empty;
     [ObservableProperty] public partial bool IsGenerating { get; set; }
-    [ObservableProperty] public partial bool ShowContextPanel { get; set; } = true;
+    [ObservableProperty] public partial bool ShowContextPanel { get; set; } = false;
     [ObservableProperty] public partial bool ShowSuggestedActions { get; set; } = true;
 
     [ObservableProperty]
@@ -314,6 +319,11 @@ public sealed partial class AiAssistantViewModel : PageViewModel
     {
         if (!_loadedWorkspaceId.HasValue) return;
         var list = await _conversationService.ListAsync(_loadedWorkspaceId.Value, ConversationSearchQuery);
+        ConversationSearchStatusText = string.IsNullOrWhiteSpace(ConversationSearchQuery)
+            ? string.Empty
+            : (list.Count == 0
+                ? $"No conversations matched \"{ConversationSearchQuery.Trim()}\"."
+                : $"Found {list.Count} matching conversation(s).");
         _isLoading = true;
         try
         {
@@ -331,11 +341,57 @@ public sealed partial class AiAssistantViewModel : PageViewModel
         {
             RenameTitleText = SelectedConversation.Title;
             await LoadConversationDetailAsync(SelectedConversation.Id);
+            ScrollToLatestMessageRequested?.Invoke(this, EventArgs.Empty);
         }
         else
         {
             Messages.Clear();
         }
+    }
+
+    [RelayCommand]
+    private async Task ClearConversationSearchAsync()
+    {
+        ConversationSearchQuery = string.Empty;
+        ConversationSearchStatusText = string.Empty;
+        await SearchConversationsAsync();
+    }
+
+    [RelayCommand]
+    private async Task SearchIndexedSourcesAsync()
+    {
+        if (!_loadedWorkspaceId.HasValue) return;
+        var query = string.IsNullOrWhiteSpace(SourceSearchQuery) ? PromptInput : SourceSearchQuery.Trim();
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            SourceSearchStatusText = "Enter a topic or keyword to search indexed academic sources.";
+            return;
+        }
+
+        await RunBusyAsync(async () =>
+        {
+            var snapshot = await _contextService.BuildSnapshotAsync(new BuildResearchContextRequest(
+                WorkspaceId: _loadedWorkspaceId.Value,
+                UserPrompt: query,
+                Mode: ResearchContextMode.SourceGroundedResearch,
+                RequestType: ResearchRequestType.SourceGroundedQuestion,
+                SelectedSectionId: SelectedSection?.SectionId,
+                ConversationId: SelectedConversation?.Id,
+                RetrievalMode: SelectedRetrievalMode,
+                IncludeResearchStarter: false,
+                IncludeActiveTemplate: false,
+                IncludeAcademicRetrieval: true,
+                IncludeProjectEvidence: IncludeProjectEvidence,
+                IncludeResearchNotes: IncludeResearchNotes,
+                ProviderProfileIdOverride: SelectedProviderProfile?.Id,
+                ModelIdOverride: SelectedModelId));
+
+            ApplyContextPreview(snapshot.Context, _contextService.FormatReadablePreview(snapshot));
+            ShowContextPanel = true;
+            SourceSearchStatusText = PreviewEvidence.Count == 0
+                ? $"No indexed academic source passages matched \"{query}\"."
+                : $"Retrieved {PreviewEvidence.Count} supporting passage(s) from indexed workspace sources.";
+        }, "Searching indexed academic sources…", "Source search failed.", _logger);
     }
 
     [RelayCommand]
@@ -474,8 +530,16 @@ public sealed partial class AiAssistantViewModel : PageViewModel
                 ErrorMessage = outcome.ErrorMessage ?? "AI generation did not succeed.";
             }
 
+            // Clear stale conversation search filter if it would hide the active conversation receiving a response.
+            if (!string.IsNullOrWhiteSpace(ConversationSearchQuery))
+            {
+                ConversationSearchQuery = string.Empty;
+                ConversationSearchStatusText = string.Empty;
+            }
+
             await SearchConversationsAsync();
             await LoadConversationDetailAsync(convId);
+            ScrollToLatestMessageRequested?.Invoke(this, EventArgs.Empty);
         }
         catch (OperationCanceledException)
         {

@@ -6,6 +6,7 @@ using SkiliteScholar.Application.Abstractions.Persistence;
 using SkiliteScholar.Application.Abstractions.Platform;
 using SkiliteScholar.Application.Abstractions.Storage;
 using SkiliteScholar.Application.AI;
+using SkiliteScholar.Application.Analysis;
 using SkiliteScholar.Application.Assistant;
 using SkiliteScholar.Application.Auth;
 using SkiliteScholar.Application.Cloud;
@@ -29,6 +30,7 @@ using SkiliteScholar.Infrastructure.Literature;
 using SkiliteScholar.Domain.AI;
 using SkiliteScholar.Infrastructure.AI;
 using SkiliteScholar.Infrastructure.AI.Adapters;
+using SkiliteScholar.Infrastructure.Analysis;
 using SkiliteScholar.Infrastructure.Assistant;
 using SkiliteScholar.Infrastructure.Auth;
 using SkiliteScholar.Infrastructure.Caching;
@@ -265,6 +267,12 @@ public static class DependencyInjection
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<GoogleFormsAndSheetsService>>(),
             sp.GetRequiredService<JavaIntegrationBackendOptions>(),
             sp.GetRequiredService<GoogleOAuthOptions>()));
+
+        // Research Analysis Workspace (Deterministic Statistical Engine, Visualization & Report Integration)
+        services.AddSingleton<IResearchAnalysisNavigationContext, ResearchAnalysisNavigationContext>();
+        services.AddSingleton<IStatisticalAnalysisService, StatisticalAnalysisService>();
+        services.AddSingleton<IStatisticalChartRenderer, StatisticalChartRenderer>();
+        services.AddSingleton<IResearchAnalysisReportService, ResearchAnalysisReportService>();
 
         // Phase 9A & 9B: Academic Document Compilation, Professional Formatting, DOCX & PDF Export
         services.AddSingleton<IDocumentExportProfileService, DocumentExportProfileService>();
