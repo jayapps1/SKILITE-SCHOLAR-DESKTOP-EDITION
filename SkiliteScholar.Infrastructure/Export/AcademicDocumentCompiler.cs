@@ -65,9 +65,7 @@ public sealed partial class AcademicDocumentCompiler(
             .FirstOrDefaultAsync(t => t.WorkspaceId == request.WorkspaceId && t.Status == TemplateStatus.Active, ct)
             .ConfigureAwait(false);
 
-        var effectiveStyle = request.CitationStyleOverride
-            ?? activeTemplate?.Formatting.CitationStyle
-            ?? CitationStyleOption.APA;
+        var effectiveStyle = request.CitationStyleOverride ?? doc.CitationStyle;
 
         var allActiveSections = doc.Sections
             .Where(s => !s.IsArchivedByTemplateSync)
@@ -186,12 +184,21 @@ public sealed partial class AcademicDocumentCompiler(
             ? scopedRefIds.Select((id, idx) => (id, idx + 1)).ToDictionary(x => x.id, x => x.Item2)
             : completeNumberMap;
 
+        var citedRefs = scopedRefIds
+            .Where(refById.ContainsKey)
+            .Select(id => refById[id])
+            .ToList();
+        var yearSuffixMap = effectiveStyle is CitationStyleOption.APA or CitationStyleOption.Harvard or CitationStyleOption.Chicago
+            ? citationFormatter.ComputeAuthorYearDisambiguationSuffixes(citedRefs)
+            : (IReadOnlyDictionary<Guid, string>)new Dictionary<Guid, string>();
+
         var bibliography = new List<CompiledBibliographyEntry>();
         foreach (var refId in scopedRefIds)
         {
             if (!refById.TryGetValue(refId, out var wRef)) continue;
             var num = activeNumberMap.TryGetValue(refId, out var n) ? n : bibliography.Count + 1;
-            var formatted = citationFormatter.FormatBibliographyEntry(effectiveStyle, wRef, num);
+            yearSuffixMap.TryGetValue(refId, out var suffix);
+            var formatted = citationFormatter.FormatBibliographyEntry(effectiveStyle, wRef, num, suffix);
             bibliography.Add(new CompiledBibliographyEntry(refId, num, formatted, $"[{num}]"));
         }
 
@@ -212,10 +219,25 @@ public sealed partial class AcademicDocumentCompiler(
             var blocks = DeserializeBlocks(sec.StructuredContentJson);
             blocks = ManuscriptSanitizationAndCitationResolver.StripDuplicateLeadingHeading(blocks, sec.DisplayNumber, sec.Title).ToList();
             blocks = ManuscriptSanitizationAndCitationResolver.GroupConsecutiveListBlocks(blocks).ToList();
-            var rewrittenBlocks = RewriteBlocksForCitationStyle(blocks, anchorById, refById, activeNumberMap, effectiveStyle);
-            var plain = string.Join("\n\n", rewrittenBlocks
-                .Where(b => b.Runs is { Count: > 0 })
-                .Select(b => string.Concat(b.Runs!.Select(r => r.Text))));
+            var rewrittenBlocks = RewriteBlocksForCitationStyle(blocks, anchorById, refById, activeNumberMap, yearSuffixMap, effectiveStyle);
+            var plainParts = new List<string>();
+            foreach (var b in rewrittenBlocks)
+            {
+                if (b.Runs is { Count: > 0 })
+                {
+                    plainParts.Add(string.Concat(b.Runs.Select(r => r.Text)));
+                }
+                else if (b.ListItems is { Count: > 0 })
+                {
+                    var isNumbered = string.Equals(b.BlockType, "numbered_list", StringComparison.OrdinalIgnoreCase);
+                    for (var li = 0; li < b.ListItems.Count; li++)
+                    {
+                        var prefix = isNumbered ? $"{li + 1}. " : "• ";
+                        plainParts.Add(prefix + string.Concat(b.ListItems[li].Select(r => r.Text)));
+                    }
+                }
+            }
+            var plain = string.Join("\n\n", plainParts);
             var fullHeading = string.IsNullOrWhiteSpace(sec.DisplayNumber) ? sec.Title : $"{sec.DisplayNumber} {sec.Title}";
 
             compiledSections.Add(new CompiledSectionItem(
@@ -618,15 +640,40 @@ public sealed partial class AcademicDocumentCompiler(
 
             updatedSections.Add(sec with { StartPageNumber = secStartArabic });
 
-            // Render structured prose blocks
+            // Render structured prose and list blocks
             foreach (var blk in sec.Blocks)
             {
                 if (blk.BlockType is "image" or "table") continue; // figures & tables rendered from canonical anchors below
+
+                if (blk.ListItems is { Count: > 0 })
+                {
+                    var isNumbered = string.Equals(blk.BlockType, "numbered_list", StringComparison.OrdinalIgnoreCase);
+                    for (var li = 0; li < blk.ListItems.Count; li++)
+                    {
+                        var itemText = string.Concat(blk.ListItems[li].Select(r => r.Text));
+                        if (string.IsNullOrWhiteSpace(itemText)) continue;
+                        var line = (isNumbered ? $"{li + 1}. " : "• ") + itemText;
+                        var estHeight = EstimateParagraphHeightPt(line, profile.BodyFontSizePt, profile.LineSpacing, usableW - 18.0) + 4.0;
+                        if (curY + estHeight > usableH && curBlocks.Count > 0)
+                        {
+                            FlushMainPage();
+                        }
+                        curBlocks.Add(new CompiledPageBlock(
+                            "paragraph", line,
+                            Alignment: "Left",
+                            FontSizePt: profile.BodyFontSizePt,
+                            SpaceAfterPt: 4.0,
+                            IndentLevel: 1));
+                        curY += estHeight;
+                    }
+                    continue;
+                }
+
                 var text = blk.Runs is { Count: > 0 } ? string.Concat(blk.Runs.Select(r => r.Text)) : string.Empty;
                 if (string.IsNullOrWhiteSpace(text)) continue;
 
-                var estHeight = EstimateParagraphHeightPt(text, profile.BodyFontSizePt, profile.LineSpacing, usableW) + profile.ParagraphSpacingAfterPt;
-                if (curY + estHeight > usableH && curBlocks.Count > 0)
+                var estHeightP = EstimateParagraphHeightPt(text, profile.BodyFontSizePt, profile.LineSpacing, usableW) + profile.ParagraphSpacingAfterPt;
+                if (curY + estHeightP > usableH && curBlocks.Count > 0)
                 {
                     FlushMainPage();
                 }
@@ -636,7 +683,7 @@ public sealed partial class AcademicDocumentCompiler(
                     Alignment: blk.Alignment ?? "Justify",
                     FontSizePt: profile.BodyFontSizePt,
                     SpaceAfterPt: profile.ParagraphSpacingAfterPt));
-                curY += estHeight;
+                curY += estHeightP;
             }
 
             // Render linked Figures for this section (keeping caption + image together)
@@ -815,19 +862,13 @@ public sealed partial class AcademicDocumentCompiler(
         Dictionary<Guid, DocumentCitationAnchor> anchorById,
         Dictionary<Guid, WorkspaceReferenceDto> refById,
         Dictionary<Guid, int> numberMap,
+        IReadOnlyDictionary<Guid, string> yearSuffixMap,
         CitationStyleOption style)
     {
-        var result = new List<StructuredBlock>(blocks.Count);
-        foreach (var blk in blocks)
+        List<StructuredInlineRun> RewriteRuns(IReadOnlyList<StructuredInlineRun> runs)
         {
-            if (blk.Runs is null || blk.Runs.Count == 0)
-            {
-                result.Add(blk);
-                continue;
-            }
-
-            var updatedRuns = new List<StructuredInlineRun>(blk.Runs.Count);
-            foreach (var run in blk.Runs)
+            var updated = new List<StructuredInlineRun>(runs.Count);
+            foreach (var run in runs)
             {
                 if (run.CitationAnchorId.HasValue &&
                     anchorById.TryGetValue(run.CitationAnchorId.Value, out var anchor) &&
@@ -835,16 +876,32 @@ public sealed partial class AcademicDocumentCompiler(
                     refById.TryGetValue(anchor.ReferenceId.Value, out var wRef))
                 {
                     var num = numberMap.TryGetValue(anchor.ReferenceId.Value, out var n) ? n : 1;
+                    yearSuffixMap.TryGetValue(anchor.ReferenceId.Value, out var suffix);
                     var formattedInline = citationFormatter.FormatInTextCitationGroup(
-                        style, [(wRef, num, null, anchor.Locator)], anchor.IsNarrative);
-                    updatedRuns.Add(run with { Text = formattedInline });
+                        style, [(wRef, num, suffix, anchor.Locator)], anchor.IsNarrative);
+                    updated.Add(run with { Text = formattedInline });
                 }
                 else
                 {
-                    updatedRuns.Add(run);
+                    updated.Add(run);
                 }
             }
-            result.Add(blk with { Runs = updatedRuns });
+            return updated;
+        }
+
+        var result = new List<StructuredBlock>(blocks.Count);
+        foreach (var blk in blocks)
+        {
+            var updatedRuns = blk.Runs is { Count: > 0 } ? RewriteRuns(blk.Runs) : blk.Runs;
+            IReadOnlyList<IReadOnlyList<StructuredInlineRun>>? updatedListItems = blk.ListItems;
+            if (blk.ListItems is { Count: > 0 })
+            {
+                updatedListItems = blk.ListItems
+                    .Select(item => (IReadOnlyList<StructuredInlineRun>)RewriteRuns(item))
+                    .ToList();
+            }
+
+            result.Add(blk with { Runs = updatedRuns, ListItems = updatedListItems });
         }
         return result;
     }

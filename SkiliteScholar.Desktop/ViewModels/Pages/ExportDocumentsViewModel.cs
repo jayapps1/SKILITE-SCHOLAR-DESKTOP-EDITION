@@ -68,6 +68,7 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
     private readonly IDocumentCitationService? _citationService;
     private CancellationTokenSource? _exportCts;
     private bool _disposed;
+    private bool _suppressCitationStyleSync;
 
     public ExportDocumentsViewModel(
         IWorkspaceContext workspaceContext,
@@ -210,28 +211,16 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
         await LoadWorkspaceExportDataAsync();
     }
 
-    partial void OnSelectedPreviewPageChanged(CompiledDocumentPage? value)
+    private static string RenderPageText(CompiledDocumentPage page)
     {
-        if (value is null)
-        {
-            PreviewPageRenderedText = "No page selected.";
-            PreviewPageStatusBarText = "No page selected.";
-            return;
-        }
-
-        var totalPages = PreviewPages.Count;
-        var displayNum = string.IsNullOrEmpty(value.FormattedPageNumber) ? "Cover Page" : $"Page {value.FormattedPageNumber}";
-        var orient = value.IsLandscape ? "Landscape" : "Portrait";
-        PreviewPageStatusBarText = $"Sheet {value.PhysicalPageIndex} of {Math.Max(1, totalPages)} · {displayNum} · {orient}";
-
         var sb = new StringBuilder();
-        if (value.ShowDraftWatermark)
+        if (page.ShowDraftWatermark)
         {
             sb.AppendLine("DRAFT — WORKING COPY");
             sb.AppendLine();
         }
 
-        foreach (var b in value.Blocks)
+        foreach (var b in page.Blocks)
         {
             if (b.Kind == "table" && b.Table is not null)
             {
@@ -260,7 +249,18 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
             }
         }
 
-        PreviewPageRenderedText = sb.ToString().TrimEnd();
+        return sb.ToString().TrimEnd();
+    }
+
+    partial void OnSelectedPreviewPageChanged(CompiledDocumentPage? value)
+    {
+        if (value is null)
+        {
+            PreviewPageRenderedText = "No page selected.";
+            return;
+        }
+
+        PreviewPageRenderedText = RenderPageText(value);
     }
 
     private async Task LoadWorkspaceExportDataAsync(CancellationToken ct = default)
@@ -275,6 +275,10 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
             TopChapters.Clear();
             ValidationIssues.Clear();
             PreviewPages.Clear();
+            ContinuousPreviewPages.Clear();
+            EditableReportSections.Clear();
+            ReportFigures.Clear();
+            ReportTables.Clear();
             ExportHistory.Clear();
             return;
         }
@@ -284,6 +288,20 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
         {
             var prof = await _profileService.GetOrInitializeProfileAsync(ws.Id, ct);
             ApplyProfileToFields(prof);
+
+            // Load authoritative persisted citation style from ResearchDocument (single source of truth)
+            if (_citationService is not null)
+            {
+                _suppressCitationStyleSync = true;
+                try
+                {
+                    SelectedCitationStyle = await _citationService.GetDocumentCitationStyleAsync(ws.Id, ct);
+                }
+                finally
+                {
+                    _suppressCitationStyleSync = false;
+                }
+            }
 
             var doc = await _documentService.GetOrInitializeForWorkspaceAsync(ws.Id, ct);
             AllSections.Clear();
@@ -298,6 +316,7 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
             }
             SelectedTargetSection ??= AllSections.FirstOrDefault();
 
+            await LoadEditableFinalSectionsAsync(ws.Id, ct);
             await RefreshHistoryAsync(ws.Id, ct);
             await CompilePreviewAsync();
         }
@@ -437,6 +456,17 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
     private async Task CompilePreviewAsync()
     {
         if (_workspaceContext.Current is null) return;
+
+        if (SelectedScope == ExportScopeKind.SelectedChapters && TopChapters.All(c => !c.IsSelected))
+        {
+            ContinuousPreviewPages.Clear();
+            PreviewPages.Clear();
+            PreviewPageStatusBarText = "Select at least one chapter to preview or export.";
+            ReadinessSummary = "No chapters selected.";
+            OnPropertyChanged(nameof(HasContinuousPages));
+            return;
+        }
+
         IsBusy = true;
         try
         {
@@ -448,12 +478,34 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
             foreach (var i in snap.Validation.Issues) ValidationIssues.Add(i);
 
             PreviewPages.Clear();
-            foreach (var pg in snap.Pages) PreviewPages.Add(pg);
+            ContinuousPreviewPages.Clear();
+            foreach (var pg in snap.Pages)
+            {
+                PreviewPages.Add(pg);
+                var footerLabel = string.IsNullOrEmpty(pg.FormattedPageNumber)
+                    ? string.Empty
+                    : pg.FormattedPageNumber;
+                ContinuousPreviewPages.Add(new ContinuousA4PageItem(
+                    pg.PhysicalPageIndex,
+                    footerLabel,
+                    pg.SectionBanner,
+                    pg.IsCoverPage,
+                    pg.IsLandscape,
+                    pg.ShowDraftWatermark,
+                    RenderPageText(pg)));
+            }
+
+            ReportFigures.Clear();
+            foreach (var f in snap.Figures) ReportFigures.Add(f);
+
+            ReportTables.Clear();
+            foreach (var t in snap.Tables) ReportTables.Add(t);
 
             TocEntries.Clear();
             foreach (var t in snap.TocEntries) TocEntries.Add(t);
 
             SelectedPreviewPage = PreviewPages.FirstOrDefault();
+            PreviewPageStatusBarText = $"{snap.ScopeDescription} · {snap.Pages.Count} page(s) · {snap.EffectiveCitationStyle} · {snap.Bibliography.Count} cited reference(s)";
             ReadinessSummary =
                 $"{snap.ScopeDescription} • {snap.Pages.Count} page(s) • {snap.Figures.Count} figure(s) • {snap.Tables.Count} table(s) • {snap.Bibliography.Count} reference(s) • " +
                 (snap.Validation.HasBlockingErrors
@@ -461,6 +513,11 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
                     : snap.Validation.WarningCount > 0
                         ? $"{snap.Validation.WarningCount} warning(s)"
                         : "Ready for export");
+
+            OnPropertyChanged(nameof(ValidationPanelToggleLabel));
+            OnPropertyChanged(nameof(HasContinuousPages));
+            OnPropertyChanged(nameof(HasReportFigures));
+            OnPropertyChanged(nameof(HasReportTables));
         }
         catch (Exception ex)
         {
