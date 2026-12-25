@@ -31,7 +31,7 @@ A standalone, offline-first Windows desktop AI research assistant built exclusiv
 ## Technology Stack
 
 - **Desktop:** .NET 10 LTS, C#, WPF, XAML, CommunityToolkit.Mvvm, Microsoft.Extensions.Hosting, Serilog
-- **Persistence:** SQLite, Entity Framework Core 10 (22 Desktop migrations; 6 Cloud migrations), PostgreSQL-ready cloud schema
+- **Persistence:** SQLite, Entity Framework Core 10 (24 Desktop migrations; 6 Cloud migrations), PostgreSQL-ready cloud schema
 - **Documents & Security:** DocumentFormat.OpenXml, PdfPig, Otp.NET, QRCoder, Windows DPAPI, ECDSA P-256 PoP
 - **Cloud Reference Backend:** ASP.NET Core Web API (.NET 10), OpenAI .NET SDK, Paystack REST API + HMAC-SHA512 webhooks
 - **Local Dev Identity:** Keycloak 26.1.0 (Docker Compose) + custom Java 21 passwordless Phone/Cloud-TOTP SPI & branded theme

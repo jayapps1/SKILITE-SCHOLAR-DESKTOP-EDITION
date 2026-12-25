@@ -46,7 +46,9 @@ public enum GoogleIntegrationState
     Connected = 3,
     ConnectionExpired = 4,
     AccessRevoked = 5,
-    ConnectionFailed = 6
+    ConnectionFailed = 6,
+    BackendUnavailable = 7,
+    AccountLinkingRequired = 8
 }
 
 /// <summary>
@@ -75,6 +77,8 @@ public sealed class GoogleOAuthOptions
     public static string GetDisplayLabel(GoogleIntegrationState state) => state switch
     {
         GoogleIntegrationState.IntegrationUnavailable => "Integration unavailable",
+        GoogleIntegrationState.BackendUnavailable => "Backend unavailable",
+        GoogleIntegrationState.AccountLinkingRequired => "Account linking required",
         GoogleIntegrationState.NotConnected => "Not connected",
         GoogleIntegrationState.Connecting => "Connecting",
         GoogleIntegrationState.Connected => "Connected",
@@ -83,6 +87,84 @@ public sealed class GoogleOAuthOptions
         GoogleIntegrationState.ConnectionFailed => "Connection failed",
         _ => "Not connected"
     };
+}
+
+/// <summary>
+/// Centralised deployment configuration for the shared Java integration backend.
+/// Production endpoints must use HTTPS; HTTP is permitted only for explicitly configured loopback development hosts.
+/// Never treated as an ordinary researcher credential.
+/// </summary>
+public sealed class JavaIntegrationBackendOptions
+{
+    public const string DefaultLocalDevelopmentUrl = "http://localhost:8096";
+
+    public string BaseUrl { get; set; } = DefaultLocalDevelopmentUrl;
+    public TimeSpan RequestTimeout { get; set; } = TimeSpan.FromSeconds(45);
+    public TimeSpan OAuthPollTimeout { get; set; } = TimeSpan.FromMinutes(3);
+    public TimeSpan OAuthPollInterval { get; set; } = TimeSpan.FromMilliseconds(1500);
+    public bool AllowLoopbackHttp { get; set; } = true;
+
+    public bool TryGetValidatedBaseUri(out Uri? uri, out string? error)
+    {
+        uri = null;
+        error = null;
+        if (string.IsNullOrWhiteSpace(BaseUrl) || !Uri.TryCreate(BaseUrl.Trim().TrimEnd('/'), UriKind.Absolute, out var parsed))
+        {
+            error = "Java integration backend URL is invalid.";
+            return false;
+        }
+
+        if (string.Equals(parsed.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        {
+            uri = parsed;
+            return true;
+        }
+
+        if (AllowLoopbackHttp &&
+            string.Equals(parsed.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) &&
+            (parsed.IsLoopback || string.Equals(parsed.Host, "localhost", StringComparison.OrdinalIgnoreCase)))
+        {
+            uri = parsed;
+            return true;
+        }
+
+        error = "Non-loopback Java integration endpoints must use HTTPS.";
+        return false;
+    }
+}
+
+public sealed record JavaPlatformLinkStatusDto(
+    bool IsBackendReachable,
+    bool IsGoogleConfiguredOnBackend,
+    bool IsLinked,
+    string? LinkedEmail,
+    DateTime? AccessTokenExpiresUtc,
+    string? StatusMessage);
+
+public sealed record JavaPlatformLinkResult(
+    bool Succeeded,
+    string? LinkedEmail,
+    bool RequiresTotpCode,
+    string? ErrorMessage);
+
+/// <summary>
+/// Manages explicit, revocable, Windows DPAPI-protected linking between the authenticated local desktop
+/// researcher profile and an authorised Skilite Java Platform account. Never links solely by phone or email
+/// matching and never replaces local desktop TOTP authentication.
+/// </summary>
+public interface IJavaPlatformLinkService
+{
+    Task<JavaPlatformLinkStatusDto> GetLinkStatusAsync(CancellationToken cancellationToken = default);
+
+    Task<JavaPlatformLinkResult> LinkWithCredentialsAsync(
+        string email,
+        string password,
+        string? totpCode = null,
+        CancellationToken cancellationToken = default);
+
+    Task<string> GetValidPlatformAccessTokenAsync(CancellationToken cancellationToken = default);
+
+    Task UnlinkAsync(CancellationToken cancellationToken = default);
 }
 
 public sealed record GoogleConnectionStatusDto(

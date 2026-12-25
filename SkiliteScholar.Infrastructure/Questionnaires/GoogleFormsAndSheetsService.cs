@@ -29,10 +29,17 @@ public sealed partial class GoogleFormsAndSheetsService(
     IMemoryCacheService memoryCache,
     HttpClient httpClient,
     TimeProvider timeProvider,
-    ILogger<GoogleFormsAndSheetsService> logger) : IGoogleFormsAndSheetsService
+    ILogger<GoogleFormsAndSheetsService> logger,
+    JavaIntegrationBackendOptions? javaBackendOptions = null,
+    GoogleOAuthOptions? directGoogleOptions = null) : IGoogleFormsAndSheetsService
 {
     private const string FormsApiBase = "https://forms.googleapis.com/v1/forms";
     private const string SheetsApiBase = "https://sheets.googleapis.com/v4/spreadsheets";
+
+    private bool UseJavaBackendProxy =>
+        (directGoogleOptions is null || !directGoogleOptions.IsConfigured) &&
+        javaBackendOptions is not null &&
+        javaBackendOptions.TryGetValidatedBaseUri(out _, out _);
 
     [GeneratedRegex(@"/forms/d/e/[^/\s]+", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
     private static partial Regex PublicResponderFormUrlRegex();
@@ -127,8 +134,7 @@ public sealed partial class GoogleFormsAndSheetsService(
         try
         {
             var token = await googleOAuth.GetValidAccessTokenAsync(GoogleScopeSelection.FormsReadOnly, cancellationToken).ConfigureAwait(false);
-            var (title, description, questions, warnings) = await FetchFormStructureAsync(formId, token, cancellationToken).ConfigureAwait(false);
-            var responses = await FetchAllFormResponsesAsync(formId, token, cancellationToken).ConfigureAwait(false);
+            var (title, description, questions, warnings, responses) = await FetchFormPayloadAsync(formId, token, cancellationToken).ConfigureAwait(false);
 
             var unsupportedCount = questions.Count(q => q.IsUnsupportedType);
             var piiCount = questions.Count(q => q.IsPotentialPiiField);
@@ -183,8 +189,7 @@ public sealed partial class GoogleFormsAndSheetsService(
         {
             var token = await googleOAuth.GetValidAccessTokenAsync(GoogleScopeSelection.FormsReadOnly, cancellationToken).ConfigureAwait(false);
             var connStatus = await googleOAuth.GetConnectionStatusAsync(cancellationToken).ConfigureAwait(false);
-            var (title, description, parsedQuestions, warnings) = await FetchFormStructureAsync(formId, token, cancellationToken).ConfigureAwait(false);
-            var remoteResponses = await FetchAllFormResponsesAsync(formId, token, cancellationToken).ConfigureAwait(false);
+            var (title, description, parsedQuestions, warnings, remoteResponses) = await FetchFormPayloadAsync(formId, token, cancellationToken).ConfigureAwait(false);
 
             var selectedQuestions = parsedQuestions
                 .Where(q => !(request.ExcludeDetectedPiiFields && q.IsPotentialPiiField))
@@ -350,18 +355,13 @@ public sealed partial class GoogleFormsAndSheetsService(
         try
         {
             var token = await googleOAuth.GetValidAccessTokenAsync(GoogleScopeSelection.SheetsReadOnly, cancellationToken).ConfigureAwait(false);
-            var (spreadsheetTitle, tabs) = await FetchSpreadsheetMetadataAsync(spreadsheetId, token, cancellationToken).ConfigureAwait(false);
-            if (tabs.Count == 0)
+            var effectiveRange = string.IsNullOrWhiteSpace(range) ? "A1:ZZ5000" : range.Trim();
+            var (spreadsheetTitle, tabs, selectedTab, rows) = await FetchSpreadsheetPayloadAsync(
+                spreadsheetId, worksheetTitle, effectiveRange, token, cancellationToken).ConfigureAwait(false);
+            if (tabs.Count == 0 || selectedTab is null)
             {
                 return FailSheetPreview("The Google Spreadsheet contains no readable worksheet tabs.");
             }
-
-            var selectedTab = !string.IsNullOrWhiteSpace(worksheetTitle)
-                ? tabs.FirstOrDefault(t => string.Equals(t.Title, worksheetTitle, StringComparison.OrdinalIgnoreCase)) ?? tabs[0]
-                : tabs[0];
-
-            var effectiveRange = string.IsNullOrWhiteSpace(range) ? "A1:ZZ5000" : range.Trim();
-            var rows = await FetchSheetValuesAsync(spreadsheetId, selectedTab.Title, effectiveRange, token, cancellationToken).ConfigureAwait(false);
 
             var tabularPreview = BuildTabularPreviewFromRows(
                 rows, spreadsheetTitle, selectedTab.Title, headerRowIndex, existingQuestions);
@@ -412,10 +412,13 @@ public sealed partial class GoogleFormsAndSheetsService(
         {
             var token = await googleOAuth.GetValidAccessTokenAsync(GoogleScopeSelection.SheetsReadOnly, cancellationToken).ConfigureAwait(false);
             var connStatus = await googleOAuth.GetConnectionStatusAsync(cancellationToken).ConfigureAwait(false);
-            var (spreadsheetTitle, tabs) = await FetchSpreadsheetMetadataAsync(spreadsheetId, token, cancellationToken).ConfigureAwait(false);
-            var tab = tabs.FirstOrDefault(t => string.Equals(t.Title, request.WorksheetTitle, StringComparison.OrdinalIgnoreCase)) ?? tabs.First();
             var effectiveRange = string.IsNullOrWhiteSpace(request.Range) ? "A1:ZZ5000" : request.Range.Trim();
-            var allRows = await FetchSheetValuesAsync(spreadsheetId, tab.Title, effectiveRange, token, cancellationToken).ConfigureAwait(false);
+            var (spreadsheetTitle, tabs, tab, allRows) = await FetchSpreadsheetPayloadAsync(
+                spreadsheetId, request.WorksheetTitle, effectiveRange, token, cancellationToken).ConfigureAwait(false);
+            if (tabs.Count == 0 || tab is null)
+            {
+                return new TabularImportOutcome(false, null, 0, 0, 0, [], "The Google Spreadsheet contains no readable worksheet tabs.");
+            }
 
             if (allRows.Count <= request.HeaderRowIndex)
             {
@@ -617,7 +620,9 @@ public sealed partial class GoogleFormsAndSheetsService(
         CancellationToken ct)
     {
         var token = await googleOAuth.GetValidAccessTokenAsync(GoogleScopeSelection.FormsReadOnly, ct).ConfigureAwait(false);
-        var remoteResponses = await FetchAllFormResponsesAsync(questionnaire.ExternalResourceId!, token, ct).ConfigureAwait(false);
+        var remoteResponses = UseJavaBackendProxy
+            ? (await FetchFormPayloadAsync(questionnaire.ExternalResourceId!, token, ct).ConfigureAwait(false)).Responses
+            : await FetchAllFormResponsesAsync(questionnaire.ExternalResourceId!, token, ct).ConfigureAwait(false);
 
         var questionMap = questionnaire.Questions
             .Where(q => !string.IsNullOrWhiteSpace(q.ExternalQuestionId))
@@ -710,7 +715,9 @@ public sealed partial class GoogleFormsAndSheetsService(
         var token = await googleOAuth.GetValidAccessTokenAsync(GoogleScopeSelection.SheetsReadOnly, ct).ConfigureAwait(false);
         var sheetTitle = questionnaire.SourceWorksheetName ?? "Sheet1";
         var range = questionnaire.ExternalRange ?? "A1:ZZ5000";
-        var rows = await FetchSheetValuesAsync(questionnaire.ExternalResourceId!, sheetTitle, range, token, ct).ConfigureAwait(false);
+        var rows = UseJavaBackendProxy
+            ? (await FetchSpreadsheetPayloadAsync(questionnaire.ExternalResourceId!, sheetTitle, range, token, ct).ConfigureAwait(false)).Rows
+            : await FetchSheetValuesAsync(questionnaire.ExternalResourceId!, sheetTitle, range, token, ct).ConfigureAwait(false);
 
         if (rows.Count == 0)
         {
@@ -912,12 +919,77 @@ public sealed partial class GoogleFormsAndSheetsService(
         return (added, updated, protectedOverrides, warningCount);
     }
 
+    private async Task<(string Title, string? Description, List<GoogleFormQuestionPreviewDto> Questions, List<string> Warnings, List<RemoteResponseRecord> Responses)>
+        FetchFormPayloadAsync(string formId, string accessToken, CancellationToken ct)
+    {
+        if (UseJavaBackendProxy && javaBackendOptions!.TryGetValidatedBaseUri(out var baseUri, out _))
+        {
+            var url = $"{baseUri}/api/v1/integrations/google/desktop/forms/raw?link={Uri.EscapeDataString(formId)}";
+            var json = await SendGoogleGetAsync(url, accessToken, ct).ConfigureAwait(false);
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            var formEl = root.TryGetProperty("form", out var f) ? f : root;
+            var (title, description, questions, warnings) = ParseFormStructure(formEl);
+            var responses = root.TryGetProperty("responses", out var respArr)
+                ? ParseFormResponsesArray(respArr)
+                : [];
+            return (title, description, questions, warnings, responses);
+        }
+
+        var (directTitle, directDescription, directQuestions, directWarnings) = await FetchFormStructureAsync(formId, accessToken, ct).ConfigureAwait(false);
+        var directResponses = await FetchAllFormResponsesAsync(formId, accessToken, ct).ConfigureAwait(false);
+        return (directTitle, directDescription, directQuestions, directWarnings, directResponses);
+    }
+
+    private async Task<(string Title, List<GoogleSheetTabDto> Tabs, GoogleSheetTabDto? SelectedTab, List<List<string>> Rows)>
+        FetchSpreadsheetPayloadAsync(string spreadsheetId, string? worksheetTitle, string effectiveRange, string accessToken, CancellationToken ct)
+    {
+        if (UseJavaBackendProxy && javaBackendOptions!.TryGetValidatedBaseUri(out var baseUri, out _))
+        {
+            var url = $"{baseUri}/api/v1/integrations/google/desktop/sheets/raw?link={Uri.EscapeDataString(spreadsheetId)}&range={Uri.EscapeDataString(effectiveRange)}";
+            if (!string.IsNullOrWhiteSpace(worksheetTitle))
+            {
+                url += $"&worksheet={Uri.EscapeDataString(worksheetTitle.Trim())}";
+            }
+
+            var json = await SendGoogleGetAsync(url, accessToken, ct).ConfigureAwait(false);
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            var metaEl = root.TryGetProperty("metadata", out var m) ? m : root;
+            var (title, tabs) = ParseSpreadsheetMetadata(metaEl);
+            var selectedTitle = root.TryGetProperty("selectedWorksheetTitle", out var st) ? st.GetString() : worksheetTitle;
+            var selectedTab = !string.IsNullOrWhiteSpace(selectedTitle)
+                ? tabs.FirstOrDefault(t => string.Equals(t.Title, selectedTitle, StringComparison.OrdinalIgnoreCase)) ?? tabs.FirstOrDefault()
+                : tabs.FirstOrDefault();
+            var valuesEl = root.TryGetProperty("values", out var v) ? v : default;
+            var rows = valuesEl.ValueKind == JsonValueKind.Object ? ParseSheetValues(valuesEl) : [];
+            return (title, tabs, selectedTab, rows);
+        }
+
+        var (directTitle, directTabs) = await FetchSpreadsheetMetadataAsync(spreadsheetId, accessToken, ct).ConfigureAwait(false);
+        if (directTabs.Count == 0)
+        {
+            return (directTitle, directTabs, null, []);
+        }
+
+        var directTab = !string.IsNullOrWhiteSpace(worksheetTitle)
+            ? directTabs.FirstOrDefault(t => string.Equals(t.Title, worksheetTitle, StringComparison.OrdinalIgnoreCase)) ?? directTabs[0]
+            : directTabs[0];
+        var directRows = await FetchSheetValuesAsync(spreadsheetId, directTab.Title, effectiveRange, accessToken, ct).ConfigureAwait(false);
+        return (directTitle, directTabs, directTab, directRows);
+    }
+
     private async Task<(string Title, string? Description, List<GoogleFormQuestionPreviewDto> Questions, List<string> Warnings)>
         FetchFormStructureAsync(string formId, string accessToken, CancellationToken ct)
     {
         var json = await SendGoogleGetAsync($"{FormsApiBase}/{Uri.EscapeDataString(formId)}", accessToken, ct).ConfigureAwait(false);
         using var doc = JsonDocument.Parse(json);
-        var root = doc.RootElement;
+        return ParseFormStructure(doc.RootElement);
+    }
+
+    private static (string Title, string? Description, List<GoogleFormQuestionPreviewDto> Questions, List<string> Warnings)
+        ParseFormStructure(JsonElement root)
+    {
 
         var title = "Untitled Google Form";
         string? description = null;
@@ -1114,36 +1186,7 @@ public sealed partial class GoogleFormsAndSheetsService(
 
             if (root.TryGetProperty("responses", out var respArr) && respArr.ValueKind == JsonValueKind.Array)
             {
-                foreach (var r in respArr.EnumerateArray())
-                {
-                    var respId = r.TryGetProperty("responseId", out var rid) ? rid.GetString() : null;
-                    DateTime? submittedUtc = null;
-                    if (r.TryGetProperty("lastSubmittedTime", out var lst) && DateTime.TryParse(lst.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var parsedLast))
-                        submittedUtc = parsedLast;
-                    else if (r.TryGetProperty("createTime", out var crt) && DateTime.TryParse(crt.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var parsedCreate))
-                        submittedUtc = parsedCreate;
-
-                    var answers = new Dictionary<string, string?>(StringComparer.Ordinal);
-                    if (r.TryGetProperty("answers", out var ansObj) && ansObj.ValueKind == JsonValueKind.Object)
-                    {
-                        foreach (var prop in ansObj.EnumerateObject())
-                        {
-                            var qId = prop.Name;
-                            if (prop.Value.TryGetProperty("textAnswers", out var ta) &&
-                                ta.TryGetProperty("answers", out var arr) &&
-                                arr.ValueKind == JsonValueKind.Array)
-                            {
-                                var vals = arr.EnumerateArray()
-                                    .Select(a => a.TryGetProperty("value", out var v) ? v.GetString() : null)
-                                    .Where(s => !string.IsNullOrWhiteSpace(s))
-                                    .ToList();
-                                answers[qId] = vals.Count == 0 ? null : string.Join("; ", vals);
-                            }
-                        }
-                    }
-
-                    all.Add(new RemoteResponseRecord(respId, submittedUtc, answers));
-                }
+                all.AddRange(ParseFormResponsesArray(respArr));
             }
 
             pageToken = root.TryGetProperty("nextPageToken", out var npt) ? npt.GetString() : null;
@@ -1154,6 +1197,45 @@ public sealed partial class GoogleFormsAndSheetsService(
         return all;
     }
 
+    private static List<RemoteResponseRecord> ParseFormResponsesArray(JsonElement respArr)
+    {
+        var list = new List<RemoteResponseRecord>();
+        if (respArr.ValueKind != JsonValueKind.Array) return list;
+
+        foreach (var r in respArr.EnumerateArray())
+        {
+            var respId = r.TryGetProperty("responseId", out var rid) ? rid.GetString() : null;
+            DateTime? submittedUtc = null;
+            if (r.TryGetProperty("lastSubmittedTime", out var lst) && DateTime.TryParse(lst.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var parsedLast))
+                submittedUtc = parsedLast;
+            else if (r.TryGetProperty("createTime", out var crt) && DateTime.TryParse(crt.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var parsedCreate))
+                submittedUtc = parsedCreate;
+
+            var answers = new Dictionary<string, string?>(StringComparer.Ordinal);
+            if (r.TryGetProperty("answers", out var ansObj) && ansObj.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var prop in ansObj.EnumerateObject())
+                {
+                    var qId = prop.Name;
+                    if (prop.Value.TryGetProperty("textAnswers", out var ta) &&
+                        ta.TryGetProperty("answers", out var arr) &&
+                        arr.ValueKind == JsonValueKind.Array)
+                    {
+                        var vals = arr.EnumerateArray()
+                            .Select(a => a.TryGetProperty("value", out var v) ? v.GetString() : null)
+                            .Where(s => !string.IsNullOrWhiteSpace(s))
+                            .ToList();
+                        answers[qId] = vals.Count == 0 ? null : string.Join("; ", vals);
+                    }
+                }
+            }
+
+            list.Add(new RemoteResponseRecord(respId, submittedUtc, answers));
+        }
+
+        return list;
+    }
+
     private async Task<(string Title, List<GoogleSheetTabDto> Tabs)> FetchSpreadsheetMetadataAsync(
         string spreadsheetId,
         string accessToken,
@@ -1162,7 +1244,11 @@ public sealed partial class GoogleFormsAndSheetsService(
         var url = $"{SheetsApiBase}/{Uri.EscapeDataString(spreadsheetId)}?fields=properties.title,sheets.properties(sheetId,title,gridProperties)";
         var json = await SendGoogleGetAsync(url, accessToken, ct).ConfigureAwait(false);
         using var doc = JsonDocument.Parse(json);
-        var root = doc.RootElement;
+        return ParseSpreadsheetMetadata(doc.RootElement);
+    }
+
+    private static (string Title, List<GoogleSheetTabDto> Tabs) ParseSpreadsheetMetadata(JsonElement root)
+    {
 
         var title = root.TryGetProperty("properties", out var props) && props.TryGetProperty("title", out var t) && !string.IsNullOrWhiteSpace(t.GetString())
             ? t.GetString()!.Trim()
@@ -1196,9 +1282,13 @@ public sealed partial class GoogleFormsAndSheetsService(
         var url = $"{SheetsApiBase}/{Uri.EscapeDataString(spreadsheetId)}/values/{Uri.EscapeDataString(a1)}?valueRenderOption=FORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING";
         var json = await SendGoogleGetAsync(url, accessToken, ct).ConfigureAwait(false);
         using var doc = JsonDocument.Parse(json);
+        return ParseSheetValues(doc.RootElement);
+    }
 
+    private static List<List<string>> ParseSheetValues(JsonElement root)
+    {
         var rows = new List<List<string>>();
-        if (doc.RootElement.TryGetProperty("values", out var values) && values.ValueKind == JsonValueKind.Array)
+        if (root.TryGetProperty("values", out var values) && values.ValueKind == JsonValueKind.Array)
         {
             foreach (var rowEl in values.EnumerateArray())
             {
@@ -1219,14 +1309,31 @@ public sealed partial class GoogleFormsAndSheetsService(
 
         if (resp.IsSuccessStatusCode) return body;
 
+        var backendMsg = TryExtractBackendErrorMessage(body);
         throw resp.StatusCode switch
         {
-            HttpStatusCode.Unauthorized => new UnauthorizedAccessException("Google access token expired or was revoked. Please sign in with Google again."),
-            HttpStatusCode.Forbidden => new UnauthorizedAccessException("Google denied access (HTTP 403). Verify that the Google Forms/Sheets API is enabled and that your Google account has permission to view this resource."),
-            HttpStatusCode.NotFound => new InvalidOperationException("The requested Google Form or Spreadsheet was not found (HTTP 404). Check the link or ID."),
-            HttpStatusCode.TooManyRequests => new InvalidOperationException("Google API rate limit reached (HTTP 429). Wait a moment and try again."),
-            _ => new InvalidOperationException($"Google API returned HTTP {(int)resp.StatusCode}.")
+            HttpStatusCode.Unauthorized => new UnauthorizedAccessException(backendMsg ?? "Google access token expired or was revoked. Please sign in with Google again."),
+            HttpStatusCode.Forbidden => new UnauthorizedAccessException(backendMsg ?? "Google denied access (HTTP 403). Verify that the Google Forms/Sheets API is enabled and that your Google account has permission to view this resource."),
+            HttpStatusCode.NotFound => new InvalidOperationException(backendMsg ?? "The requested Google Form or Spreadsheet was not found (HTTP 404). Check the link or ID."),
+            HttpStatusCode.TooManyRequests => new InvalidOperationException(backendMsg ?? "Google API rate limit reached (HTTP 429). Wait a moment and try again."),
+            _ => new InvalidOperationException(backendMsg ?? $"Google API returned HTTP {(int)resp.StatusCode}.")
         };
+    }
+
+    private static string? TryExtractBackendErrorMessage(string? body)
+    {
+        if (string.IsNullOrWhiteSpace(body)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return null;
+            if (doc.RootElement.TryGetProperty("message", out var m) && !string.IsNullOrWhiteSpace(m.GetString()))
+                return m.GetString()!.Trim();
+            if (doc.RootElement.TryGetProperty("detail", out var d) && !string.IsNullOrWhiteSpace(d.GetString()))
+                return d.GetString()!.Trim();
+        }
+        catch { /* Non-JSON response */ }
+        return null;
     }
 
     private static TabularImportPreviewResult BuildTabularPreviewFromRows(

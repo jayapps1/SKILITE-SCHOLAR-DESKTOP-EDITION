@@ -730,11 +730,54 @@
                         <StackPanel>
                             <TextBlock Style="{StaticResource Text.Body}" Text="{Binding GoogleStatusMessage}" TextWrapping="Wrap" />
                             <TextBlock Style="{StaticResource Text.Caption}" Margin="0,4,0,0"
+                                       Text="{Binding LinkedPlatformEmail, StringFormat='Linked Skilite Platform account: {0}'}"
+                                       Visibility="{Binding LinkedPlatformEmail, Converter={StaticResource NullToVisibility}}" />
+                            <TextBlock Style="{StaticResource Text.Caption}" Margin="0,2,0,0"
                                        Text="{Binding GoogleConnectedEmail, StringFormat='Connected Google account: {0}'}"
                                        Visibility="{Binding GoogleConnectedEmail, Converter={StaticResource NullToVisibility}}" />
                             <TextBlock Style="{StaticResource Text.Caption}" Margin="0,2,0,0"
                                        Text="{Binding GooglePermissionsSummary}"
                                        Visibility="{Binding GooglePermissionsSummary, Converter={StaticResource NullToVisibility}}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Explicit Skilite Platform Account Linking (reuses shared Java backend Google OAuth) -->
+                    <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,12"
+                            Visibility="{Binding ShowPlatformLinkForm, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.BodyStrong}" Text="Link Skilite Platform Account" Margin="0,0,0,4" />
+                            <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,10" TextWrapping="Wrap"
+                                       Text="Sign in once with your Skilite Platform account to use the shared Google Forms &amp; Sheets integration. Your local TOTP profile and offline workspaces remain unchanged." />
+
+                            <controls:ResponsiveUniformGrid MinItemWidth="220" MaxColumns="2" Spacing="12" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Skilite Platform Email" />
+                                    <TextBox Text="{Binding PlatformLinkEmail, UpdateSourceTrigger=PropertyChanged}"
+                                             AutomationProperties.Name="Skilite Platform email" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Password" />
+                                    <PasswordBox x:Name="PlatformLinkPasswordBox" PasswordChanged="PlatformLinkPasswordBox_OnPasswordChanged"
+                                                 Padding="8,6" AutomationProperties.Name="Skilite Platform password" />
+                                </StackPanel>
+                            </controls:ResponsiveUniformGrid>
+
+                            <StackPanel Margin="0,0,0,10" MaxWidth="240" HorizontalAlignment="Left"
+                                        Visibility="{Binding PlatformLinkRequiresTotp, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="6-digit Authenticator Code (TOTP)" />
+                                <TextBox Text="{Binding PlatformLinkTotpCode, UpdateSourceTrigger=PropertyChanged}"
+                                         AutomationProperties.Name="Skilite Platform TOTP code" />
+                            </StackPanel>
+
+                            <TextBlock Style="{StaticResource Text.Caption}" Foreground="{DynamicResource Brush.Danger}"
+                                       Text="{Binding PlatformLinkFeedbackMessage}" TextWrapping="Wrap" Margin="0,0,0,8"
+                                       Visibility="{Binding PlatformLinkFeedbackMessage, Converter={StaticResource NullToVisibility}}" />
+
+                            <WrapPanel>
+                                <Button Style="{StaticResource Button.Primary}" Content="Link Account" Margin="0,0,8,0"
+                                        Command="{Binding LinkPlatformAccountCommand}"
+                                        IsEnabled="{Binding CanLinkPlatformAccount}" />
+                            </WrapPanel>
                         </StackPanel>
                     </Border>
 
@@ -758,9 +801,14 @@
                         <Button Style="{StaticResource Button.Secondary}" Content="Reconnect" Margin="0,0,8,6"
                                 Command="{Binding ConnectGoogleAccountCommand}"
                                 Visibility="{Binding CanReconnectGoogle, Converter={StaticResource BoolToVisibility}}" />
-                        <Button Style="{StaticResource Button.Secondary}" Content="Disconnect" Margin="0,0,8,6"
+                        <Button Style="{StaticResource Button.Secondary}" Content="Disconnect Google" Margin="0,0,8,6"
                                 Command="{Binding DisconnectGoogleAccountCommand}"
                                 Visibility="{Binding CanDisconnectGoogle, Converter={StaticResource BoolToVisibility}}" />
+                        <Button Style="{StaticResource Button.Secondary}" Content="Unlink Platform Account" Margin="0,0,8,6"
+                                Command="{Binding UnlinkPlatformAccountCommand}"
+                                Visibility="{Binding CanUnlinkPlatformAccount, Converter={StaticResource BoolToVisibility}}" />
+                        <Button Style="{StaticResource Button.Secondary}" Content="Refresh Status" Margin="0,0,8,6"
+                                Command="{Binding RefreshGoogleStatusCommand}" />
                         <Button Style="{StaticResource Button.Secondary}" Content="Open Questionnaires &amp; Data" Margin="0,0,0,6"
                                 Command="{Binding OpenQuestionnairesWorkbenchCommand}" />
                     </WrapPanel>

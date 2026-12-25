@@ -77,9 +77,12 @@
                                                Visibility="{Binding SyncStatusSummary, Converter={StaticResource NullToVisibility}}" />
                                 </StackPanel>
                                 <WrapPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <Button Style="{StaticResource Button.Primary}" Content="Link Account in Settings" Padding="10,4" Margin="8,0,0,0"
+                                            Command="{Binding OpenGoogleSettingsCommand}"
+                                            Visibility="{Binding IsGoogleAccountLinkingRequired, Converter={StaticResource BoolToVisibility}}" />
                                     <Button Style="{StaticResource Button.Primary}" Content="Connect Google Account" Padding="10,4" Margin="8,0,0,0"
-                                            Command="{Binding SignInWithGoogleCommand}" IsEnabled="{Binding IsGoogleAvailable}"
-                                            Visibility="{Binding IsGoogleConnected, Converter={StaticResource InverseBoolToVisibility}}" />
+                                            Command="{Binding SignInWithGoogleCommand}" IsEnabled="{Binding CanConnectGoogleDirectly}"
+                                            Visibility="{Binding CanConnectGoogleDirectly, Converter={StaticResource BoolToVisibility}}" />
                                     <Button Style="{StaticResource Button.Secondary}" Content="Test Connection" Padding="10,4" Margin="8,0,0,0"
                                             Command="{Binding TestGoogleConnectionCommand}"
                                             Visibility="{Binding IsGoogleConnected, Converter={StaticResource BoolToVisibility}}" />
@@ -121,7 +124,7 @@
                         </Grid>
 
                         <TextBlock Style="{StaticResource Text.Caption}" Margin="0,8,0,0" TextWrapping="Wrap"
-                                   Text="Supports manual questionnaires, PDF/DOCX extraction, offline Excel/CSV import, authorized read-only Google Forms &amp; Google Sheets sync, multi-contributor team dataset merges, and objective mapping. Statistical execution is planned for Phase 3." />
+                                   Text="Supports manual questionnaires, PDF/DOCX extraction, offline Excel/CSV import, authorized read-only Google Forms &amp; Google Sheets sync, multi-contributor team dataset merges, and objective mapping." />
                     </StackPanel>
                 </Border>
 

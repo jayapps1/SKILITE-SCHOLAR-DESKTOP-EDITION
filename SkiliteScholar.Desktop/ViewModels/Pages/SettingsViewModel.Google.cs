@@ -7,13 +7,21 @@ using SkiliteScholar.Application.Questionnaires;
 namespace SkiliteScholar.Desktop.ViewModels.Pages;
 
 /// <summary>
-/// Centrally managed Google Forms &amp; Sheets integration settings for researchers.
-/// Exposes only account connection, live connection verification, reconnect, and disconnect actions —
-/// never displays OAuth client credentials, secrets, or personal OAuth configuration forms.
+/// Centrally managed &amp; shared-backend Google Forms &amp; Sheets integration settings for researchers.
+/// Exposes explicit Skilite Platform account linking, Google account connection, live connection
+/// verification, reconnect, and disconnect actions — never displays OAuth client credentials,
+/// secrets, or personal OAuth configuration forms.
 /// </summary>
 public sealed partial class SettingsViewModel
 {
     private CancellationTokenSource? _googleSettingsCts;
+
+    public event EventHandler? ClearPlatformPasswordBoxRequested;
+
+    /// <summary>
+    /// Transient password input populated from PasswordBox; cleared immediately after link attempt.
+    /// </summary>
+    public string PendingPlatformLinkPassword { get; set; } = string.Empty;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(
@@ -22,7 +30,11 @@ public sealed partial class SettingsViewModel
         nameof(CanReconnectGoogle),
         nameof(CanTestGoogleConnection),
         nameof(CanDisconnectGoogle),
-        nameof(IsGoogleUnavailable))]
+        nameof(IsGoogleUnavailable),
+        nameof(IsGoogleBackendUnavailable),
+        nameof(IsGoogleAccountLinkingRequired),
+        nameof(ShowPlatformLinkForm),
+        nameof(CanUnlinkPlatformAccount))]
     public partial GoogleIntegrationState GoogleState { get; set; } = GoogleIntegrationState.NotConnected;
 
     [ObservableProperty]
@@ -44,10 +56,43 @@ public sealed partial class SettingsViewModel
     public partial string? GoogleTestResultDetail { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(
+        nameof(CanConnectGoogle),
+        nameof(CanReconnectGoogle),
+        nameof(CanTestGoogleConnection),
+        nameof(CanDisconnectGoogle),
+        nameof(CanLinkPlatformAccount),
+        nameof(CanUnlinkPlatformAccount))]
     public partial bool IsGoogleBusy { get; set; }
+
+    // Phase 2B: Explicit Skilite Platform Account Linking (reuses Java backend Google OAuth)
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowPlatformLinkForm), nameof(CanLinkPlatformAccount), nameof(CanUnlinkPlatformAccount))]
+    public partial bool IsPlatformAccountLinked { get; set; }
+
+    [ObservableProperty]
+    public partial string? LinkedPlatformEmail { get; set; }
+
+    [ObservableProperty]
+    public partial string PlatformLinkEmail { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string PlatformLinkTotpCode { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial bool PlatformLinkRequiresTotp { get; set; }
+
+    [ObservableProperty]
+    public partial string? PlatformLinkFeedbackMessage { get; set; }
 
     public string GoogleStatusBadgeText => GoogleOAuthOptions.GetDisplayLabel(GoogleState);
     public bool IsGoogleUnavailable => GoogleState == GoogleIntegrationState.IntegrationUnavailable;
+    public bool IsGoogleBackendUnavailable => GoogleState == GoogleIntegrationState.BackendUnavailable;
+    public bool IsGoogleAccountLinkingRequired => GoogleState == GoogleIntegrationState.AccountLinkingRequired;
+    public bool ShowPlatformLinkForm => _javaPlatformLinkService is not null && !IsPlatformAccountLinked && IsGoogleAccountLinkingRequired;
+    public bool CanLinkPlatformAccount => _javaPlatformLinkService is not null && !IsGoogleBusy && !IsPlatformAccountLinked && IsGoogleAccountLinkingRequired;
+    public bool CanUnlinkPlatformAccount => _javaPlatformLinkService is not null && !IsGoogleBusy && IsPlatformAccountLinked;
+
     public bool CanConnectGoogle => IsGoogleClientConfigured && !IsGoogleBusy && GoogleState == GoogleIntegrationState.NotConnected;
     public bool CanReconnectGoogle => IsGoogleClientConfigured && !IsGoogleBusy &&
         GoogleState is GoogleIntegrationState.Connected or GoogleIntegrationState.ConnectionExpired or GoogleIntegrationState.AccessRevoked or GoogleIntegrationState.ConnectionFailed;
@@ -65,11 +110,20 @@ public sealed partial class SettingsViewModel
             GoogleStatusMessage = GoogleOAuthOptions.IntegrationUnavailableMessage;
             GoogleConnectedEmail = null;
             GooglePermissionsSummary = string.Empty;
+            IsPlatformAccountLinked = false;
+            LinkedPlatformEmail = null;
             return;
         }
 
         try
         {
+            if (_javaPlatformLinkService is not null)
+            {
+                var linkStatus = await _javaPlatformLinkService.GetLinkStatusAsync();
+                IsPlatformAccountLinked = linkStatus.IsLinked;
+                LinkedPlatformEmail = linkStatus.LinkedEmail;
+            }
+
             var status = await _googleOAuthService.GetConnectionStatusAsync();
             ApplyGoogleStatus(status);
         }
@@ -78,6 +132,94 @@ public sealed partial class SettingsViewModel
             GoogleState = GoogleIntegrationState.ConnectionFailed;
             GoogleStatusMessage = "Could not determine Google connection status.";
             _logger?.LogWarning(ex, "Failed to load Google integration status in Settings");
+        }
+    }
+
+    [RelayCommand]
+    private async Task RefreshGoogleStatusAsync()
+    {
+        if (IsGoogleBusy) return;
+        IsGoogleBusy = true;
+        try
+        {
+            PlatformLinkFeedbackMessage = null;
+            await LoadGoogleIntegrationStateAsync();
+        }
+        finally
+        {
+            IsGoogleBusy = false;
+            NotifyGoogleCommandStates();
+        }
+    }
+
+    [RelayCommand]
+    private async Task LinkPlatformAccountAsync()
+    {
+        if (_javaPlatformLinkService is null || IsGoogleBusy) return;
+        IsGoogleBusy = true;
+        PlatformLinkFeedbackMessage = null;
+
+        var password = PendingPlatformLinkPassword;
+        PendingPlatformLinkPassword = string.Empty;
+        ClearPlatformPasswordBoxRequested?.Invoke(this, EventArgs.Empty);
+
+        try
+        {
+            var result = await _javaPlatformLinkService.LinkWithCredentialsAsync(
+                PlatformLinkEmail,
+                password,
+                string.IsNullOrWhiteSpace(PlatformLinkTotpCode) ? null : PlatformLinkTotpCode);
+
+            if (!result.Succeeded)
+            {
+                PlatformLinkRequiresTotp = result.RequiresTotpCode;
+                PlatformLinkFeedbackMessage = result.ErrorMessage;
+                return;
+            }
+
+            PlatformLinkRequiresTotp = false;
+            PlatformLinkTotpCode = string.Empty;
+            PlatformLinkFeedbackMessage = null;
+            IsPlatformAccountLinked = true;
+            LinkedPlatformEmail = result.LinkedEmail;
+
+            await LoadGoogleIntegrationStateAsync();
+            _notifications.ShowSuccess("Skilite Platform account linked",
+                $"Linked {result.LinkedEmail ?? "your account"}. You can now connect Google Forms & Sheets.");
+        }
+        catch (Exception ex)
+        {
+            PlatformLinkFeedbackMessage = "Could not link your Skilite Platform account. Check your connection and try again.";
+            _logger?.LogWarning(ex, "Skilite Platform account link failed");
+        }
+        finally
+        {
+            IsGoogleBusy = false;
+            NotifyGoogleCommandStates();
+        }
+    }
+
+    [RelayCommand]
+    private async Task UnlinkPlatformAccountAsync()
+    {
+        if (_javaPlatformLinkService is null || IsGoogleBusy) return;
+        IsGoogleBusy = true;
+        try
+        {
+            await _javaPlatformLinkService.UnlinkAsync();
+            IsPlatformAccountLinked = false;
+            LinkedPlatformEmail = null;
+            GoogleTestResultSummary = null;
+            GoogleTestResultDetail = null;
+            PlatformLinkFeedbackMessage = null;
+            await LoadGoogleIntegrationStateAsync();
+            _notifications.Show("Platform account unlinked",
+                "Unlinked your Skilite Platform account. Your local TOTP profile and imported research datasets remain untouched.");
+        }
+        finally
+        {
+            IsGoogleBusy = false;
+            NotifyGoogleCommandStates();
         }
     }
 
@@ -101,7 +243,7 @@ public sealed partial class SettingsViewModel
             {
                 var current = await _googleOAuthService.GetConnectionStatusAsync();
                 ApplyGoogleStatus(current);
-                if (current.IsClientConfigured && !current.IsConnected)
+                if (current.IsClientConfigured && !current.IsConnected && current.State != GoogleIntegrationState.AccountLinkingRequired)
                 {
                     GoogleState = GoogleIntegrationState.ConnectionFailed;
                     GoogleStatusMessage = res.ErrorMessage ?? "Google sign-in did not complete.";
@@ -208,6 +350,11 @@ public sealed partial class SettingsViewModel
     {
         OnPropertyChanged(nameof(GoogleStatusBadgeText));
         OnPropertyChanged(nameof(IsGoogleUnavailable));
+        OnPropertyChanged(nameof(IsGoogleBackendUnavailable));
+        OnPropertyChanged(nameof(IsGoogleAccountLinkingRequired));
+        OnPropertyChanged(nameof(ShowPlatformLinkForm));
+        OnPropertyChanged(nameof(CanLinkPlatformAccount));
+        OnPropertyChanged(nameof(CanUnlinkPlatformAccount));
         OnPropertyChanged(nameof(CanConnectGoogle));
         OnPropertyChanged(nameof(CanReconnectGoogle));
         OnPropertyChanged(nameof(CanTestGoogleConnection));

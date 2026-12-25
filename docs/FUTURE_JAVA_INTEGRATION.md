@@ -64,3 +64,19 @@ To preserve complete independence during the semester release while remaining re
 | `IDocumentCitationService` & `ICitationFormattingEngine` | Offline deterministic IEEE, APA 7th, Harvard (Cite Them Right UK), and Vancouver formatting + `DocumentCitationAnchors` | Remains local-first for offline authoring; syncs structured citation anchors with manuscript sections |
 | `IScholarlyMetadataEnrichmentService` | Direct public Crossref & OpenAlex REST lookup (query-only, researcher-reviewed) | Optionally routed through a rate-limited backend metadata proxy in commercial plans |
 | `ISectionAiDraftService` | Local `IResearchContextService` + `IAiGenerationService` (Personal/Local or Managed Cloud) | Routes managed-tier drafting through the Java AI Gateway while preserving personal/local providers for Starter |
+
+---
+
+## Phase 2B — Completed Limited Shared Google OAuth Boundary
+
+Phase 2B established the first **limited, opt-in** bridge between the C# Desktop Edition and the existing Java Web Edition (`D:\research-assistant-api`) exclusively for **Google Forms & Google Sheets OAuth and read-only data import**:
+
+- **Desktop Contracts:** `IGoogleOAuthService`, `IGoogleFormsAndSheetsService`, `IJavaPlatformLinkService`, and `JavaIntegrationBackendOptions` (`SkiliteScholar.Application/Questionnaires/GoogleDataContracts.cs`).
+- **Desktop Adapters:** `JavaPlatformLinkService`, `JavaBackedGoogleOAuthService`, and proxy mode inside `GoogleFormsAndSheetsService` (`SkiliteScholar.Infrastructure/Questionnaires/`).
+- **Java Desktop Endpoints:** `/api/v1/integrations/google/desktop/{availability, authorize/ticket, authorize/launch, test, forms/raw, sheets/raw}` (`GoogleDesktopIntegrationController.java`), reusing the Java backend's existing `GoogleOAuthService`, `GoogleCredentialService`, and Google Web OAuth client without any database migration or Google Cloud Console redirect changes.
+- **Explicitly Deferred to Future Commercial Unification (Out of Scope for Phase 2B):**
+  - Unified cross-platform user identity & SSO (replacing separate local TOTP + platform link).
+  - Single Java administrative dashboard managing Google OAuth, AI providers, plans, and policies centrally.
+  - Shared subscriptions, Paystack billing, and AI credit ledger across Web and Desktop.
+  - Cross-platform workspace synchronization, backups, and real-time team collaboration.
+  - Phase 3 Statistical Analysis & AI-assisted findings interpretation.

@@ -219,7 +219,7 @@ public static class DependencyInjection
         services.AddSingleton<ILiteratureMatrixService, LiteratureMatrixService>();
         services.AddSingleton<IDocumentTableService, DocumentTableService>();
 
-        // Questionnaire & Data Analysis Workbench (Phase 1 & Phase 2: Google Forms/Sheets + Team Collaboration)
+        // Questionnaire & Data Analysis Workbench (Phase 1, 2, 2A & 2B: Shared Java Google OAuth + Direct Fallback)
         services.AddSingleton<IQuestionnaireWorkbenchService, QuestionnaireWorkbenchService>();
         services.AddSingleton<ITabularDatasetImportService, TabularDatasetImportService>();
         services.AddSingleton<IQuestionnaireDocumentExtractorService, QuestionnaireDocumentExtractorService>();
@@ -228,13 +228,32 @@ public static class DependencyInjection
             ClientId = Environment.GetEnvironmentVariable("SKILITE_GOOGLE_OAUTH_CLIENT_ID"),
             ClientSecret = Environment.GetEnvironmentVariable("SKILITE_GOOGLE_OAUTH_CLIENT_SECRET")
         });
-        services.AddSingleton<IGoogleOAuthService>(sp => new GoogleOAuthService(
+        services.AddSingleton(_ => new JavaIntegrationBackendOptions
+        {
+            BaseUrl = Environment.GetEnvironmentVariable("SKILITE_JAVA_BACKEND_URL") ?? JavaIntegrationBackendOptions.DefaultLocalDevelopmentUrl
+        });
+        services.AddSingleton<IJavaPlatformLinkService>(sp => new JavaPlatformLinkService(
+            sp.GetRequiredService<JavaIntegrationBackendOptions>(),
+            sp.GetRequiredService<ICurrentUserContext>(),
+            sp.GetRequiredService<ISecureCredentialStore>(),
+            new HttpClient { Timeout = TimeSpan.FromSeconds(30) },
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<JavaPlatformLinkService>>()));
+        services.AddSingleton(sp => new GoogleOAuthService(
             sp.GetRequiredService<GoogleOAuthOptions>(),
             sp.GetRequiredService<ICurrentUserContext>(),
             sp.GetRequiredService<ISecureCredentialStore>(),
             new HttpClient { Timeout = TimeSpan.FromSeconds(45) },
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<GoogleOAuthService>>()));
+        services.AddSingleton<IGoogleOAuthService>(sp => new JavaBackedGoogleOAuthService(
+            sp.GetRequiredService<JavaIntegrationBackendOptions>(),
+            sp.GetRequiredService<IJavaPlatformLinkService>(),
+            sp.GetRequiredService<GoogleOAuthService>(),
+            sp.GetRequiredService<GoogleOAuthOptions>(),
+            new HttpClient { Timeout = TimeSpan.FromSeconds(45) },
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<JavaBackedGoogleOAuthService>>()));
         services.AddSingleton<IGoogleFormsAndSheetsService>(sp => new GoogleFormsAndSheetsService(
             sp.GetRequiredService<IDbContextFactory<ScholarDbContext>>(),
             sp.GetRequiredService<ICurrentUserContext>(),
@@ -243,7 +262,9 @@ public static class DependencyInjection
             sp.GetRequiredService<IMemoryCacheService>(),
             new HttpClient { Timeout = TimeSpan.FromSeconds(60) },
             sp.GetRequiredService<TimeProvider>(),
-            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<GoogleFormsAndSheetsService>>()));
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<GoogleFormsAndSheetsService>>(),
+            sp.GetRequiredService<JavaIntegrationBackendOptions>(),
+            sp.GetRequiredService<GoogleOAuthOptions>()));
 
         // Phase 9A & 9B: Academic Document Compilation, Professional Formatting, DOCX & PDF Export
         services.AddSingleton<IDocumentExportProfileService, DocumentExportProfileService>();

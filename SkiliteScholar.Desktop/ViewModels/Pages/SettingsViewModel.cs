@@ -39,6 +39,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     private readonly ICloudBillingService _cloudBillingService;
     private readonly IDesktopWorkspaceSyncService _desktopSyncService;
     private readonly IGoogleOAuthService? _googleOAuthService;
+    private readonly IJavaPlatformLinkService? _javaPlatformLinkService;
     private readonly INavigationService _navigationService;
     private readonly IFolderLauncher _folderLauncher;
     private readonly IDialogService _dialogService;
@@ -69,10 +70,12 @@ public sealed partial class SettingsViewModel : PageViewModel
         IApplicationPaths paths,
         ApplicationInfo applicationInfo,
         ILogger<SettingsViewModel> logger,
-        IGoogleOAuthService? googleOAuthService = null)
+        IGoogleOAuthService? googleOAuthService = null,
+        IJavaPlatformLinkService? javaPlatformLinkService = null)
         : base(AppRoutes.Settings)
     {
         _googleOAuthService = googleOAuthService;
+        _javaPlatformLinkService = javaPlatformLinkService;
         _settingsService = settingsService;
         _memoryCacheService = memoryCacheService;
         _diskCacheService = diskCacheService;

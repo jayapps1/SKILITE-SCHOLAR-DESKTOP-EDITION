@@ -138,9 +138,13 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
     [ObservableProperty] public partial bool IsGoogleConnected { get; set; }
     [ObservableProperty] public partial bool IsGoogleAvailable { get; set; }
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(GoogleStatusBadgeText))]
+    [NotifyPropertyChangedFor(nameof(GoogleStatusBadgeText), nameof(CanConnectGoogleDirectly), nameof(IsGoogleAccountLinkingRequired))]
     public partial GoogleIntegrationState GoogleState { get; set; } = GoogleIntegrationState.NotConnected;
     public string GoogleStatusBadgeText => GoogleOAuthOptions.GetDisplayLabel(GoogleState);
+    public bool CanConnectGoogleDirectly => IsGoogleAvailable && !IsGoogleConnected &&
+        GoogleState != GoogleIntegrationState.AccountLinkingRequired &&
+        GoogleState != GoogleIntegrationState.BackendUnavailable;
+    public bool IsGoogleAccountLinkingRequired => GoogleState == GoogleIntegrationState.AccountLinkingRequired;
     [ObservableProperty] public partial string GoogleStatusText { get; set; } = "Google account not connected (optional).";
     [ObservableProperty] public partial string GoogleFormUrlInput { get; set; } = string.Empty;
     [ObservableProperty] public partial bool GoogleExcludePii { get; set; } = true;
@@ -919,6 +923,8 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
         IsGoogleConnected = status.IsConnected;
         GoogleState = status.State;
         GoogleStatusText = status.StatusMessage ?? GoogleOAuthOptions.GetDisplayLabel(status.State);
+        OnPropertyChanged(nameof(CanConnectGoogleDirectly));
+        OnPropertyChanged(nameof(IsGoogleAccountLinkingRequired));
     }
 
     private async Task LoadForActiveWorkspaceAsync()

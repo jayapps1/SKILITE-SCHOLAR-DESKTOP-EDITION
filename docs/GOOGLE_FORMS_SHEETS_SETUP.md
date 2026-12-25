@@ -1,17 +1,41 @@
-# Google Forms & Google Sheets Integration — Managed OAuth Guide
+# Google Forms & Google Sheets Integration — Shared Java Backend & Managed OAuth Guide
 
-Skilite Scholar Desktop Edition uses a **centrally managed Google OAuth 2.0 Desktop Application client** configured by the platform administrator or deployment environment.
+Skilite Scholar Desktop Edition supports two centrally managed OAuth modes so ordinary researchers **never** create Google Cloud projects or enter OAuth credentials:
+
+1. **Shared Java Platform Backend Mode (Recommended — Phase 2B):** Reuses the existing Google Web OAuth client already configured in the Skilite Java backend (`D:\research-assistant-api`, default `http://localhost:8096`). The desktop app never embeds or receives the Java Google Client Secret or Google access/refresh tokens; the Java backend owns OAuth consent, encrypted token storage, refresh, revocation, and authorized Forms/Sheets API reads.
+2. **Direct Managed Desktop OAuth Fallback (Optional — Phase 2A):** If `SKILITE_GOOGLE_OAUTH_CLIENT_ID` is explicitly set in the desktop deployment environment, the desktop app uses native PKCE loopback OAuth directly.
 
 > **Key Security & Usability Principles**
 > - **No Researcher Cloud Setup Required:** Researchers never create Google Cloud projects, enable APIs, enter OAuth Client IDs/Secrets, or import JSON credential files.
-> - **Public Native Desktop Client Model:** A Windows desktop OAuth client is treated as a public client protected by **Authorization Code + PKCE (S256)**, ephemeral loopback redirects (`http://127.0.0.1:<port>/callback/`), and constant-time OAuth `state` validation. Embedded client secrets are never treated as a security boundary and are never displayed in the UI.
-> - **Per-Researcher DPAPI Token Isolation:** Access and refresh tokens are encrypted via **Windows DPAPI** (`ISecureCredentialStore`) per local researcher profile, completely independent of local phone-number + TOTP authentication.
+> - **Zero Secret or Token Exposure to Desktop (Shared Java Mode):** In Shared Java mode, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, and Google access/refresh tokens remain strictly on the Java backend. Desktop stores only an explicit per-researcher Skilite Platform session link in **Windows DPAPI** (`ISecureCredentialStore`), completely independent of local phone-number + TOTP authentication.
+> - **Single-Use OAuth Launch Tickets:** Desktop requests a 120-second single-use launch ticket from `POST /api/v1/integrations/google/desktop/authorize/ticket` and opens the system browser to `/api/v1/integrations/google/desktop/authorize/launch?ticket=...`, reusing the existing Java callback URI without modifying Google Cloud Console redirect URIs.
 > - **Read-Only Minimal Scopes:** Only `openid`, `email`, `forms.body.readonly`, `forms.responses.readonly`, and `spreadsheets.readonly` are requested. Full Google Drive access is never requested.
-> - **Offline Fallback & Data Preservation:** If Google OAuth is not configured or the device is offline, Skilite Scholar displays `"Google integration is currently unavailable. Contact the platform administrator or import an Excel or CSV file instead."` All previously imported questionnaires, datasets, objective mappings, and manuscripts remain accessible offline. Disconnecting Google never deletes imported research data.
+> - **Offline Fallback & Data Preservation:** If the Java backend is unreachable (`Backend unavailable`) or Google OAuth is not configured (`Integration unavailable`), Skilite Scholar remains fully usable offline with Excel/CSV import and manual entry. All previously imported questionnaires, datasets, objective mappings, and manuscripts remain accessible offline. Disconnecting Google or unlinking the Skilite Platform account never deletes imported research data.
 
 ---
 
-## Part A — Platform Administrator / Deployment Configuration
+## Part A — Shared Java Backend Mode (Default when `SKILITE_GOOGLE_OAUTH_CLIENT_ID` is unset)
+
+### 1. Start the Existing Java Backend
+Ensure the Java backend (`D:\research-assistant-api`) is running with its existing Google OAuth environment variables (`GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, and optional `GOOGLE_OAUTH_REDIRECT_URI` defaulting to `http://localhost:8096/api/v1/integrations/google/oauth/callback`):
+
+```powershell
+# Started from IntelliJ IDEA (with existing Google OAuth env vars) or Maven on port 8096
+# Health / availability check (exposes no secrets):
+# GET http://localhost:8096/api/v1/integrations/google/desktop/availability
+```
+
+### 2. Optional Desktop Endpoint Override
+By default, Desktop connects to `http://localhost:8096`. For staging or production deployments, configure an **HTTPS** URL (non-loopback HTTP is rejected automatically):
+
+```powershell
+$env:SKILITE_JAVA_BACKEND_URL = "https://api.skilitescholar.example"
+dotnet run --project SkiliteScholar.Desktop
+```
+
+---
+
+## Part A2 — Optional Direct Managed Desktop OAuth Fallback (Standalone Mode)
 
 ### 1. Create or Select a Google Cloud Project
 1. Open [Google Cloud Console](https://console.cloud.google.com/).
@@ -55,10 +79,11 @@ dotnet run --project SkiliteScholar.Desktop
 
 1. Sign in to your local Skilite Scholar Desktop profile (phone number + TOTP, or Guest for offline work).
 2. Open **Settings → Google Forms & Sheets Integration** (or open **Questionnaires and Data** directly).
-3. Click **Connect Google Account** and approve the read-only Forms and Sheets permissions in your browser.
-4. Click **Test Connection** to verify live Google authentication and granted read-only permissions.
-5. Open **Questionnaires and Data** to import owned or shared Google Forms (`/forms/d/<FORM_ID>/edit`) or Google Sheets (`/spreadsheets/d/<SPREADSHEET_ID>/edit`), preview questions and responses, and use **Refresh Responses** to synchronise new submissions safely.
-6. To revoke access at any time, click **Disconnect** in Settings or the Workbench. Your previously imported questionnaires and datasets remain safely stored offline.
+3. If status displays **Account linking required**, enter your Skilite Platform email and password (plus 6-digit authenticator code if enabled on your platform account) and click **Link Account**.
+4. Click **Connect Google Account** and approve the read-only Forms and Sheets permissions in your browser.
+5. Return to the desktop application and click **Test Connection** to verify live Google authentication and granted read-only permissions.
+6. Open **Questionnaires and Data** to import owned or shared Google Forms (`/forms/d/<FORM_ID>/edit`) or Google Sheets (`/spreadsheets/d/<SPREADSHEET_ID>/edit`), preview questions and responses, and use **Refresh Responses** to synchronise new submissions safely.
+7. To revoke access at any time, click **Disconnect Google** (or **Unlink Platform Account**) in Settings. Your previously imported questionnaires, datasets, and local TOTP profile remain safely stored offline.
 
 ---
 
