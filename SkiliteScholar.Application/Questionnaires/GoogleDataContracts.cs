@@ -37,6 +37,8 @@ public static class GoogleOAuthScopes
 
 /// <summary>
 /// User-facing connection states for the centrally managed Google Forms &amp; Sheets integration.
+/// Distinguishes genuine connectivity failures from missing endpoints, OAuth configuration gaps,
+/// authentication/permission issues, and active verification states.
 /// </summary>
 public enum GoogleIntegrationState
 {
@@ -48,7 +50,12 @@ public enum GoogleIntegrationState
     AccessRevoked = 5,
     ConnectionFailed = 6,
     BackendUnavailable = 7,
-    AccountLinkingRequired = 8
+    AccountLinkingRequired = 8,
+    AwaitingGoogleAuthorization = 9,
+    InsufficientPermissions = 10,
+    IntegrationEndpointUnavailable = 11,
+    NetworkError = 12,
+    VerificationInProgress = 13
 }
 
 /// <summary>
@@ -76,14 +83,19 @@ public sealed class GoogleOAuthOptions
 
     public static string GetDisplayLabel(GoogleIntegrationState state) => state switch
     {
-        GoogleIntegrationState.IntegrationUnavailable => "Integration unavailable",
+        GoogleIntegrationState.IntegrationUnavailable => "OAuth configuration unavailable",
         GoogleIntegrationState.BackendUnavailable => "Backend unavailable",
+        GoogleIntegrationState.IntegrationEndpointUnavailable => "Integration endpoint unavailable",
+        GoogleIntegrationState.NetworkError => "Network error",
         GoogleIntegrationState.AccountLinkingRequired => "Account linking required",
         GoogleIntegrationState.NotConnected => "Not connected",
         GoogleIntegrationState.Connecting => "Connecting",
+        GoogleIntegrationState.AwaitingGoogleAuthorization => "Awaiting Google authorization",
+        GoogleIntegrationState.VerificationInProgress => "Verification in progress",
         GoogleIntegrationState.Connected => "Connected",
-        GoogleIntegrationState.ConnectionExpired => "Connection expired",
-        GoogleIntegrationState.AccessRevoked => "Access revoked",
+        GoogleIntegrationState.ConnectionExpired => "Authorization expired",
+        GoogleIntegrationState.AccessRevoked => "Authorization revoked",
+        GoogleIntegrationState.InsufficientPermissions => "Insufficient permissions",
         GoogleIntegrationState.ConnectionFailed => "Connection failed",
         _ => "Not connected"
     };
@@ -131,6 +143,77 @@ public sealed class JavaIntegrationBackendOptions
         error = "Non-loopback Java integration endpoints must use HTTPS.";
         return false;
     }
+
+    /// <summary>
+    /// Safely combines a validated backend base URI with a relative API path while preventing
+    /// double-slash URLs (e.g. <c>http://localhost:8096//api/v1/...</c>), which Spring Security's
+    /// <c>StrictHttpFirewall</c> rejects before reaching the controller.
+    /// </summary>
+    public static Uri BuildEndpointUri(Uri baseUri, string relativePath)
+    {
+        ArgumentNullException.ThrowIfNull(baseUri);
+        var normalizedBase = baseUri.GetLeftPart(UriPartial.Path).TrimEnd('/');
+        var normalizedPath = (relativePath ?? string.Empty).TrimStart('/');
+        return new Uri($"{normalizedBase}/{normalizedPath}", UriKind.Absolute);
+    }
+
+    /// <summary>
+    /// Returns only the safe scheme, host, and port for user-facing diagnostics (never credentials or query strings).
+    /// </summary>
+    public string GetSafeDisplayAddress() =>
+        TryGetValidatedBaseUri(out var parsed, out _) && parsed is not null
+            ? parsed.GetLeftPart(UriPartial.Authority)
+            : "(invalid backend URL)";
+}
+
+/// <summary>
+/// Sanitized, secret-free diagnostic snapshot for the collapsible Connection Diagnostics panel
+/// and Copy Diagnostics action. Never stores tokens, client secrets, passwords, or auth headers.
+/// </summary>
+public sealed record GoogleConnectionDiagnosticsDto(
+    string ConnectionMode,
+    string ConfiguredBackendAddress,
+    bool IsBackendReachable,
+    bool IsIntegrationEndpointAvailable,
+    bool IsOAuthConfigured,
+    DateTime? LastAttemptUtc,
+    int? LastHttpStatusCode,
+    string? SanitizedErrorDescription,
+    string RecommendedRecoveryAction)
+{
+    public string BuildRedactedDiagnosticReport(GoogleIntegrationState currentState, DateTime? lastVerifiedUtc = null)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("Skilite Scholar Desktop — Google Integration Diagnostics (Redacted)");
+        sb.AppendLine($"Connection Mode: {ConnectionMode}");
+        sb.AppendLine($"Configured Backend Address: {SanitizeText(ConfiguredBackendAddress)}");
+        sb.AppendLine($"Current State: {GoogleOAuthOptions.GetDisplayLabel(currentState)}");
+        sb.AppendLine($"Backend Reachable: {(IsBackendReachable ? "Yes" : "No")}");
+        sb.AppendLine($"Integration Endpoint Available: {(IsIntegrationEndpointAvailable ? "Yes" : "No")}");
+        sb.AppendLine($"OAuth Configured: {(IsOAuthConfigured ? "Yes" : "No")}");
+        sb.AppendLine($"Last Connection Attempt (UTC): {(LastAttemptUtc.HasValue ? LastAttemptUtc.Value.ToString("yyyy-MM-dd HH:mm:ss 'UTC'") : "None")}");
+        sb.AppendLine($"Last Verified Check (UTC): {(lastVerifiedUtc.HasValue ? lastVerifiedUtc.Value.ToString("yyyy-MM-dd HH:mm:ss 'UTC'") : "Not verified yet")}");
+        if (LastHttpStatusCode.HasValue)
+        {
+            sb.AppendLine($"Last HTTP Status: HTTP {LastHttpStatusCode.Value}");
+        }
+        if (!string.IsNullOrWhiteSpace(SanitizedErrorDescription))
+        {
+            sb.AppendLine($"Error Summary: {SanitizeText(SanitizedErrorDescription)}");
+        }
+        sb.AppendLine($"Recommended Action: {SanitizeText(RecommendedRecoveryAction)}");
+        return sb.ToString().TrimEnd();
+    }
+
+    public static string SanitizeText(string? input)
+    {
+        if (string.IsNullOrWhiteSpace(input)) return string.Empty;
+        var clean = System.Text.RegularExpressions.Regex.Replace(
+            input,
+            @"(?i)(bearer\s+[A-Za-z0-9\-._~+/]+=*|authorization\s*[:=]\s*[^\s,;]+|(?:access_token|refresh_token|client_secret|api_key|password|ticket)\s*[:=]\s*[^\s&;,]+)",
+            "[REDACTED]");
+        return clean.Length > 500 ? clean[..500] : clean;
+    }
 }
 
 public sealed record JavaPlatformLinkStatusDto(
@@ -139,7 +222,9 @@ public sealed record JavaPlatformLinkStatusDto(
     bool IsLinked,
     string? LinkedEmail,
     DateTime? AccessTokenExpiresUtc,
-    string? StatusMessage);
+    string? StatusMessage,
+    GoogleIntegrationState? FailureState = null,
+    GoogleConnectionDiagnosticsDto? Diagnostics = null);
 
 public sealed record JavaPlatformLinkResult(
     bool Succeeded,
@@ -175,7 +260,21 @@ public sealed record GoogleConnectionStatusDto(
     DateTime? AccessTokenExpiresUtc,
     bool HasRefreshToken,
     string? StatusMessage,
-    GoogleIntegrationState State = GoogleIntegrationState.NotConnected);
+    GoogleIntegrationState State = GoogleIntegrationState.NotConnected,
+    string? ConnectedDisplayName = null,
+    DateTime? LastCheckedUtc = null,
+    GoogleConnectionDiagnosticsDto? Diagnostics = null)
+{
+    public bool IsFormsAuthorized =>
+        IsConnected &&
+        GrantedScopes.Any(s =>
+            s.Equals(GoogleOAuthScopes.FormsBodyReadOnly, StringComparison.OrdinalIgnoreCase) ||
+            s.Equals(GoogleOAuthScopes.FormsResponsesReadOnly, StringComparison.OrdinalIgnoreCase));
+
+    public bool IsSheetsAuthorized =>
+        IsConnected &&
+        GrantedScopes.Any(s => s.Equals(GoogleOAuthScopes.SpreadsheetsReadOnly, StringComparison.OrdinalIgnoreCase));
+}
 
 public sealed record GoogleConnectionTestResult(
     bool Succeeded,

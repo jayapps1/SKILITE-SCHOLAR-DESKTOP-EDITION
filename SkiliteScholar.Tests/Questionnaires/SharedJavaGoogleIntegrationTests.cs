@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -142,7 +143,8 @@ public sealed class SharedJavaGoogleIntegrationTests
 
         var opts = new JavaIntegrationBackendOptions { BaseUrl = "http://localhost:8096" };
         var directOpts = new GoogleOAuthOptions();
-        var failingHttp = new HttpClient(new MockHttpHandler((_, _) => throw new HttpRequestException("Connection refused")));
+        var failingHttp = new HttpClient(new MockHttpHandler((_, _) =>
+            throw new HttpRequestException("Connection refused", new SocketException((int)SocketError.ConnectionRefused))));
 
         var linkSvc = new JavaPlatformLinkService(opts, env.CurrentUser, env.CredStore, failingHttp, env.Clock, NullLogger<JavaPlatformLinkService>.Instance);
         var directSvc = new GoogleOAuthService(directOpts, env.CurrentUser, env.CredStore, failingHttp, env.Clock, NullLogger<GoogleOAuthService>.Instance);
@@ -151,11 +153,82 @@ public sealed class SharedJavaGoogleIntegrationTests
         var status = await oauth.GetConnectionStatusAsync();
         Assert.False(status.IsConnected);
         Assert.Equal(GoogleIntegrationState.BackendUnavailable, status.State);
-        Assert.Contains("unavailable", status.StatusMessage!, StringComparison.OrdinalIgnoreCase);
+        Assert.NotNull(status.Diagnostics);
+        Assert.False(status.Diagnostics!.IsBackendReachable);
 
         var test = await oauth.TestConnectionAsync();
         Assert.False(test.Succeeded);
         Assert.Equal(GoogleIntegrationState.BackendUnavailable, test.ResultingState);
+    }
+
+    [Fact]
+    public async Task ProbeClassifiesMissingEndpointServerErrorOAuthUnconfiguredNetworkErrorAndNeverSendsDoubleSlash()
+    {
+        using var env = new TestEnv();
+        await env.RegisterAndCreateWorkspaceAsync("+233240001009", "Diag Researcher");
+
+        var opts = new JavaIntegrationBackendOptions { BaseUrl = "http://localhost:8096" };
+        var directOpts = new GoogleOAuthOptions();
+        var requestedUris = new List<string>();
+        var mode = "404";
+
+        var http = new HttpClient(new MockHttpHandler((req, _) =>
+        {
+            requestedUris.Add(req.RequestUri!.AbsoluteUri);
+            return mode switch
+            {
+                "404" => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)),
+                "500" => Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)),
+                "unconfigured" => Task.FromResult(JsonResponse(HttpStatusCode.OK, new { available = true, configured = false })),
+                "network" => throw new HttpRequestException("TLS handshake failed"),
+                _ => Task.FromResult(JsonResponse(HttpStatusCode.OK, new { available = true, configured = true }))
+            };
+        }));
+
+        var linkSvc = new JavaPlatformLinkService(opts, env.CurrentUser, env.CredStore, http, env.Clock, NullLogger<JavaPlatformLinkService>.Instance);
+        var directSvc = new GoogleOAuthService(directOpts, env.CurrentUser, env.CredStore, http, env.Clock, NullLogger<GoogleOAuthService>.Instance);
+        var oauth = new JavaBackedGoogleOAuthService(opts, linkSvc, directSvc, directOpts, http, env.Clock, NullLogger<JavaBackedGoogleOAuthService>.Instance);
+
+        // 1. Running backend missing desktop endpoint (HTTP 404) -> IntegrationEndpointUnavailable (NOT BackendUnavailable!)
+        mode = "404";
+        var s404 = await oauth.GetConnectionStatusAsync();
+        Assert.Equal(GoogleIntegrationState.IntegrationEndpointUnavailable, s404.State);
+        Assert.True(s404.Diagnostics!.IsBackendReachable);
+        Assert.False(s404.Diagnostics.IsIntegrationEndpointAvailable);
+        Assert.Equal(404, s404.Diagnostics.LastHttpStatusCode);
+
+        // 2. Running backend returning HTTP 500 -> ConnectionFailed (NOT BackendUnavailable!)
+        mode = "500";
+        var s500 = await oauth.GetConnectionStatusAsync();
+        Assert.Equal(GoogleIntegrationState.ConnectionFailed, s500.State);
+        Assert.True(s500.Diagnostics!.IsBackendReachable);
+
+        // 3. Running backend with configured=false -> IntegrationUnavailable (OAuth configuration unavailable)
+        mode = "unconfigured";
+        var sUnconf = await oauth.GetConnectionStatusAsync();
+        Assert.Equal(GoogleIntegrationState.IntegrationUnavailable, sUnconf.State);
+        Assert.True(sUnconf.Diagnostics!.IsIntegrationEndpointAvailable);
+        Assert.False(sUnconf.Diagnostics.IsOAuthConfigured);
+
+        // 4. Generic network/TLS error -> NetworkError
+        mode = "network";
+        var sNet = await oauth.GetConnectionStatusAsync();
+        Assert.Equal(GoogleIntegrationState.NetworkError, sNet.State);
+
+        // 5. Verify EVERY request URI had single slash (never //api/v1/...)
+        Assert.NotEmpty(requestedUris);
+        Assert.All(requestedUris, u => Assert.DoesNotContain("//api/", u, StringComparison.Ordinal));
+
+        // 6. Verify diagnostic report redacts secrets/tokens
+        var diag = new GoogleConnectionDiagnosticsDto(
+            "Shared Java Platform Backend", "http://localhost:8096", true, true, true, env.Clock.GetUtcNow().UtcDateTime, 401,
+            "Failed with Bearer secret-jwt-123 and client_secret=abc and refresh_token=xyz",
+            "Re-link account");
+        var report = diag.BuildRedactedDiagnosticReport(GoogleIntegrationState.ConnectionFailed);
+        Assert.DoesNotContain("secret-jwt-123", report);
+        Assert.DoesNotContain("client_secret=abc", report);
+        Assert.DoesNotContain("refresh_token=xyz", report);
+        Assert.Contains("[REDACTED]", report);
     }
 
     [Fact]

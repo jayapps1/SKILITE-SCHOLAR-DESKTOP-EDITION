@@ -710,7 +710,7 @@
                 </StackPanel>
             </Border>
 
-            <!-- Google Forms & Sheets Integration (Centrally Managed OAuth) -->
+            <!-- Google Workspace Integration (Forms & Sheets) -->
             <Border Style="{StaticResource Card}" Margin="0,0,0,20">
                 <StackPanel>
                     <Grid Margin="0,0,0,6">
@@ -718,26 +718,83 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Style="{StaticResource Text.CardTitle}" Text="Google Forms &amp; Sheets Integration" VerticalAlignment="Center" />
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border Background="{DynamicResource Brush.AccentSoft}" CornerRadius="6" Padding="7,4" Margin="0,0,10,0" VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE753;" FontSize="15" Foreground="{DynamicResource Brush.Accent}" />
+                            </Border>
+                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Google Workspace Integration" VerticalAlignment="Center" />
+                        </StackPanel>
                         <Border Grid.Column="1" Style="{StaticResource Badge.Info}" VerticalAlignment="Center">
                             <TextBlock Text="{Binding GoogleStatusBadgeText}" FontWeight="SemiBold" />
                         </Border>
                     </Grid>
                     <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,12" TextWrapping="Wrap"
-                               Text="Connect your Google account with read-only permissions to import authorised Google Forms and Google Sheets into Questionnaires &amp; Data. Local TOTP sign-in and previously imported offline datasets are never affected." />
+                               Text="Connect your Google account directly from Settings with read-only permissions to import authorised Google Forms and Google Sheets into Questionnaires &amp; Data." />
 
+                    <ProgressBar IsIndeterminate="True" Height="3" Margin="0,0,0,10"
+                                 Visibility="{Binding IsGoogleBusy, Converter={StaticResource BoolToVisibility}}" />
+
+                    <!-- Service Capability Cards: Google Forms & Google Sheets -->
+                    <controls:ResponsiveUniformGrid MinItemWidth="240" MaxColumns="2" Spacing="12" Margin="0,0,0,12">
+                        <Border Style="{StaticResource Panel.Inset}">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Style="{StaticResource Icon}" Text="&#xE8A5;" FontSize="14" Foreground="{DynamicResource Brush.Accent}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                        <TextBlock Style="{StaticResource Text.BodyStrong}" Text="Google Forms" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1" Style="{StaticResource Text.Caption}" FontWeight="SemiBold" Text="{Binding GoogleFormsStatusText}" VerticalAlignment="Center" />
+                                </Grid>
+                                <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap"
+                                           Text="Read-only import of authorised survey structures, questions, and collected responses." />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Panel.Inset}">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Style="{StaticResource Icon}" Text="&#xE80A;" FontSize="14" Foreground="{DynamicResource Brush.Success}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                        <TextBlock Style="{StaticResource Text.BodyStrong}" Text="Google Sheets" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1" Style="{StaticResource Text.Caption}" FontWeight="SemiBold" Text="{Binding GoogleSheetsStatusText}" VerticalAlignment="Center" />
+                                </Grid>
+                                <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap"
+                                           Text="Read-only import of authorised spreadsheets and worksheet tabs without executing scripts or formulas." />
+                            </StackPanel>
+                        </Border>
+                    </controls:ResponsiveUniformGrid>
+
+                    <!-- Live Status & Account Summary -->
                     <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,12">
                         <StackPanel>
                             <TextBlock Style="{StaticResource Text.Body}" Text="{Binding GoogleStatusMessage}" TextWrapping="Wrap" />
-                            <TextBlock Style="{StaticResource Text.Caption}" Margin="0,4,0,0"
+                            <controls:ResponsiveUniformGrid MinItemWidth="210" MaxColumns="2" Spacing="10" Margin="0,8,0,0"
+                                                            Visibility="{Binding IsGoogleConnected, Converter={StaticResource BoolToVisibility}}">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Authorized Google Account" />
+                                    <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding GoogleConnectedEmail}" TextWrapping="Wrap" />
+                                    <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding GoogleConnectedDisplayName}"
+                                               Visibility="{Binding GoogleConnectedDisplayName, Converter={StaticResource NullToVisibility}}" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Last Verified Connection Check" />
+                                    <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding GoogleLastVerifiedText}" />
+                                    <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding GooglePermissionsSummary}"
+                                               Visibility="{Binding GooglePermissionsSummary, Converter={StaticResource NullToVisibility}}" />
+                                </StackPanel>
+                            </controls:ResponsiveUniformGrid>
+                            <TextBlock Style="{StaticResource Text.Caption}" Margin="0,6,0,0"
                                        Text="{Binding LinkedPlatformEmail, StringFormat='Linked Skilite Platform account: {0}'}"
                                        Visibility="{Binding LinkedPlatformEmail, Converter={StaticResource NullToVisibility}}" />
-                            <TextBlock Style="{StaticResource Text.Caption}" Margin="0,2,0,0"
-                                       Text="{Binding GoogleConnectedEmail, StringFormat='Connected Google account: {0}'}"
-                                       Visibility="{Binding GoogleConnectedEmail, Converter={StaticResource NullToVisibility}}" />
-                            <TextBlock Style="{StaticResource Text.Caption}" Margin="0,2,0,0"
-                                       Text="{Binding GooglePermissionsSummary}"
-                                       Visibility="{Binding GooglePermissionsSummary, Converter={StaticResource NullToVisibility}}" />
                         </StackPanel>
                     </Border>
 
@@ -747,17 +804,19 @@
                         <StackPanel>
                             <TextBlock Style="{StaticResource Text.BodyStrong}" Text="Link Skilite Platform Account" Margin="0,0,0,4" />
                             <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,10" TextWrapping="Wrap"
-                                       Text="Sign in once with your Skilite Platform account to use the shared Google Forms &amp; Sheets integration. Your local TOTP profile and offline workspaces remain unchanged." />
+                                       Text="Sign in once with your Skilite Platform account to use the centrally managed Google Workspace integration. Your local TOTP profile and offline workspaces remain unchanged." />
 
                             <controls:ResponsiveUniformGrid MinItemWidth="220" MaxColumns="2" Spacing="12" Margin="0,0,0,10">
                                 <StackPanel>
                                     <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Skilite Platform Email" />
                                     <TextBox Text="{Binding PlatformLinkEmail, UpdateSourceTrigger=PropertyChanged}"
+                                             IsEnabled="{Binding CanLinkPlatformAccount}"
                                              AutomationProperties.Name="Skilite Platform email" />
                                 </StackPanel>
                                 <StackPanel>
                                     <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Password" />
                                     <PasswordBox x:Name="PlatformLinkPasswordBox" PasswordChanged="PlatformLinkPasswordBox_OnPasswordChanged"
+                                                 IsEnabled="{Binding CanLinkPlatformAccount}"
                                                  Padding="8,6" AutomationProperties.Name="Skilite Platform password" />
                                 </StackPanel>
                             </controls:ResponsiveUniformGrid>
@@ -766,6 +825,7 @@
                                         Visibility="{Binding PlatformLinkRequiresTotp, Converter={StaticResource BoolToVisibility}}">
                                 <TextBlock Style="{StaticResource Text.FieldLabel}" Text="6-digit Authenticator Code (TOTP)" />
                                 <TextBox Text="{Binding PlatformLinkTotpCode, UpdateSourceTrigger=PropertyChanged}"
+                                         IsEnabled="{Binding CanLinkPlatformAccount}"
                                          AutomationProperties.Name="Skilite Platform TOTP code" />
                             </StackPanel>
 
@@ -781,6 +841,7 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- Verification Result Panel -->
                     <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,12"
                             Visibility="{Binding GoogleTestResultSummary, Converter={StaticResource NullToVisibility}}">
                         <StackPanel>
@@ -791,27 +852,79 @@
                         </StackPanel>
                     </Border>
 
-                    <WrapPanel>
+                    <!-- Primary Action Bar -->
+                    <WrapPanel Margin="0,0,0,10">
                         <Button Style="{StaticResource Button.Primary}" Content="Connect Google Account" Margin="0,0,8,6"
                                 Command="{Binding ConnectGoogleAccountCommand}"
                                 Visibility="{Binding CanConnectGoogle, Converter={StaticResource BoolToVisibility}}" />
+                        <Button Style="{StaticResource Button.Primary}" Content="Retry Connection" Margin="0,0,8,6"
+                                Command="{Binding RefreshGoogleStatusCommand}"
+                                Visibility="{Binding CanRetryGoogleConnection, Converter={StaticResource BoolToVisibility}}" />
                         <Button Style="{StaticResource Button.Primary}" Content="Test Connection" Margin="0,0,8,6"
                                 Command="{Binding TestGoogleConnectionCommand}"
                                 Visibility="{Binding CanTestGoogleConnection, Converter={StaticResource BoolToVisibility}}" />
-                        <Button Style="{StaticResource Button.Secondary}" Content="Reconnect" Margin="0,0,8,6"
+                        <Button Style="{StaticResource Button.Secondary}" Content="Refresh Status" Margin="0,0,8,6"
+                                Command="{Binding RefreshGoogleStatusCommand}"
+                                IsEnabled="{Binding CanRefreshGoogleStatus}" />
+                        <Button Style="{StaticResource Button.Secondary}" Content="Reconnect Account" Margin="0,0,8,6"
                                 Command="{Binding ConnectGoogleAccountCommand}"
                                 Visibility="{Binding CanReconnectGoogle, Converter={StaticResource BoolToVisibility}}" />
-                        <Button Style="{StaticResource Button.Secondary}" Content="Disconnect Google" Margin="0,0,8,6"
+                        <Button Style="{StaticResource Button.Secondary}" Content="Disconnect Account" Margin="0,0,8,6"
                                 Command="{Binding DisconnectGoogleAccountCommand}"
                                 Visibility="{Binding CanDisconnectGoogle, Converter={StaticResource BoolToVisibility}}" />
                         <Button Style="{StaticResource Button.Secondary}" Content="Unlink Platform Account" Margin="0,0,8,6"
                                 Command="{Binding UnlinkPlatformAccountCommand}"
                                 Visibility="{Binding CanUnlinkPlatformAccount, Converter={StaticResource BoolToVisibility}}" />
-                        <Button Style="{StaticResource Button.Secondary}" Content="Refresh Status" Margin="0,0,8,6"
-                                Command="{Binding RefreshGoogleStatusCommand}" />
                         <Button Style="{StaticResource Button.Secondary}" Content="Open Questionnaires &amp; Data" Margin="0,0,0,6"
                                 Command="{Binding OpenQuestionnairesWorkbenchCommand}" />
                     </WrapPanel>
+
+                    <!-- Privacy & Read-Only Security Explanation -->
+                    <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,0,0,10"
+                               Text="Privacy &amp; Security: Skilite Scholar requests minimal read-only Google Forms and Google Sheets permissions only (never full Google Drive access and never modifies your Google files). Local phone-number + TOTP sign-in stays completely independent, researcher profiles are isolated, and disconnecting Google never deletes previously imported offline datasets." />
+
+                    <!-- Collapsible Sanitized Connection Diagnostics -->
+                    <Expander Header="Connection Diagnostics" IsExpanded="False" Padding="0,6,0,0">
+                        <Border Style="{StaticResource Panel.Inset}" Margin="0,8,0,0">
+                            <StackPanel>
+                                <controls:ResponsiveUniformGrid MinItemWidth="210" MaxColumns="2" Spacing="10" Margin="0,0,0,10">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Configured Backend Address" />
+                                        <TextBlock Style="{StaticResource Text.Body}" FontFamily="{StaticResource Font.Mono}" Text="{Binding DiagnosticBackendAddress}" />
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Integration Mode" />
+                                        <TextBlock Style="{StaticResource Text.Body}" Text="{Binding DiagnosticConnectionMode}" />
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Backend Reachability" />
+                                        <TextBlock Style="{StaticResource Text.Body}" Text="{Binding DiagnosticBackendReachability}" />
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Integration Service Availability" />
+                                        <TextBlock Style="{StaticResource Text.Body}" Text="{Binding DiagnosticEndpointAvailability}" />
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="OAuth Configuration" />
+                                        <TextBlock Style="{StaticResource Text.Body}" Text="{Binding DiagnosticOAuthConfigStatus}" />
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Last Connection Attempt" />
+                                        <TextBlock Style="{StaticResource Text.Body}" Text="{Binding DiagnosticLastAttemptText}" />
+                                    </StackPanel>
+                                </controls:ResponsiveUniformGrid>
+
+                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Sanitized Error Summary" />
+                                <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding DiagnosticSanitizedError}" TextWrapping="Wrap" Margin="0,0,0,8" />
+
+                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Recommended Recovery Action" />
+                                <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding DiagnosticRecoveryAction}" TextWrapping="Wrap" Margin="0,0,0,10" />
+
+                                <Button Style="{StaticResource Button.Secondary}" Content="Copy Diagnostics (Redacted)" HorizontalAlignment="Left"
+                                        Command="{Binding CopyGoogleDiagnosticsCommand}" />
+                            </StackPanel>
+                        </Border>
+                    </Expander>
                 </StackPanel>
             </Border>
 

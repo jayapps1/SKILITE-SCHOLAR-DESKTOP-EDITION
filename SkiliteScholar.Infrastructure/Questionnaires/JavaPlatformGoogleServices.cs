@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -37,47 +38,80 @@ public sealed class JavaPlatformLinkService(
         DateTime ExpiresUtc,
         string? LinkedEmail);
 
+    private const string ConnectionModeLabel = "Shared Java Platform Backend";
+
+    internal sealed record BackendProbeResult(
+        bool IsBackendReachable,
+        bool IsEndpointAvailable,
+        bool IsGoogleConfigured,
+        GoogleIntegrationState? FailureState,
+        int? HttpStatusCode,
+        string? SanitizedError,
+        string UserMessage,
+        string RecoveryAction);
+
     public async Task<JavaPlatformLinkStatusDto> GetLinkStatusAsync(CancellationToken cancellationToken = default)
     {
+        var utcNow = timeProvider.GetUtcNow().UtcDateTime;
         if (!options.TryGetValidatedBaseUri(out var baseUri, out var uriErr))
         {
-            return new JavaPlatformLinkStatusDto(false, false, false, null, null, uriErr);
+            var diag = new GoogleConnectionDiagnosticsDto(
+                ConnectionModeLabel, options.GetSafeDisplayAddress(), false, false, false, utcNow, null,
+                uriErr, "Configure a valid HTTPS URL (or http://localhost:8096 for local development) in SKILITE_JAVA_BACKEND_URL.");
+            return new JavaPlatformLinkStatusDto(false, false, false, null, null, uriErr, GoogleIntegrationState.ConnectionFailed, diag);
         }
 
-        var (reachable, googleConfigured) = await ProbeBackendAvailabilityAsync(baseUri!, cancellationToken).ConfigureAwait(false);
-        if (!reachable)
+        var probe = await ProbeBackendAvailabilityAsync(baseUri!, cancellationToken).ConfigureAwait(false);
+        var diagnostics = new GoogleConnectionDiagnosticsDto(
+            ConnectionModeLabel,
+            options.GetSafeDisplayAddress(),
+            probe.IsBackendReachable,
+            probe.IsEndpointAvailable,
+            probe.IsGoogleConfigured,
+            utcNow,
+            probe.HttpStatusCode,
+            probe.SanitizedError,
+            probe.RecoveryAction);
+
+        if (!probe.IsBackendReachable || !probe.IsEndpointAvailable)
         {
             return new JavaPlatformLinkStatusDto(
-                IsBackendReachable: false,
+                IsBackendReachable: probe.IsBackendReachable,
                 IsGoogleConfiguredOnBackend: false,
                 IsLinked: false,
                 LinkedEmail: null,
                 AccessTokenExpiresUtc: null,
-                StatusMessage: "The Skilite Google integration backend is currently unavailable. Previously imported datasets and Excel/CSV imports remain available offline.");
+                StatusMessage: probe.UserMessage,
+                FailureState: probe.FailureState ?? GoogleIntegrationState.BackendUnavailable,
+                Diagnostics: diagnostics);
         }
 
         if (!TryGetLocalResearcherId(out var researcherId))
         {
-            return new JavaPlatformLinkStatusDto(true, googleConfigured, false, null, null,
-                "Sign in to your local Skilite Scholar Desktop profile first.");
+            return new JavaPlatformLinkStatusDto(true, probe.IsGoogleConfigured, false, null, null,
+                "Sign in to your local Skilite Scholar Desktop profile first.", null, diagnostics);
         }
 
         var stored = await ReadStoredAsync(researcherId, cancellationToken).ConfigureAwait(false);
         if (stored is null)
         {
-            return new JavaPlatformLinkStatusDto(true, googleConfigured, false, null, null,
-                googleConfigured
+            return new JavaPlatformLinkStatusDto(true, probe.IsGoogleConfigured, false, null, null,
+                probe.IsGoogleConfigured
                     ? "Link your Skilite Platform account to connect Google Forms & Sheets."
-                    : GoogleOAuthOptions.IntegrationUnavailableMessage);
+                    : GoogleOAuthOptions.IntegrationUnavailableMessage,
+                probe.IsGoogleConfigured ? GoogleIntegrationState.AccountLinkingRequired : GoogleIntegrationState.IntegrationUnavailable,
+                diagnostics);
         }
 
         return new JavaPlatformLinkStatusDto(
             IsBackendReachable: true,
-            IsGoogleConfiguredOnBackend: googleConfigured,
+            IsGoogleConfiguredOnBackend: probe.IsGoogleConfigured,
             IsLinked: true,
             LinkedEmail: stored.LinkedEmail,
             AccessTokenExpiresUtc: stored.ExpiresUtc,
-            StatusMessage: $"Linked to Skilite Platform account {stored.LinkedEmail ?? "(verified)"}.");
+            StatusMessage: $"Linked to Skilite Platform account {stored.LinkedEmail ?? "(verified)"}.",
+            FailureState: probe.IsGoogleConfigured ? null : GoogleIntegrationState.IntegrationUnavailable,
+            Diagnostics: diagnostics);
     }
 
     public async Task<JavaPlatformLinkResult> LinkWithCredentialsAsync(
@@ -105,7 +139,8 @@ public sealed class JavaPlatformLinkService(
                 : new { email = email.Trim(), authenticationMethod = "PASSWORD_AND_TOTP", password, totpCode = totpCode.Trim() };
 
             using var content = new StringContent(JsonSerializer.Serialize(payload, JsonOpts), Encoding.UTF8, "application/json");
-            using var resp = await httpClient.PostAsync($"{baseUri}/api/v1/auth/login", content, cancellationToken).ConfigureAwait(false);
+            using var resp = await httpClient.PostAsync(
+                JavaIntegrationBackendOptions.BuildEndpointUri(baseUri!, "/api/v1/auth/login"), content, cancellationToken).ConfigureAwait(false);
             var body = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
             if (!resp.IsSuccessStatusCode)
@@ -182,7 +217,8 @@ public sealed class JavaPlatformLinkService(
         using var content = new StringContent(
             JsonSerializer.Serialize(new { refreshToken = stored.RefreshToken }, JsonOpts),
             Encoding.UTF8, "application/json");
-        using var resp = await httpClient.PostAsync($"{baseUri}/api/v1/auth/refresh", content, cancellationToken).ConfigureAwait(false);
+        using var resp = await httpClient.PostAsync(
+            JavaIntegrationBackendOptions.BuildEndpointUri(baseUri!, "/api/v1/auth/refresh"), content, cancellationToken).ConfigureAwait(false);
         var body = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
         if (!resp.IsSuccessStatusCode)
@@ -222,7 +258,8 @@ public sealed class JavaPlatformLinkService(
                 using var content = new StringContent(
                     JsonSerializer.Serialize(new { refreshToken = stored.RefreshToken }, JsonOpts),
                     Encoding.UTF8, "application/json");
-                await httpClient.PostAsync($"{baseUri}/api/v1/auth/logout", content, cancellationToken).ConfigureAwait(false);
+                await httpClient.PostAsync(
+                    JavaIntegrationBackendOptions.BuildEndpointUri(baseUri!, "/api/v1/auth/logout"), content, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -233,20 +270,97 @@ public sealed class JavaPlatformLinkService(
         await credentialStore.DeleteSecretAsync(researcherId, LinkCredentialKey, cancellationToken).ConfigureAwait(false);
     }
 
-    internal async Task<(bool Reachable, bool GoogleConfigured)> ProbeBackendAvailabilityAsync(Uri baseUri, CancellationToken ct)
+    /// <summary>
+    /// Probes the Java backend's unauthenticated desktop availability endpoint and classifies the exact
+    /// connectivity or HTTP status outcome so running backends with missing endpoints or server errors
+    /// are never mislabeled as "Backend unavailable".
+    /// </summary>
+    internal async Task<BackendProbeResult> ProbeBackendAvailabilityAsync(Uri baseUri, CancellationToken ct)
     {
+        var probeUri = JavaIntegrationBackendOptions.BuildEndpointUri(baseUri, "/api/v1/integrations/google/desktop/availability");
+        var displayAddr = baseUri.GetLeftPart(UriPartial.Authority);
+
         try
         {
-            using var resp = await httpClient.GetAsync($"{baseUri}/api/v1/integrations/google/desktop/availability", ct).ConfigureAwait(false);
-            if (!resp.IsSuccessStatusCode) return (false, false);
-            var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            using var doc = JsonDocument.Parse(body);
-            var configured = doc.RootElement.TryGetProperty("configured", out var c) && c.ValueKind == JsonValueKind.True;
-            return (true, configured);
+            using var resp = await httpClient.GetAsync(probeUri, ct).ConfigureAwait(false);
+            var code = (int)resp.StatusCode;
+
+            if (resp.IsSuccessStatusCode)
+            {
+                var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                try
+                {
+                    using var doc = JsonDocument.Parse(body);
+                    var configured = doc.RootElement.TryGetProperty("configured", out var c) && c.ValueKind == JsonValueKind.True;
+                    return configured
+                        ? new BackendProbeResult(true, true, true, null, code, null,
+                            "Skilite Google integration backend is reachable and configured.",
+                            "Link your Skilite Platform account or connect Google to import Forms and Sheets.")
+                        : new BackendProbeResult(true, true, false, GoogleIntegrationState.IntegrationUnavailable, code,
+                            "Google OAuth environment variables are not configured on the backend.",
+                            GoogleOAuthOptions.IntegrationUnavailableMessage,
+                            "Configure GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET on the Java backend and restart it.");
+                }
+                catch (JsonException ex)
+                {
+                    logger.LogWarning(ex, "Unexpected non-JSON availability response from {Address}", displayAddr);
+                    return new BackendProbeResult(true, false, false, GoogleIntegrationState.IntegrationEndpointUnavailable, code,
+                        "The availability endpoint returned an unexpected response format.",
+                        $"The service at {displayAddr} responded, but did not return valid Google integration metadata.",
+                        "Verify that SKILITE_JAVA_BACKEND_URL points to the Skilite Scholar Java backend on port 8096.");
+                }
+            }
+
+            logger.LogWarning("Google desktop availability probe to {Address} returned HTTP {StatusCode}", displayAddr, code);
+
+            return resp.StatusCode switch
+            {
+                HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed => new BackendProbeResult(
+                    true, false, false, GoogleIntegrationState.IntegrationEndpointUnavailable, code,
+                    $"HTTP {code} from /api/v1/integrations/google/desktop/availability.",
+                    $"The backend at {displayAddr} is running, but the desktop Google integration endpoint was not found (HTTP {code}).",
+                    "Restart or rebuild the Java backend in IntelliJ so the desktop Google integration endpoint is active, then click Retry Connection."),
+                HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => new BackendProbeResult(
+                    true, false, false, GoogleIntegrationState.IntegrationEndpointUnavailable, code,
+                    $"HTTP {code} rejected the public availability probe.",
+                    $"The backend at {displayAddr} is running, but rejected the Google availability check (HTTP {code}).",
+                    "Verify that /api/v1/integrations/google/desktop/availability is permitted in backend security configuration, then click Retry Connection."),
+                _ => new BackendProbeResult(
+                    true, false, false, GoogleIntegrationState.ConnectionFailed, code,
+                    $"Backend returned HTTP {code} during Google availability check.",
+                    $"The backend at {displayAddr} responded with an error (HTTP {code}).",
+                    "Inspect the Java backend logs for details and click Retry Connection.")
+            };
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            return (false, false);
+            throw;
+        }
+        catch (TaskCanceledException)
+        {
+            logger.LogWarning("Google desktop availability probe to {Address} timed out", displayAddr);
+            return new BackendProbeResult(false, false, false, GoogleIntegrationState.NetworkError, null,
+                "Request timed out while contacting the backend.",
+                $"Timed out waiting for a response from {displayAddr}. Previously imported datasets remain available offline.",
+                "Verify the Java backend is responsive and not paused at a debugger breakpoint, then click Retry Connection.");
+        }
+        catch (HttpRequestException ex)
+        {
+            var isRefused = ex.InnerException is SocketException { SocketErrorCode: SocketError.ConnectionRefused };
+            logger.LogWarning(ex, "Google desktop availability probe to {Address} failed (ConnectionRefused={IsRefused})", displayAddr, isRefused);
+
+            if (isRefused)
+            {
+                return new BackendProbeResult(false, false, false, GoogleIntegrationState.BackendUnavailable, null,
+                    $"Connection refused at {displayAddr}.",
+                    $"Could not connect to the Skilite backend at {displayAddr}. Start the Java backend or continue offline with Excel/CSV imports.",
+                    $"Start the Java backend on {displayAddr} (with Google OAuth configured in IntelliJ) and click Retry Connection.");
+            }
+
+            return new BackendProbeResult(false, false, false, GoogleIntegrationState.NetworkError, null,
+                GoogleConnectionDiagnosticsDto.SanitizeText(ex.Message),
+                $"A network or TLS error occurred while contacting {displayAddr}. Previously imported datasets remain available offline.",
+                "Check your local network, firewall, or TLS certificate settings, then click Retry Connection.");
         }
     }
 
@@ -305,13 +419,17 @@ public sealed class JavaBackedGoogleOAuthService(
             return await directFallbackOAuth.GetConnectionStatusAsync(cancellationToken).ConfigureAwait(false);
         }
 
+        var utcNow = timeProvider.GetUtcNow().UtcDateTime;
         if (!backendOptions.TryGetValidatedBaseUri(out var baseUri, out var uriErr))
         {
-            return new GoogleConnectionStatusDto(false, false, null, [], null, false, uriErr, GoogleIntegrationState.IntegrationUnavailable);
+            var diag = new GoogleConnectionDiagnosticsDto(
+                "Shared Java Platform Backend", backendOptions.GetSafeDisplayAddress(), false, false, false, utcNow, null,
+                uriErr, "Configure a valid HTTPS URL (or http://localhost:8096 for local development) in SKILITE_JAVA_BACKEND_URL.");
+            return new GoogleConnectionStatusDto(false, false, null, [], null, false, uriErr, GoogleIntegrationState.ConnectionFailed, null, utcNow, diag);
         }
 
         var linkStatus = await platformLink.GetLinkStatusAsync(cancellationToken).ConfigureAwait(false);
-        if (!linkStatus.IsBackendReachable)
+        if (!linkStatus.IsBackendReachable || linkStatus.FailureState == GoogleIntegrationState.IntegrationEndpointUnavailable || linkStatus.FailureState == GoogleIntegrationState.NetworkError || linkStatus.FailureState == GoogleIntegrationState.ConnectionFailed)
         {
             return new GoogleConnectionStatusDto(
                 IsClientConfigured: false,
@@ -321,7 +439,10 @@ public sealed class JavaBackedGoogleOAuthService(
                 AccessTokenExpiresUtc: null,
                 HasRefreshToken: false,
                 StatusMessage: linkStatus.StatusMessage,
-                State: GoogleIntegrationState.BackendUnavailable);
+                State: linkStatus.FailureState ?? GoogleIntegrationState.BackendUnavailable,
+                ConnectedDisplayName: null,
+                LastCheckedUtc: utcNow,
+                Diagnostics: linkStatus.Diagnostics);
         }
 
         if (!linkStatus.IsGoogleConfiguredOnBackend)
@@ -334,7 +455,10 @@ public sealed class JavaBackedGoogleOAuthService(
                 AccessTokenExpiresUtc: null,
                 HasRefreshToken: false,
                 StatusMessage: GoogleOAuthOptions.IntegrationUnavailableMessage,
-                State: GoogleIntegrationState.IntegrationUnavailable);
+                State: GoogleIntegrationState.IntegrationUnavailable,
+                ConnectedDisplayName: null,
+                LastCheckedUtc: utcNow,
+                Diagnostics: linkStatus.Diagnostics);
         }
 
         if (!linkStatus.IsLinked)
@@ -347,13 +471,16 @@ public sealed class JavaBackedGoogleOAuthService(
                 AccessTokenExpiresUtc: null,
                 HasRefreshToken: false,
                 StatusMessage: "Link your Skilite Platform account to connect Google Forms & Sheets.",
-                State: GoogleIntegrationState.AccountLinkingRequired);
+                State: GoogleIntegrationState.AccountLinkingRequired,
+                ConnectedDisplayName: null,
+                LastCheckedUtc: utcNow,
+                Diagnostics: linkStatus.Diagnostics);
         }
 
         try
         {
             var jwt = await platformLink.GetValidPlatformAccessTokenAsync(cancellationToken).ConfigureAwait(false);
-            using var req = new HttpRequestMessage(HttpMethod.Get, $"{baseUri}/api/v1/integrations/google");
+            using var req = new HttpRequestMessage(HttpMethod.Get, JavaIntegrationBackendOptions.BuildEndpointUri(baseUri!, "/api/v1/integrations/google"));
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
             using var resp = await httpClient.SendAsync(req, cancellationToken).ConfigureAwait(false);
 
@@ -361,14 +488,28 @@ public sealed class JavaBackedGoogleOAuthService(
             {
                 return new GoogleConnectionStatusDto(true, false, null, [], null, false,
                     "Your Skilite Platform link expired. Re-link your account to continue.",
-                    GoogleIntegrationState.AccountLinkingRequired);
+                    GoogleIntegrationState.AccountLinkingRequired, null, utcNow, linkStatus.Diagnostics);
+            }
+
+            if (resp.StatusCode == HttpStatusCode.Forbidden)
+            {
+                return new GoogleConnectionStatusDto(true, false, null, [], null, false,
+                    "Your linked Skilite Platform account does not have permission to access Google integration.",
+                    GoogleIntegrationState.InsufficientPermissions, null, utcNow, linkStatus.Diagnostics);
+            }
+
+            if (resp.StatusCode == HttpStatusCode.NotFound)
+            {
+                return new GoogleConnectionStatusDto(false, false, null, [], null, false,
+                    "Google integration status endpoint was not found on the backend (HTTP 404).",
+                    GoogleIntegrationState.IntegrationEndpointUnavailable, null, utcNow, linkStatus.Diagnostics);
             }
 
             if (!resp.IsSuccessStatusCode)
             {
                 return new GoogleConnectionStatusDto(true, false, null, [], null, false,
                     $"Could not check Google status (HTTP {(int)resp.StatusCode}).",
-                    GoogleIntegrationState.ConnectionFailed);
+                    GoogleIntegrationState.ConnectionFailed, null, utcNow, linkStatus.Diagnostics);
             }
 
             var body = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
@@ -378,19 +519,22 @@ public sealed class JavaBackedGoogleOAuthService(
             if (!configured)
             {
                 return new GoogleConnectionStatusDto(false, false, null, [], null, false,
-                    GoogleOAuthOptions.IntegrationUnavailableMessage, GoogleIntegrationState.IntegrationUnavailable);
+                    GoogleOAuthOptions.IntegrationUnavailableMessage, GoogleIntegrationState.IntegrationUnavailable, null, utcNow, linkStatus.Diagnostics);
             }
 
             if (!root.TryGetProperty("connection", out var conn) || conn.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
             {
                 return new GoogleConnectionStatusDto(true, false, null, [], null, false,
                     "Not connected. Click Connect Google Account to authorise read-only Forms & Sheets access.",
-                    GoogleIntegrationState.NotConnected);
+                    GoogleIntegrationState.NotConnected, null, utcNow, linkStatus.Diagnostics);
             }
 
             var statusStr = conn.TryGetProperty("status", out var st) ? st.GetString() : null;
             var email = conn.TryGetProperty("account_email", out var em) ? em.GetString()
                 : conn.TryGetProperty("accountEmail", out var em2) ? em2.GetString() : null;
+            var displayName = conn.TryGetProperty("account_name", out var dn) ? dn.GetString()
+                : conn.TryGetProperty("accountName", out var dn2) ? dn2.GetString()
+                : conn.TryGetProperty("display_name", out var dn3) ? dn3.GetString() : null;
 
             return statusStr?.ToUpperInvariant() switch
             {
@@ -399,25 +543,39 @@ public sealed class JavaBackedGoogleOAuthService(
                     [GoogleOAuthScopes.FormsBodyReadOnly, GoogleOAuthScopes.FormsResponsesReadOnly, GoogleOAuthScopes.SpreadsheetsReadOnly],
                     null, true,
                     $"Connected as {email ?? "Google account"} via Skilite Platform.",
-                    GoogleIntegrationState.Connected),
+                    GoogleIntegrationState.Connected,
+                    displayName,
+                    utcNow,
+                    linkStatus.Diagnostics),
                 "RECONNECT_REQUIRED" => new GoogleConnectionStatusDto(
                     true, false, email, [], null, false,
-                    "Google access expired or was revoked. Click Reconnect to authorise again.",
-                    GoogleIntegrationState.AccessRevoked),
+                    "Google access expired or was revoked. Click Reconnect Account to authorise again.",
+                    GoogleIntegrationState.AccessRevoked,
+                    displayName,
+                    utcNow,
+                    linkStatus.Diagnostics),
                 _ => new GoogleConnectionStatusDto(
                     true, false, null, [], null, false,
                     "Not connected. Click Connect Google Account to authorise read-only Forms & Sheets access.",
-                    GoogleIntegrationState.NotConnected)
+                    GoogleIntegrationState.NotConnected,
+                    null,
+                    utcNow,
+                    linkStatus.Diagnostics)
             };
         }
         catch (UnauthorizedAccessException ex)
         {
-            return new GoogleConnectionStatusDto(true, false, null, [], null, false, ex.Message, GoogleIntegrationState.AccountLinkingRequired);
+            return new GoogleConnectionStatusDto(true, false, null, [], null, false, ex.Message, GoogleIntegrationState.AccountLinkingRequired, null, utcNow, linkStatus.Diagnostics);
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException ex)
         {
+            var isRefused = ex.InnerException is SocketException { SocketErrorCode: SocketError.ConnectionRefused };
             return new GoogleConnectionStatusDto(false, false, null, [], null, false,
-                "The Skilite Google integration backend is currently unavailable.", GoogleIntegrationState.BackendUnavailable);
+                isRefused
+                    ? "The Skilite Google integration backend is currently unavailable."
+                    : "A network error occurred while checking Google connection status.",
+                isRefused ? GoogleIntegrationState.BackendUnavailable : GoogleIntegrationState.NetworkError,
+                null, utcNow, linkStatus.Diagnostics);
         }
     }
 
@@ -439,7 +597,8 @@ public sealed class JavaBackedGoogleOAuthService(
         {
             var jwt = await platformLink.GetValidPlatformAccessTokenAsync(cancellationToken).ConfigureAwait(false);
 
-            using var ticketReq = new HttpRequestMessage(HttpMethod.Post, $"{baseUri}/api/v1/integrations/google/desktop/authorize/ticket");
+            using var ticketReq = new HttpRequestMessage(HttpMethod.Post,
+                JavaIntegrationBackendOptions.BuildEndpointUri(baseUri!, "/api/v1/integrations/google/desktop/authorize/ticket"));
             ticketReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
             using var ticketResp = await httpClient.SendAsync(ticketReq, cancellationToken).ConfigureAwait(false);
             var ticketBody = await ticketResp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
@@ -523,10 +682,10 @@ public sealed class JavaBackedGoogleOAuthService(
         }
 
         var linkStatus = await platformLink.GetLinkStatusAsync(cancellationToken).ConfigureAwait(false);
-        if (!linkStatus.IsBackendReachable)
+        if (!linkStatus.IsBackendReachable || linkStatus.FailureState == GoogleIntegrationState.IntegrationEndpointUnavailable || linkStatus.FailureState == GoogleIntegrationState.NetworkError || linkStatus.FailureState == GoogleIntegrationState.ConnectionFailed)
         {
-            return new GoogleConnectionTestResult(false, GoogleIntegrationState.BackendUnavailable, false, null, null, [],
-                "Skilite Platform backend is unreachable. Check that the Java backend is running or continue offline with Excel/CSV.", null, utcNow);
+            return new GoogleConnectionTestResult(false, linkStatus.FailureState ?? GoogleIntegrationState.BackendUnavailable, false, null, null, [],
+                linkStatus.StatusMessage ?? "Skilite Platform backend is unreachable. Check that the Java backend is running or continue offline with Excel/CSV.", null, utcNow);
         }
 
         if (!linkStatus.IsGoogleConfiguredOnBackend)
@@ -544,7 +703,8 @@ public sealed class JavaBackedGoogleOAuthService(
         try
         {
             var jwt = await platformLink.GetValidPlatformAccessTokenAsync(cancellationToken).ConfigureAwait(false);
-            using var req = new HttpRequestMessage(HttpMethod.Post, $"{baseUri}/api/v1/integrations/google/desktop/test")
+            using var req = new HttpRequestMessage(HttpMethod.Post,
+                JavaIntegrationBackendOptions.BuildEndpointUri(baseUri!, "/api/v1/integrations/google/desktop/test"))
             {
                 Content = new StringContent(
                     JsonSerializer.Serialize(new { formLink = optionalFormUrlOrId, sheetLink = optionalSpreadsheetUrlOrId }, JsonOpts),
@@ -612,7 +772,8 @@ public sealed class JavaBackedGoogleOAuthService(
         try
         {
             var jwt = await platformLink.GetValidPlatformAccessTokenAsync(cancellationToken).ConfigureAwait(false);
-            using var req = new HttpRequestMessage(HttpMethod.Delete, $"{baseUri}/api/v1/integrations/google");
+            using var req = new HttpRequestMessage(HttpMethod.Delete,
+                JavaIntegrationBackendOptions.BuildEndpointUri(baseUri!, "/api/v1/integrations/google"));
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", jwt);
             await httpClient.SendAsync(req, cancellationToken).ConfigureAwait(false);
             logger.LogInformation("Disconnected Google integration via Skilite Java Platform backend");

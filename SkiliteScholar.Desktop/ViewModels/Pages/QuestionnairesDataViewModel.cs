@@ -142,8 +142,7 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
     public partial GoogleIntegrationState GoogleState { get; set; } = GoogleIntegrationState.NotConnected;
     public string GoogleStatusBadgeText => GoogleOAuthOptions.GetDisplayLabel(GoogleState);
     public bool CanConnectGoogleDirectly => IsGoogleAvailable && !IsGoogleConnected &&
-        GoogleState != GoogleIntegrationState.AccountLinkingRequired &&
-        GoogleState != GoogleIntegrationState.BackendUnavailable;
+        GoogleState == GoogleIntegrationState.NotConnected;
     public bool IsGoogleAccountLinkingRequired => GoogleState == GoogleIntegrationState.AccountLinkingRequired;
     [ObservableProperty] public partial string GoogleStatusText { get; set; } = "Google account not connected (optional).";
     [ObservableProperty] public partial string GoogleFormUrlInput { get; set; } = string.Empty;

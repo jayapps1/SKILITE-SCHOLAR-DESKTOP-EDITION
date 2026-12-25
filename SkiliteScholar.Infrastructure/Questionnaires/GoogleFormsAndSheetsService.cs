@@ -924,7 +924,7 @@ public sealed partial class GoogleFormsAndSheetsService(
     {
         if (UseJavaBackendProxy && javaBackendOptions!.TryGetValidatedBaseUri(out var baseUri, out _))
         {
-            var url = $"{baseUri}/api/v1/integrations/google/desktop/forms/raw?link={Uri.EscapeDataString(formId)}";
+            var url = JavaIntegrationBackendOptions.BuildEndpointUri(baseUri!, $"/api/v1/integrations/google/desktop/forms/raw?link={Uri.EscapeDataString(formId)}").ToString();
             var json = await SendGoogleGetAsync(url, accessToken, ct).ConfigureAwait(false);
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
@@ -946,11 +946,12 @@ public sealed partial class GoogleFormsAndSheetsService(
     {
         if (UseJavaBackendProxy && javaBackendOptions!.TryGetValidatedBaseUri(out var baseUri, out _))
         {
-            var url = $"{baseUri}/api/v1/integrations/google/desktop/sheets/raw?link={Uri.EscapeDataString(spreadsheetId)}&range={Uri.EscapeDataString(effectiveRange)}";
+            var rel = $"/api/v1/integrations/google/desktop/sheets/raw?link={Uri.EscapeDataString(spreadsheetId)}&range={Uri.EscapeDataString(effectiveRange)}";
             if (!string.IsNullOrWhiteSpace(worksheetTitle))
             {
-                url += $"&worksheet={Uri.EscapeDataString(worksheetTitle.Trim())}";
+                rel += $"&worksheet={Uri.EscapeDataString(worksheetTitle.Trim())}";
             }
+            var url = JavaIntegrationBackendOptions.BuildEndpointUri(baseUri!, rel).ToString();
 
             var json = await SendGoogleGetAsync(url, accessToken, ct).ConfigureAwait(false);
             using var doc = JsonDocument.Parse(json);
