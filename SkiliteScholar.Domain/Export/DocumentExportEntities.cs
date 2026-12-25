@@ -185,6 +185,13 @@ public sealed class DocumentExportSnapshot
     public string CitationsSnapshotJson { get; set; } = "[]";
     public string FiguresSnapshotJson { get; set; } = "[]";
     public string TablesSnapshotJson { get; set; } = "[]";
+
+    /// <summary>
+    /// Phase 6 additive baseline storage: retains full original exported section text and structured blocks
+    /// locally in SQLite so genuine three-way comparison can reconstruct the common ancestor without
+    /// bloating the exported DOCX file. Older Phase 5 snapshots have empty string and safely fall back to two-way comparison.
+    /// </summary>
+    public string BaselineFullContentJson { get; set; } = string.Empty;
     public DateTimeOffset CreatedUtc { get; set; } = DateTimeOffset.UtcNow;
 }
 

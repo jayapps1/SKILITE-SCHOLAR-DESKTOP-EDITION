@@ -1319,6 +1319,77 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                     b.ToTable("DocumentFigureAnchors");
                 });
 
+            modelBuilder.Entity("SkiliteScholar.Domain.Export.DocumentComparisonSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("BaselineExportSnapshotId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("BaselineVersionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ComparisonMode")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DecisionsJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DocumentConcurrencyVersionAtComparison")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ExternalFileName")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ExternalFilePath")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ExternalFileSha256")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ResearchDocumentId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ResearcherId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SessionTitle")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SummaryJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("UpdatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "UpdatedUtc");
+
+                    b.ToTable("DocumentComparisonSessions");
+                });
+
             modelBuilder.Entity("SkiliteScholar.Domain.Export.DocumentExportHistoryRecord", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1622,6 +1693,10 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                     b.Property<int>("ActiveTemplateRevision")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("BaselineFullContentJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("CitationStyle")
                         .HasColumnType("INTEGER");
 
@@ -1681,6 +1756,84 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                     b.HasIndex("WorkspaceId", "ExportedFileSha256");
 
                     b.ToTable("DocumentExportSnapshots");
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Export.DocumentMergeHistoryRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("AcceptedCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("AuditSummaryJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("BaselineExportSnapshotId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("CitationWarningCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ComparisonMode")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid?>("ComparisonSessionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DeferredCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ExternalFileName")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ExternalFileSha256")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ManualResolutionCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset>("MergedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("PostMergeDocumentRevision")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid?>("PostMergeVersionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("PreMergeDocumentRevision")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid?>("PreMergeVersionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("RejectedCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("ResearchDocumentId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ResearcherId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("StatisticalWarningCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "MergedUtc");
+
+                    b.ToTable("DocumentMergeHistoryRecords");
                 });
 
             modelBuilder.Entity("SkiliteScholar.Domain.Export.DocumentRoundTripImportRecord", b =>
@@ -1755,6 +1908,83 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                     b.HasIndex("WorkspaceId", "SourceFileSha256");
 
                     b.ToTable("DocumentRoundTripImportRecords");
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Export.SupervisorFeedbackRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Author")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("CommentDateUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CommentText")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ComparisonSessionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ExternalCommentId")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsImportedSupervisorComment")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("LinkedChangeKey")
+                        .HasMaxLength(120)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("LinkedObjectiveId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ParagraphExcerpt")
+                        .IsRequired()
+                        .HasMaxLength(600)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ResearchDocumentId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ResolutionNotes")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SectionHeading")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid?>("TargetSectionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("UpdatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "Status");
+
+                    b.ToTable("SupervisorFeedbackRecords");
                 });
 
             modelBuilder.Entity("SkiliteScholar.Domain.Literature.DocumentTableAnchor", b =>
@@ -4613,6 +4843,15 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("SkiliteScholar.Domain.Export.DocumentComparisonSession", b =>
+                {
+                    b.HasOne("SkiliteScholar.Domain.Workspaces.Workspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("SkiliteScholar.Domain.Export.DocumentExportHistoryRecord", b =>
                 {
                     b.HasOne("SkiliteScholar.Domain.Workspaces.Workspace", null)
@@ -4640,7 +4879,25 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("SkiliteScholar.Domain.Export.DocumentMergeHistoryRecord", b =>
+                {
+                    b.HasOne("SkiliteScholar.Domain.Workspaces.Workspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("SkiliteScholar.Domain.Export.DocumentRoundTripImportRecord", b =>
+                {
+                    b.HasOne("SkiliteScholar.Domain.Workspaces.Workspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Export.SupervisorFeedbackRecord", b =>
                 {
                     b.HasOne("SkiliteScholar.Domain.Workspaces.Workspace", null)
                         .WithMany()

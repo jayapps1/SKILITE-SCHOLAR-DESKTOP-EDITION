@@ -15,7 +15,8 @@ public enum DocumentVersionReason
     SectionReplacement = 4,
     PreRestoreBackup = 5,
     RestoredVersion = 6,
-    WordReimport = 7
+    WordReimport = 7,
+    ThreeWayMerge = 8
 }
 
 public enum ReviewSeverity

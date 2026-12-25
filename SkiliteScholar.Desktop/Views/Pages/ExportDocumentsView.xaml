@@ -443,7 +443,165 @@
                 </Grid>
             </TabItem>
 
-            <!-- TAB 4: Export & Import History -->
+            <!-- TAB 4: Compare & Three-Way Merge + Supervisor Feedback -->
+            <TabItem Header="Compare &amp; Merge">
+                <Grid Margin="0,10,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Top Bar: Comparison Selection, Filtering & Actions -->
+                    <Border Grid.Row="0" Background="{DynamicResource Brush.Surface}"
+                            BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,10">
+                        <StackPanel>
+                            <WrapPanel VerticalAlignment="Center">
+                                <Button Content="Compare with Word (.docx)..." Style="{StaticResource Button.Primary}" Margin="0,0,8,0"
+                                        Command="{Binding BrowseAndCompareWordDocumentCommand}" />
+                                <ComboBox ItemsSource="{Binding ComparisonFilterOptions}" SelectedItem="{Binding SelectedChangeFilter}"
+                                          Width="165" Margin="0,0,6,0" />
+                                <TextBox Text="{Binding ChangeSearchQuery, UpdateSourceTrigger=PropertyChanged}" Width="160" Margin="0,0,6,0" />
+                                <Button Content="Prev" Style="{StaticResource Button.Secondary}" Margin="0,0,4,0" Command="{Binding PreviousComparisonChangeCommand}" />
+                                <Button Content="Next" Style="{StaticResource Button.Secondary}" Margin="0,0,8,0" Command="{Binding NextComparisonChangeCommand}" />
+                                <CheckBox Content="Bulk-accept safe non-conflicting" IsChecked="{Binding BulkAcceptSafeNonConflicting}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <Button Content="Save Session" Style="{StaticResource Button.Secondary}" Margin="0,0,6,0"
+                                        Visibility="{Binding HasActiveComparison, Converter={StaticResource BoolToVisibility}}"
+                                        Command="{Binding SaveComparisonSessionCommand}" />
+                                <Button Content="Preview Merge" Style="{StaticResource Button.Secondary}" Margin="0,0,6,0"
+                                        Visibility="{Binding HasActiveComparison, Converter={StaticResource BoolToVisibility}}"
+                                        Command="{Binding PreviewDocumentMergeCommand}" />
+                                <Button Content="Commit Merge" Style="{StaticResource Button.Primary}"
+                                        Visibility="{Binding HasActiveComparison, Converter={StaticResource BoolToVisibility}}"
+                                        Command="{Binding CommitDocumentMergeCommand}" />
+                            </WrapPanel>
+                            <TextBlock Text="{Binding ComparisonStatusBanner}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Brush.Accent}" Margin="0,8,0,0" />
+                            <TextBlock Text="{Binding ComparisonModeDetail}" FontSize="11" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,2,0,0" />
+                            <TextBlock Text="{Binding MergePreviewSummary}" FontSize="11.5" FontWeight="SemiBold" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Brush.Text.Primary}" Margin="0,4,0,0" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Main Three-Column Workspace: Change List | Side-by-Side & Conflict Editor | Supervisor Feedback -->
+                    <Grid Grid.Row="1">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="280" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="300" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Left: Change List & Saved Sessions -->
+                        <Border Grid.Column="0" Background="{DynamicResource Brush.Surface}"
+                                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,10,0">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Top" Text="Detected Changes" FontWeight="SemiBold" FontSize="13"
+                                           Foreground="{DynamicResource Brush.Text.Primary}" Margin="0,0,0,6" />
+                                <ListBox ItemsSource="{Binding FilteredComparisonChanges}" SelectedItem="{Binding SelectedChangeItem}">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Padding="6" Margin="0,2" CornerRadius="5" Background="{DynamicResource Brush.SurfaceAlt}">
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding ChangeHeader}" FontWeight="SemiBold" FontSize="11" TextWrapping="Wrap"
+                                                               Foreground="{DynamicResource Brush.Text.Primary}" />
+                                                    <TextBlock FontSize="10.5" Foreground="{DynamicResource Brush.Accent}" Margin="0,2,0,0">
+                                                        <Run Text="Decision: " /><Run Text="{Binding Decision, Mode=OneWay}" />
+                                                    </TextBlock>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </DockPanel>
+                        </Border>
+
+                        <!-- Center: Side-by-Side Current vs External + Baseline + Conflict Resolution Editor -->
+                        <Border Grid.Column="1" Background="{DynamicResource Brush.Surface}"
+                                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,10,0">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <StackPanel>
+                                    <TextBlock Text="Side-by-Side Comparison &amp; Conflict Resolution" FontWeight="SemiBold" FontSize="13.5"
+                                               Foreground="{DynamicResource Brush.Text.Primary}" Margin="0,0,0,8" />
+
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Margin="0,0,6,0">
+                                            <TextBlock Text="Current Skilite Manuscript" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text.Secondary}" />
+                                            <TextBox Text="{Binding SelectedChangeItem.Item.CurrentText, Mode=OneWay}" IsReadOnly="True"
+                                                     TextWrapping="Wrap" MinHeight="85" Margin="0,3,0,0" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1">
+                                            <TextBlock Text="External Word Document" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text.Secondary}" />
+                                            <TextBox Text="{Binding SelectedChangeItem.Item.ExternalText, Mode=OneWay}" IsReadOnly="True"
+                                                     TextWrapping="Wrap" MinHeight="85" Margin="0,3,0,0" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <TextBlock Text="Original Export Baseline (Three-Way Ancestor)" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" />
+                                    <TextBox Text="{Binding SelectedChangeItem.Item.BaselineText, Mode=OneWay}" IsReadOnly="True"
+                                             TextWrapping="Wrap" MinHeight="55" Margin="0,3,0,8" />
+
+                                    <TextBlock Text="Resolved Content Editor (Editable)" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text.Primary}" />
+                                    <TextBox Text="{Binding SelectedChangeItem.ManualResolvedText, UpdateSourceTrigger=PropertyChanged}"
+                                             TextWrapping="Wrap" AcceptsReturn="True" MinHeight="85" Margin="0,3,0,8" />
+
+                                    <WrapPanel>
+                                        <Button Content="Keep Current" Style="{StaticResource Button.Secondary}" Margin="0,0,6,6" Command="{Binding KeepCurrentForSelectedChangeCommand}" />
+                                        <Button Content="Accept External" Style="{StaticResource Button.Secondary}" Margin="0,0,6,6" Command="{Binding AcceptExternalForSelectedChangeCommand}" />
+                                        <Button Content="Use Manual Resolution" Style="{StaticResource Button.Primary}" Margin="0,0,6,6" Command="{Binding ApplyManualResolutionForSelectedChangeCommand}" />
+                                        <Button Content="Defer" Style="{StaticResource Button.Secondary}" Margin="0,0,6,6" Command="{Binding DeferSelectedChangeCommand}" />
+                                        <Button Content="AI Suggest Reconciliation" Style="{StaticResource Button.Secondary}" Margin="0,0,0,6" Command="{Binding SuggestAiReconciliationForSelectedCommand}" />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Border>
+
+                        <!-- Right: Supervisor Feedback Panel -->
+                        <Border Grid.Column="2" Background="{DynamicResource Brush.Surface}"
+                                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8" Padding="10">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Content="Copy Summary" Style="{StaticResource Button.Secondary}"
+                                                Command="{Binding CopySupervisorCorrectionSummaryCommand}" />
+                                        <TextBlock Text="Supervisor Feedback" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource Brush.Text.Primary}" />
+                                    </DockPanel>
+                                </StackPanel>
+
+                                <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                                    <TextBlock Text="Feedback Status" FontSize="11" Foreground="{DynamicResource Brush.Text.Secondary}" />
+                                    <ComboBox ItemsSource="{Binding SupervisorFeedbackStatuses}" SelectedItem="{Binding SelectedFeedbackStatus}" Margin="0,2,0,6" />
+                                    <TextBlock Text="Resolution Notes" FontSize="11" Foreground="{DynamicResource Brush.Text.Secondary}" />
+                                    <TextBox Text="{Binding SelectedFeedbackResolutionNotes, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" MinHeight="50" Margin="0,2,0,6" />
+                                    <Button Content="Update Feedback Status" Style="{StaticResource Button.Secondary}" Command="{Binding SaveSupervisorFeedbackUpdateCommand}" />
+                                </StackPanel>
+
+                                <ListBox ItemsSource="{Binding SupervisorFeedbackItems}" SelectedItem="{Binding SelectedFeedbackItem}">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Padding="6" Margin="0,2" CornerRadius="5" Background="{DynamicResource Brush.SurfaceAlt}">
+                                                <StackPanel>
+                                                    <TextBlock FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource Brush.Text.Primary}">
+                                                        <Run Text="{Binding Author, Mode=OneWay}" /><Run Text=" • " /><Run Text="{Binding Status, Mode=OneWay}" />
+                                                    </TextBlock>
+                                                    <TextBlock Text="{Binding CommentText}" TextWrapping="Wrap" FontSize="10.5"
+                                                               Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,2,0,0" />
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </DockPanel>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </TabItem>
+
+            <!-- TAB 5: Export & Import History -->
             <TabItem Header="Export &amp; Import History">
                 <Border Margin="0,10,0,0" Background="{DynamicResource Brush.Surface}"
                         BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8" Padding="12">

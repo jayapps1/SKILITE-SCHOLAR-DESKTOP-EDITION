@@ -100,6 +100,22 @@ public sealed class DocumentExportOrchestrator(
             if (roundTripManifest is not null)
             {
                 var fileSha256 = await ComputeFileSha256Async(finalPath, CancellationToken.None).ConfigureAwait(false);
+                var baselineSections = snapshot.Sections.Select((s, idx) =>
+                {
+                    var paras = s.Blocks
+                        .Where(b => b.BlockType is not ("image" or "table") && b.Runs is { Count: > 0 })
+                        .Select(b => string.Concat(b.Runs!.Select(r => r.Text)).Trim())
+                        .Where(t => !string.IsNullOrWhiteSpace(t))
+                        .ToList();
+                    if (paras.Count == 0 && !string.IsNullOrWhiteSpace(s.PlainText))
+                    {
+                        paras = s.PlainText.Replace("\r\n", "\n").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+                    }
+                    return new ExportBaselineSectionRecord(
+                        s.SectionId, s.ParentSectionId, s.DisplayNumber, s.Title, s.FullHeading,
+                        s.NestingLevel, idx, s.PlainText, paras, s.Blocks);
+                }).ToList();
+
                 var exportSnap = new DocumentExportSnapshot
                 {
                     Id = roundTripManifest.ExportSnapshotId,
@@ -118,6 +134,7 @@ public sealed class DocumentExportOrchestrator(
                     CitationsSnapshotJson = JsonSerializer.Serialize(roundTripManifest.Citations, JsonOpts),
                     FiguresSnapshotJson = JsonSerializer.Serialize(roundTripManifest.Figures, JsonOpts),
                     TablesSnapshotJson = JsonSerializer.Serialize(roundTripManifest.Tables, JsonOpts),
+                    BaselineFullContentJson = JsonSerializer.Serialize(baselineSections, JsonOpts),
                     CreatedUtc = now
                 };
                 await PersistExportSnapshotAsync(exportSnap, CancellationToken.None).ConfigureAwait(false);

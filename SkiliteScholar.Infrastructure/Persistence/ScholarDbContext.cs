@@ -147,6 +147,11 @@ public sealed class ScholarDbContext(DbContextOptions<ScholarDbContext> options)
     public DbSet<DocumentExportSnapshot> DocumentExportSnapshots => Set<DocumentExportSnapshot>();
     public DbSet<DocumentRoundTripImportRecord> DocumentRoundTripImportRecords => Set<DocumentRoundTripImportRecord>();
 
+    // Phase 6: Document Comparison Sessions, Supervisor Feedback & Merge Audit Trail
+    public DbSet<DocumentComparisonSession> DocumentComparisonSessions => Set<DocumentComparisonSession>();
+    public DbSet<SupervisorFeedbackRecord> SupervisorFeedbackRecords => Set<SupervisorFeedbackRecord>();
+    public DbSet<DocumentMergeHistoryRecord> DocumentMergeHistoryRecords => Set<DocumentMergeHistoryRecord>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(ScholarDbContext).Assembly);
@@ -448,6 +453,43 @@ public sealed class ScholarDbContext(DbContextOptions<ScholarDbContext> options)
             b.Property(x => x.TrackedChangesMode).IsRequired().HasMaxLength(40);
             b.HasIndex(x => new { x.WorkspaceId, x.ImportedUtc });
             b.HasIndex(x => new { x.WorkspaceId, x.SourceFileSha256 });
+            b.HasOne<Workspace>().WithMany().HasForeignKey(x => x.WorkspaceId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<DocumentComparisonSession>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.Property(x => x.SessionTitle).IsRequired().HasMaxLength(300);
+            b.Property(x => x.ExternalFilePath).IsRequired().HasMaxLength(1000);
+            b.Property(x => x.ExternalFileName).IsRequired().HasMaxLength(300);
+            b.Property(x => x.ExternalFileSha256).IsRequired().HasMaxLength(128);
+            b.Property(x => x.DecisionsJson).IsRequired();
+            b.Property(x => x.SummaryJson).IsRequired();
+            b.HasIndex(x => new { x.WorkspaceId, x.UpdatedUtc });
+            b.HasOne<Workspace>().WithMany().HasForeignKey(x => x.WorkspaceId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<SupervisorFeedbackRecord>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.Property(x => x.ExternalCommentId).HasMaxLength(80);
+            b.Property(x => x.Author).HasMaxLength(200);
+            b.Property(x => x.SectionHeading).HasMaxLength(300);
+            b.Property(x => x.ParagraphExcerpt).HasMaxLength(600);
+            b.Property(x => x.CommentText).IsRequired().HasMaxLength(4000);
+            b.Property(x => x.ResolutionNotes).HasMaxLength(4000);
+            b.Property(x => x.LinkedChangeKey).HasMaxLength(120);
+            b.HasIndex(x => new { x.WorkspaceId, x.Status });
+            b.HasOne<Workspace>().WithMany().HasForeignKey(x => x.WorkspaceId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<DocumentMergeHistoryRecord>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.Property(x => x.ExternalFileName).IsRequired().HasMaxLength(300);
+            b.Property(x => x.ExternalFileSha256).IsRequired().HasMaxLength(128);
+            b.Property(x => x.AuditSummaryJson).IsRequired();
+            b.HasIndex(x => new { x.WorkspaceId, x.MergedUtc });
             b.HasOne<Workspace>().WithMany().HasForeignKey(x => x.WorkspaceId).OnDelete(DeleteBehavior.Cascade);
         });
     }

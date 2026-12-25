@@ -55,6 +55,7 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
     private readonly IDocumentExportProfileService _profileService;
     private readonly IDocumentExportOrchestrator _orchestrator;
     private readonly IDocxRoundTripService _roundTripService;
+    private readonly IDocumentComparisonService _comparisonService;
     private readonly IResearchDocumentService _documentService;
     private readonly ICurrentUserContext _currentUser;
     private readonly INavigationService _navigationService;
@@ -69,6 +70,7 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
         IDocumentExportProfileService profileService,
         IDocumentExportOrchestrator orchestrator,
         IDocxRoundTripService roundTripService,
+        IDocumentComparisonService comparisonService,
         IResearchDocumentService documentService,
         ICurrentUserContext currentUser,
         INavigationService navigationService,
@@ -81,6 +83,7 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
         _profileService = profileService;
         _orchestrator = orchestrator;
         _roundTripService = roundTripService;
+        _comparisonService = comparisonService;
         _documentService = documentService;
         _currentUser = currentUser;
         _navigationService = navigationService;
@@ -767,6 +770,8 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
         var imports = await _roundTripService.ListImportHistoryAsync(workspaceId, ct);
         WordImportHistory.Clear();
         foreach (var imp in imports) WordImportHistory.Add(imp);
+
+        await RefreshComparisonWorkspaceStateAsync(workspaceId, ct);
     }
 
     private static string SanitizeFileName(string? name)
