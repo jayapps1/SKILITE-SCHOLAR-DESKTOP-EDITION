@@ -227,7 +227,7 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel>
                                     <TextBlock Style="{StaticResource Text.CardTitle}" Text="Local Storage Status" />
-                                    <TextBlock Style="{StaticResource Text.Caption}" Text="SQLite database and local data folders." />
+                                    <TextBlock Style="{StaticResource Text.Caption}" Text="Local research database and workspace folders." />
                                 </StackPanel>
                                 <Border Grid.Column="1" VerticalAlignment="Top">
                                     <Border.Style>

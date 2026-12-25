@@ -2,18 +2,17 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              Background="{DynamicResource Brush.Background}">
-    <Grid Margin="20,16">
+    <Grid Margin="{StaticResource Thickness.PageMargin}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
         <!-- Header & Primary Actions -->
-        <DockPanel Grid.Row="0" Margin="0,0,0,12">
+        <DockPanel Grid.Row="0" Margin="{StaticResource Thickness.SectionMargin}">
             <StackPanel DockPanel.Dock="Left">
-                <TextBlock Text="Academic Document Compilation &amp; Export"
-                           FontSize="20" FontWeight="SemiBold"
-                           Foreground="{DynamicResource Brush.Text.Primary}" />
+                <TextBlock Text="Documents — Export, Import &amp; Compare"
+                           Style="{StaticResource Text.Title}" />
                 <TextBlock FontSize="12.5" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,2,0,0">
                     <Run Text="Active Workspace: " />
                     <Run Text="{Binding WorkspaceTitle, Mode=OneWay}" FontWeight="SemiBold" />
@@ -73,9 +72,10 @@
                                 <TextBlock Text="File Format" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" />
                                 <ComboBox ItemsSource="{Binding ExportFormats}" SelectedItem="{Binding SelectedFormat}" Margin="0,3,0,8" />
 
-                                <TextBlock Text="DOCX Export Mode" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" />
-                                <ComboBox ItemsSource="{Binding DocxExportModes}" SelectedItem="{Binding SelectedDocxExportMode}" Margin="0,3,0,4" />
-                                <TextBlock Text="AcademicSubmission: clean institutional output. EditableResearchDocument: embeds non-sensitive round-trip bookmarks &amp; snapshot for Word reimport."
+                                <TextBlock Text="Word Export Mode" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" />
+                                <ComboBox ItemsSource="{Binding DocxExportModes}" SelectedItem="{Binding SelectedDocxExportMode}"
+                                          AutomationProperties.Name="Word Export Mode" Margin="0,3,0,4" />
+                                <TextBlock Text="Choose clean institutional submission output or an editable research document prepared for Word review and reimport."
                                            FontSize="10.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,8" />
 
                                 <TextBlock Text="Export Scope" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" />
@@ -150,13 +150,13 @@
                             </ListBox>
 
                             <!-- Paper Surface Preview -->
-                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Background="#E2E8F0" Padding="16">
-                                <Border Background="White" BorderBrush="#CBD5E1" BorderThickness="1" Padding="32" MaxWidth="660" HorizontalAlignment="Center">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Background="{DynamicResource Brush.CanvasBackdrop}" Padding="16">
+                                <Border Background="{DynamicResource Brush.PaperSurface}" BorderBrush="{DynamicResource Brush.PaperBorder}" BorderThickness="1" Padding="32" MaxWidth="660" HorizontalAlignment="Center">
                                     <Border.LayoutTransform>
                                         <ScaleTransform ScaleX="{Binding PreviewZoom}" ScaleY="{Binding PreviewZoom}" />
                                     </Border.LayoutTransform>
                                     <TextBox Text="{Binding PreviewPageRenderedText, Mode=OneWay}" IsReadOnly="True"
-                                             BorderThickness="0" Background="Transparent" Foreground="#0F172A"
+                                             BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Brush.PaperText}"
                                              FontFamily="Georgia" FontSize="12.5" TextWrapping="Wrap" />
                                 </Border>
                             </ScrollViewer>
@@ -486,18 +486,38 @@
                     <!-- Main Three-Column Workspace: Change List | Side-by-Side & Conflict Editor | Supervisor Feedback -->
                     <Grid Grid.Row="1">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="280" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="300" />
+                            <ColumnDefinition Width="1.05*" MinWidth="210" MaxWidth="300" />
+                            <ColumnDefinition Width="2.1*" MinWidth="340" />
+                            <ColumnDefinition Width="1.15*" MinWidth="220" MaxWidth="320" />
                         </Grid.ColumnDefinitions>
 
-                        <!-- Left: Change List & Saved Sessions -->
+                        <!-- Left: Change List & Collapsible Saved Sessions -->
                         <Border Grid.Column="0" Background="{DynamicResource Brush.Surface}"
                                 BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,10,0">
                             <DockPanel>
+                                <Expander DockPanel.Dock="Bottom" Header="Saved Comparison Sessions" IsExpanded="False" Margin="0,8,0,0"
+                                          Foreground="{DynamicResource Brush.Text.Primary}">
+                                    <ItemsControl ItemsSource="{Binding SavedComparisonSessions}" MaxHeight="140" Margin="0,4,0,0">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Padding="6" Margin="0,2" CornerRadius="5" Background="{DynamicResource Brush.SurfaceAlt}">
+                                                    <DockPanel>
+                                                        <Button DockPanel.Dock="Right" Content="Resume" Style="{StaticResource Button.Secondary}"
+                                                                Command="{Binding DataContext.ResumeComparisonSessionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                CommandParameter="{Binding}" />
+                                                        <TextBlock Text="{Binding SessionTitle}" FontSize="11" TextTrimming="CharacterEllipsis"
+                                                                   VerticalAlignment="Center" Foreground="{DynamicResource Brush.Text.Primary}" />
+                                                    </DockPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </Expander>
+
                                 <TextBlock DockPanel.Dock="Top" Text="Detected Changes" FontWeight="SemiBold" FontSize="13"
                                            Foreground="{DynamicResource Brush.Text.Primary}" Margin="0,0,0,6" />
-                                <ListBox ItemsSource="{Binding FilteredComparisonChanges}" SelectedItem="{Binding SelectedChangeItem}">
+                                <ListBox ItemsSource="{Binding FilteredComparisonChanges}" SelectedItem="{Binding SelectedChangeItem}"
+                                         AutomationProperties.Name="Detected Document Changes">
                                     <ListBox.ItemTemplate>
                                         <DataTemplate>
                                             <Border Padding="6" Margin="0,2" CornerRadius="5" Background="{DynamicResource Brush.SurfaceAlt}">
@@ -515,7 +535,7 @@
                             </DockPanel>
                         </Border>
 
-                        <!-- Center: Side-by-Side Current vs External + Baseline + Conflict Resolution Editor -->
+                        <!-- Center: Side-by-Side Current vs External + Optional Baseline + Conflict Resolution Editor -->
                         <Border Grid.Column="1" Background="{DynamicResource Brush.Surface}"
                                 BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,10,0">
                             <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -529,20 +549,25 @@
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Grid.Column="0" Margin="0,0,6,0">
-                                            <TextBlock Text="Current Skilite Manuscript" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text.Secondary}" />
+                                            <TextBlock Text="Current Manuscript" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text.Secondary}" />
                                             <TextBox Text="{Binding SelectedChangeItem.Item.CurrentText, Mode=OneWay}" IsReadOnly="True"
+                                                     AutomationProperties.Name="Current Manuscript Text"
                                                      TextWrapping="Wrap" MinHeight="85" Margin="0,3,0,0" />
                                         </StackPanel>
                                         <StackPanel Grid.Column="1">
                                             <TextBlock Text="External Word Document" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text.Secondary}" />
                                             <TextBox Text="{Binding SelectedChangeItem.Item.ExternalText, Mode=OneWay}" IsReadOnly="True"
+                                                     AutomationProperties.Name="External Word Document Text"
                                                      TextWrapping="Wrap" MinHeight="85" Margin="0,3,0,0" />
                                         </StackPanel>
                                     </Grid>
 
-                                    <TextBlock Text="Original Export Baseline (Three-Way Ancestor)" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" />
-                                    <TextBox Text="{Binding SelectedChangeItem.Item.BaselineText, Mode=OneWay}" IsReadOnly="True"
-                                             TextWrapping="Wrap" MinHeight="55" Margin="0,3,0,8" />
+                                    <Expander Header="Show Original Export Baseline (Three-Way Ancestor)" IsExpanded="False" Margin="0,0,0,8"
+                                              Foreground="{DynamicResource Brush.Text.Secondary}">
+                                        <TextBox Text="{Binding SelectedChangeItem.Item.BaselineText, Mode=OneWay}" IsReadOnly="True"
+                                                 AutomationProperties.Name="Original Export Baseline Text"
+                                                 TextWrapping="Wrap" MinHeight="55" Margin="0,4,0,0" />
+                                    </Expander>
 
                                     <TextBlock Text="Resolved Content Editor (Editable)" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Text.Primary}" />
                                     <TextBox Text="{Binding SelectedChangeItem.ManualResolvedText, UpdateSourceTrigger=PropertyChanged}"

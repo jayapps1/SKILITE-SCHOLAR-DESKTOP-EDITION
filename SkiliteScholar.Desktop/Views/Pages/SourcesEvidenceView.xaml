@@ -545,7 +545,7 @@
                                 </Border>
                                 <Border Style="{StaticResource Panel.Inset}">
                                     <StackPanel>
-                                        <TextBlock Style="{StaticResource Text.Caption}" Text="Active SQLite Vectors" />
+                                        <TextBlock Style="{StaticResource Text.Caption}" Text="Indexed Passages" />
                                         <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding KbActiveEmbeddings, StringFormat=N0}" />
                                     </StackPanel>
                                 </Border>

@@ -315,10 +315,10 @@
                              FontFamily="{StaticResource Font.Mono}" FontSize="{DynamicResource FontSize.Caption}"
                              Margin="0,0,0,12" AutomationProperties.Name="Application data directory" />
 
-                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="SQLite database file" />
+                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Local research database file" />
                     <TextBox IsReadOnly="True" Text="{Binding DatabaseFile, Mode=OneWay}"
                              FontFamily="{StaticResource Font.Mono}" FontSize="{DynamicResource FontSize.Caption}"
-                             Margin="0,0,0,12" AutomationProperties.Name="SQLite database file" />
+                             Margin="0,0,0,12" AutomationProperties.Name="Local research database file" />
 
                     <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Log files directory" />
                     <TextBox IsReadOnly="True" Text="{Binding LogsDirectory, Mode=OneWay}"

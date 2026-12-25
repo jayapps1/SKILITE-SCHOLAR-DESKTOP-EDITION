@@ -13,6 +13,7 @@
         <KeyBinding Key="S" Modifiers="Control" Command="{Binding SaveNowCommand}" />
         <KeyBinding Key="F" Modifiers="Control" Command="{Binding ToggleFindReplaceCommand}" />
         <KeyBinding Key="H" Modifiers="Control" Command="{Binding ToggleFindReplaceCommand}" />
+        <KeyBinding Key="F11" Command="{Binding ToggleFocusedWritingModeCommand}" />
     </UserControl.InputBindings>
 
     <UserControl.Resources>
@@ -202,6 +203,12 @@
                                 MinHeight="30" Padding="10,4" Margin="0,0,6,0"
                                 Command="{Binding ToggleRightPanelCommand}"
                                 ToolTip="Toggle AI Draft, template guidance, and saved drafts panel" />
+                        <Button Content="{Binding FocusModeButtonText}"
+                                Style="{StaticResource Button.Secondary}"
+                                MinHeight="30" Padding="10,4" Margin="0,0,6,0"
+                                Command="{Binding ToggleFocusedWritingModeCommand}"
+                                AutomationProperties.Name="Toggle Focused Writing Mode"
+                                ToolTip="Focused writing mode (F11) — temporarily collapses navigation and context panels" />
                         <Button Content="Paper Mode"
                                 Style="{StaticResource Button.Secondary}"
                                 MinHeight="30" Padding="10,4" Margin="0,0,6,0"
@@ -514,7 +521,7 @@
                                 VerticalAlignment="Top"
                                 Width="816"
                                 MinHeight="960"
-                                Background="#FFFFFF"
+                                Background="{DynamicResource Brush.PaperSurface}"
                                 BorderBrush="{DynamicResource Brush.BorderStrong}"
                                 BorderThickness="1"
                                 CornerRadius="4"

@@ -62,4 +62,13 @@
     <SolidColorBrush x:Key="Brush.Overlay" Color="#660F172A" />
     <SolidColorBrush x:Key="Brush.IconTile" Color="#EFF6FF" />
     <SolidColorBrush x:Key="Brush.IconTileForeground" Color="#2563EB" />
+
+    <!-- Academic paper, diagram canvas & comparison diff surfaces -->
+    <SolidColorBrush x:Key="Brush.CanvasBackdrop" Color="#E2E8F0" />
+    <SolidColorBrush x:Key="Brush.PaperSurface" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="Brush.PaperBorder" Color="#CBD5E1" />
+    <SolidColorBrush x:Key="Brush.PaperText" Color="#0F172A" />
+    <SolidColorBrush x:Key="Brush.DiffAddedSubtle" Color="#ECFDF5" />
+    <SolidColorBrush x:Key="Brush.DiffRemovedSubtle" Color="#FEF2F2" />
+    <SolidColorBrush x:Key="Brush.DiffConflictSubtle" Color="#FFFBEB" />
 </ResourceDictionary>

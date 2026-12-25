@@ -435,8 +435,34 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         HasPendingRecovery = false;
     }
 
+    [ObservableProperty] public partial bool IsFocusedWritingMode { get; set; }
+    private bool _preFocusLeftExpanded = true;
+    private bool _preFocusRightExpanded;
+    public string FocusModeButtonText => IsFocusedWritingMode ? "Exit Focus" : "Focus Mode";
+
+    partial void OnIsFocusedWritingModeChanged(bool value) => OnPropertyChanged(nameof(FocusModeButtonText));
+
     [RelayCommand] private void ToggleLeftPanel() => IsLeftPanelExpanded = !IsLeftPanelExpanded;
     [RelayCommand] private void ToggleRightPanel() => IsRightPanelExpanded = !IsRightPanelExpanded;
+
+    [RelayCommand]
+    private void ToggleFocusedWritingMode()
+    {
+        if (!IsFocusedWritingMode)
+        {
+            _preFocusLeftExpanded = IsLeftPanelExpanded;
+            _preFocusRightExpanded = IsRightPanelExpanded;
+            IsLeftPanelExpanded = false;
+            IsRightPanelExpanded = false;
+            IsFocusedWritingMode = true;
+        }
+        else
+        {
+            IsFocusedWritingMode = false;
+            IsLeftPanelExpanded = _preFocusLeftExpanded;
+            IsRightPanelExpanded = _preFocusRightExpanded;
+        }
+    }
     [RelayCommand] private void ToggleFindReplace() => IsFindReplaceOpen = !IsFindReplaceOpen;
     [RelayCommand] private void ZoomIn() => ZoomPercent = Math.Min(200, ZoomPercent + 10);
     [RelayCommand] private void ZoomOut() => ZoomPercent = Math.Max(75, ZoomPercent - 10);

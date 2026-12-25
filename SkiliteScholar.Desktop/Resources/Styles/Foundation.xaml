@@ -29,6 +29,11 @@
     <CornerRadius x:Key="Radius.Control">6</CornerRadius>
     <CornerRadius x:Key="Radius.Card">8</CornerRadius>
 
+    <!-- Standardized layout spacing tokens -->
+    <Thickness x:Key="Thickness.PageMargin">20,16</Thickness>
+    <Thickness x:Key="Thickness.CardPadding">14</Thickness>
+    <Thickness x:Key="Thickness.SectionMargin">0,0,0,12</Thickness>
+
     <!-- Keyboard focus visual shared by all controls. -->
     <Style x:Key="FocusVisual.Default">
         <Setter Property="Control.Template">

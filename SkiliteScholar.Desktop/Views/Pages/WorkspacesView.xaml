@@ -311,7 +311,7 @@
     </ScrollViewer>
 
     <!-- Responsive Modal Dialog for Permanent Workspace Deletion (Fixed Header / Scrollable Body / Fixed Footer) -->
-    <Grid Background="#88000000"
+    <Grid Background="{DynamicResource Brush.Overlay}"
           Visibility="{Binding IsDeletePanelOpen, Converter={StaticResource BoolToVisibility}}">
         <Border Style="{StaticResource Card}" MaxWidth="520" MaxHeight="620" Margin="20" Padding="0"
                 HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -323,7 +323,7 @@
                 </Grid.RowDefinitions>
 
                 <!-- ROW 0: Fixed Header with Close Button -->
-                <Border Grid.Row="0" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1"
+                <Border Grid.Row="0" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,0,1"
                         Padding="20,16,14,12">
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -345,7 +345,7 @@
                               Padding="20,14,20,14">
                     <StackPanel>
                         <!-- Persistent Permanent Data-Loss Warning -->
-                        <TextBlock Style="{StaticResource Text.Body}" Foreground="{DynamicResource Brush.Danger}"
+                        <TextBlock Style="{StaticResource Text.Body}" Foreground="{DynamicResource Brush.ErrorText}"
                                    Text="This action permanently deletes the local workspace, Research Starter, templates, sources, citations, drafts, diagrams, literature matrices, and version history. It cannot be undone."
                                    TextWrapping="Wrap" Margin="0,0,0,12" />
 
@@ -380,14 +380,14 @@
                                  AutomationProperties.Name="Deletion verification input" />
 
                         <!-- Compact Inline Validation Feedback (auto-clears when editing input) -->
-                        <TextBlock Style="{StaticResource Text.Caption}" Foreground="{DynamicResource Brush.Danger}"
+                        <TextBlock Style="{StaticResource Text.Caption}" Foreground="{DynamicResource Brush.ErrorText}"
                                    Text="{Binding DeleteError}" TextWrapping="Wrap" Margin="0,2,0,4"
                                    Visibility="{Binding DeleteError, Converter={StaticResource NullToVisibility}}" />
                     </StackPanel>
                 </ScrollViewer>
 
                 <!-- ROW 2: Fixed Footer (Cancel & Permanently Delete always visible) -->
-                <Border Grid.Row="2" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,1,0,0"
+                <Border Grid.Row="2" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,1,0,0"
                         Padding="20,12,20,14">
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                         <Button Style="{StaticResource Button.Secondary}" Content="Cancel" Padding="14,6" Margin="0,0,8,0"

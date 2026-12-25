@@ -178,19 +178,14 @@ public sealed class Phase10AStabilizationAndAuditTests
             }
         }
 
-        var targetViews = new[]
-        {
-            Path.Combine(desktopDir, "Views", "Pages", "QuestionnairesDataView.xaml"),
-            Path.Combine(desktopDir, "Views", "Pages", "SettingsView.xaml"),
-            Path.Combine(desktopDir, "Views", "Pages", "ResearchAnalysisView.xaml"),
-            Path.Combine(desktopDir, "Views", "Pages", "AiAssistantView.xaml"),
-            Path.Combine(desktopDir, "Views", "Pages", "ExportDocumentsView.xaml")
-        };
+        var viewsDir = Path.Combine(desktopDir, "Views");
+        Assert.True(Directory.Exists(viewsDir));
+        var targetViews = Directory.EnumerateFiles(viewsDir, "*.xaml", SearchOption.AllDirectories).ToList();
+        Assert.True(targetViews.Count >= 20, $"Expected at least 20 XAML views, found {targetViews.Count}.");
 
         var missing = new List<string>();
         foreach (var viewFile in targetViews)
         {
-            Assert.True(File.Exists(viewFile));
             var xaml = File.ReadAllText(viewFile);
             foreach (System.Text.RegularExpressions.Match m in refRegex.Matches(xaml))
             {
@@ -203,5 +198,30 @@ public sealed class Phase10AStabilizationAndAuditTests
         }
 
         Assert.True(missing.Count == 0, "Unregistered XAML resource references found:\n" + string.Join("\n", missing));
+    }
+
+    [Fact]
+    public void LightAndDarkThemeDictionaries_DefineIdenticalResourceKeySets()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "SkiliteScholar.sln")))
+        {
+            dir = dir.Parent;
+        }
+        Assert.NotNull(dir);
+
+        var themesDir = Path.Combine(dir!.FullName, "SkiliteScholar.Desktop", "Resources", "Themes");
+        var lightXaml = File.ReadAllText(Path.Combine(themesDir, "Light.xaml"));
+        var darkXaml = File.ReadAllText(Path.Combine(themesDir, "Dark.xaml"));
+        var keyRegex = new System.Text.RegularExpressions.Regex(@"x:Key=""([^""]+)""");
+
+        var lightKeys = keyRegex.Matches(lightXaml).Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
+        var darkKeys = keyRegex.Matches(darkXaml).Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
+
+        var onlyInLight = lightKeys.Except(darkKeys).ToList();
+        var onlyInDark = darkKeys.Except(lightKeys).ToList();
+
+        Assert.True(onlyInLight.Count == 0 && onlyInDark.Count == 0,
+            $"Theme parity mismatch. Only in Light: [{string.Join(", ", onlyInLight)}]; Only in Dark: [{string.Join(", ", onlyInDark)}]");
     }
 }

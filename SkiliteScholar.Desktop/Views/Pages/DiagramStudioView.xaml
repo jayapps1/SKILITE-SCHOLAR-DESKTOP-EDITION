@@ -102,14 +102,14 @@
                     </Grid.RowDefinitions>
 
                     <!-- Rendered Academic Canvas -->
-                    <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1" CornerRadius="8" Padding="16">
+                    <Border Grid.Row="0" Background="{DynamicResource Brush.PaperSurface}" BorderBrush="{DynamicResource Brush.PaperBorder}" BorderThickness="1" CornerRadius="8" Padding="16">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
                             </Grid.RowDefinitions>
                             <WrapPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
-                                <TextBlock Text="{Binding EditTitle}" FontWeight="SemiBold" FontSize="14" Foreground="#0F172A" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                <TextBlock Text="{Binding EditTitle}" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource Brush.PaperText}" VerticalAlignment="Center" Margin="0,0,12,0" />
                                 <Button Content="-" Style="{StaticResource Button.Secondary}" MinHeight="26" Padding="8,2" Margin="0,0,4,0" Command="{Binding ZoomOutCommand}" />
                                 <Button Style="{StaticResource Button.Secondary}" MinHeight="26" Padding="8,2" Margin="0,0,4,0" Command="{Binding ResetZoomCommand}">
                                     <TextBlock Text="{Binding CanvasZoomPercent, StringFormat={}{0}%}" />
@@ -184,7 +184,7 @@
                                         <ComboBox ItemsSource="{Binding AiActions}" SelectedItem="{Binding SelectedAiAction, Mode=TwoWay}" Margin="0,0,0,6" />
                                         <ComboBox ItemsSource="{Binding ConfiguredProviders}" SelectedItem="{Binding SelectedProviderProfile, Mode=TwoWay}" DisplayMemberPath="ConnectionName" Margin="0,0,0,6" />
                                         <TextBox Text="{Binding AiInstructions, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="48" Margin="0,0,0,6"
-                                                 ToolTip="Optional instructions (e.g., Show Clean Architecture layers with SQLite RAG)" />
+                                                 ToolTip="Optional instructions (e.g., Show Clean Architecture layers with retrieval pipeline)" />
                                         <CheckBox Content="Generate Academic Explanation" IsChecked="{Binding IncludeAcademicExplanation}" FontSize="11.5" Margin="0,0,0,4" />
                                         <CheckBox Content="Authorize External AI Send" IsChecked="{Binding AuthorizeExternalTransmission}" FontSize="11.5" Margin="0,0,0,8" />
                                         <WrapPanel Orientation="Horizontal">
