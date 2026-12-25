@@ -372,12 +372,67 @@ public sealed class Phase7B3BCitationAndRestructureTests
         Assert.Contains("A4 Preview &amp; Exports", xaml, StringComparison.Ordinal);
         Assert.Contains("Evidence &amp; Figures", xaml, StringComparison.Ordinal);
 
-        // Continuous A4 scrolling & editable Final Document Editor bindings
+        // Continuous A4 scrolling & shared rich-text academic document editor bindings (Phase 7B.3C)
         Assert.Contains("ContinuousPreviewPages", xaml, StringComparison.Ordinal);
-        Assert.Contains("SaveFinalDocumentEditsCommand", xaml, StringComparison.Ordinal);
+        Assert.Contains("controls:AcademicRichDocumentEditor x:Name=\"StructureSectionEditor\"", xaml, StringComparison.Ordinal);
+        Assert.Contains("controls:AcademicRichDocumentEditor x:Name=\"FinalDocumentEditor\"", xaml, StringComparison.Ordinal);
+        Assert.Contains("UpdateFinalDocumentCommand", xaml, StringComparison.Ordinal);
+        Assert.Contains("EditDocumentFromPreviewCommand", xaml, StringComparison.Ordinal);
+        Assert.Contains("ExportFinalSubmissionPdfCommand", xaml, StringComparison.Ordinal);
+        Assert.Contains("ConfirmInsertCitationCommand", xaml, StringComparison.Ordinal);
 
         // Zero hardcoded hex colors (theme parity compliance)
         Assert.False(Regex.IsMatch(xaml, @"#[0-9A-Fa-f]{6}\b"), "ExportDocumentsView.xaml must not contain hardcoded hex colors.");
+
+        var editorXamlPath = Path.Combine(repoRoot, "SkiliteScholar.Desktop", "Controls", "AcademicRichDocumentEditor.xaml");
+        Assert.True(File.Exists(editorXamlPath), $"Expected shared AcademicRichDocumentEditor.xaml at {editorXamlPath}");
+        var editorXaml = File.ReadAllText(editorXamlPath);
+        Assert.Contains("RulerCanvas", editorXaml, StringComparison.Ordinal);
+        Assert.Contains("FindReplaceBar", editorXaml, StringComparison.Ordinal);
+        Assert.Contains("NumberedListCombo", editorXaml, StringComparison.Ordinal);
+        Assert.False(Regex.IsMatch(editorXaml, @"#[0-9A-Fa-f]{6}\b"), "AcademicRichDocumentEditor.xaml must not contain hardcoded hex colors.");
+    }
+
+    [Fact]
+    public void BibliographicMetadataExtractor_CleansLiveAttendanceDbTitleVenueAndAuthorSuperscriptDefects()
+    {
+        var cleanedTitle1 = BibliographicMetadataExtractor.CleanExtractedTitle(
+            "(IJACSA) International Journal of Advanced Computer Science and Applications, 75 | P a g e A Students Attendance System Using QR Code");
+        Assert.Equal("A Students Attendance System Using QR Code", cleanedTitle1);
+
+        var cleanedTitle2 = BibliographicMetadataExtractor.CleanExtractedTitle(
+            "I.J. Information Engineering and Electronic Business, 2024, 4, 93-104 DOI: 10.5815/ijieeb.2024.04.06 Integrating QR Code to e-Class System");
+        Assert.Equal("Integrating QR Code to e-Class System", cleanedTitle2);
+
+        var cleanedTitle3 = BibliographicMetadataExtractor.CleanExtractedTitle(
+            "View of Student’s Attendance System Using QR Code");
+        Assert.Equal("Student’s Attendance System Using QR Code", cleanedTitle3);
+
+        var cleanedVenue = BibliographicMetadataExtractor.CleanExtractedVenue(
+            "COGITO Smart Journal – Vol. 10, No. 1, June 2024. P-ISSN: 2541-2221, E-ISSN: 2477-8079ISSN1978-1520 ◼ 221");
+        Assert.Equal("COGITO Smart Journal", cleanedVenue);
+
+        var cleanedAuthors = BibliographicMetadataExtractor.StripAffiliationSuperscripts(
+            "Dwi Sunaryonoa, Joko Siswantorob, Radityo Anggoroa");
+        Assert.Equal("Dwi Sunaryono, Joko Siswantoro, Radityo Anggoro", cleanedAuthors);
+    }
+
+    [Fact]
+    public void ExpandInlineMarkdownRuns_ConvertsLeakedMarkdownBoldAndItalic_WhilePreservingCitationAnchors()
+    {
+        var anchorId = Guid.NewGuid();
+        var runs = new List<StructuredInlineRun>
+        {
+            new("1. **To investigate** existing *attendance* workflows "),
+            new("(Mensah & Boateng, 2024)", CitationAnchorId: anchorId)
+        };
+
+        var expanded = AcademicDocumentCompiler.ExpandInlineMarkdownRuns(runs);
+
+        Assert.Contains(expanded, r => r.Text == "To investigate" && r.Bold);
+        Assert.Contains(expanded, r => r.Text == "attendance" && r.Italic);
+        Assert.Single(expanded, r => r.CitationAnchorId == anchorId && r.Text == "(Mensah & Boateng, 2024)");
+        Assert.DoesNotContain(expanded, r => r.Text.Contains("**", StringComparison.Ordinal));
     }
 
     private static string FindSolutionRoot()

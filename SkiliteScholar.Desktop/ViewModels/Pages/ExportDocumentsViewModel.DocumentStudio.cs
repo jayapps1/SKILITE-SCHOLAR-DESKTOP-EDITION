@@ -13,6 +13,21 @@ using SkiliteScholar.Domain.Templates;
 
 namespace SkiliteScholar.Desktop.ViewModels.Pages;
 
+public sealed record AssembledFinalDocumentPayload(
+    string DocumentTitle,
+    string? Subtitle,
+    string? InstitutionName,
+    string? StudentName,
+    string? SupervisorName,
+    string? AcademicYear,
+    DocumentFormattingSettingsDto Formatting,
+    double MarginLeftInches,
+    double MarginRightInches,
+    double MarginTopInches,
+    double MarginBottomInches,
+    IReadOnlyList<ResearchDocumentSectionDetailDto> Sections,
+    IReadOnlyList<string> BibliographyEntries);
+
 public sealed record ContinuousA4PageItem(
     int PhysicalPageIndex,
     string PageFooterLabel,
@@ -98,6 +113,36 @@ public sealed partial class ExportDocumentsViewModel
     public ObservableCollection<EditableFinalSectionItem> EditableReportSections { get; } = [];
     public ObservableCollection<CompiledFigureItem> ReportFigures { get; } = [];
     public ObservableCollection<CompiledTableItem> ReportTables { get; } = [];
+    public ObservableCollection<WorkspaceReferenceDto> WorkspaceReferences { get; } = [];
+    public ObservableCollection<WorkspaceReferenceDto> FilteredCitationReferences { get; } = [];
+
+    // Shared AcademicRichDocumentEditor coordination events
+    public event EventHandler<ResearchDocumentSectionDetailDto>? SectionEditorLoadRequested;
+    public event EventHandler<AssembledFinalDocumentPayload>? FinalDocumentLoadRequested;
+    public event EventHandler<(bool IsFinalEditor, Guid AnchorId, string FormattedInTextLabel)>? EditorCitationInserted;
+    public event EventHandler<IReadOnlyDictionary<Guid, string>>? EditorCitationLabelsRefreshed;
+
+    // Structure & Section Editor state (Image 1)
+    [ObservableProperty] public partial ResearchDocumentSectionSummaryDto? SelectedStructureSection { get; set; }
+    [ObservableProperty] public partial bool IsStructureSidebarVisible { get; set; } = true;
+    [ObservableProperty] public partial bool IsProjectSourcesExpanded { get; set; }
+    [ObservableProperty] public partial string SelectedStructureSectionParentText { get; set; } = string.Empty;
+    [ObservableProperty] public partial string SelectedStructureSectionRevisionText { get; set; } = "Rev 1";
+    [ObservableProperty] public partial string ActiveSectionSaveStatus { get; set; } = "Saved";
+    private ResearchDocumentSectionDetailDto? _loadedStructureSectionDetail;
+
+    // Final Document Editor state (Image 2)
+    [ObservableProperty] public partial string FinalDocumentVersionLabel { get; set; } = "Rev 1 · Draft";
+    [ObservableProperty] public partial bool HasUnsavedFinalDocumentChanges { get; set; }
+    private readonly Dictionary<Guid, int> _finalSectionConcurrencyMap = [];
+
+    // Citation Insertion Modal (triggered from shared editor + Citation button)
+    [ObservableProperty] public partial bool IsInsertCitationModalOpen { get; set; }
+    [ObservableProperty] public partial string CitationPickerSearchQuery { get; set; } = string.Empty;
+    [ObservableProperty] public partial WorkspaceReferenceDto? SelectedCitationReference { get; set; }
+    [ObservableProperty] public partial string CitationLocatorInput { get; set; } = string.Empty;
+    [ObservableProperty] public partial bool IsNarrativeCitation { get; set; }
+    private bool _citationPickerTargetsFinalEditor;
 
     // 4 Primary Project Report Sections (0=Structure & Section Editor, 1=Final Document Editor, 2=A4 Preview & Exports, 3=Evidence & Figures)
     [ObservableProperty]
@@ -226,6 +271,301 @@ public sealed partial class ExportDocumentsViewModel
         OnPropertyChanged(nameof(HasUnresolvedCitations));
     }
 
+    partial void OnSelectedStructureSectionChanged(ResearchDocumentSectionSummaryDto? value)
+    {
+        if (value is null || _workspaceContext.Current is null) return;
+        var parent = value.ParentSectionId.HasValue
+            ? AllSections.FirstOrDefault(s => s.Id == value.ParentSectionId.Value)?.DisplayHeading
+            : "Top-level Chapter";
+        SelectedStructureSectionParentText = parent ?? "Top-level Chapter";
+        SelectedStructureSectionRevisionText = $"Rev {value.ConcurrencyVersion} · {value.WordCount} words · {value.CompletionStatus}";
+        _ = LoadSelectedStructureSectionIntoEditorAsync(_workspaceContext.Current.Id, value.Id);
+    }
+
+    partial void OnCitationPickerSearchQueryChanged(string value)
+    {
+        RefreshFilteredCitationReferences();
+    }
+
+    private void RefreshFilteredCitationReferences()
+    {
+        FilteredCitationReferences.Clear();
+        var q = CitationPickerSearchQuery?.Trim() ?? string.Empty;
+        foreach (var r in WorkspaceReferences)
+        {
+            if (string.IsNullOrEmpty(q)
+                || r.Title.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || r.AuthorsDisplay.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || (r.Doi?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false))
+            {
+                FilteredCitationReferences.Add(r);
+            }
+        }
+        SelectedCitationReference ??= FilteredCitationReferences.FirstOrDefault();
+    }
+
+    [RelayCommand]
+    private void ToggleStructureSidebar() => IsStructureSidebarVisible = !IsStructureSidebarVisible;
+
+    [RelayCommand]
+    private void EditDocumentFromPreview()
+    {
+        ActiveSecondaryTool = "None";
+        ActiveReportSectionIndex = 1;
+        OnPropertyChanged(nameof(IsStructureSectionActive));
+        OnPropertyChanged(nameof(IsFinalEditorSectionActive));
+        OnPropertyChanged(nameof(IsPreviewExportsSectionActive));
+        OnPropertyChanged(nameof(IsEvidenceFiguresSectionActive));
+    }
+
+    [RelayCommand]
+    private void OpenAiDraftForSelectedSection()
+    {
+        _notifications.Show("AI Draft Assistant", "Opening Research Writer with full AI Draft, Visual Attachments, and RAG context for your active workspace.");
+        _navigationService.NavigateTo(AppRoutes.ResearchWriter);
+    }
+
+    public async Task LoadSelectedStructureSectionIntoEditorAsync(Guid workspaceId, Guid sectionId, CancellationToken ct = default)
+    {
+        try
+        {
+            var detail = await _documentService.GetSectionAsync(workspaceId, sectionId, ct);
+            if (detail is null) return;
+            _loadedStructureSectionDetail = detail;
+            ActiveSectionSaveStatus = "Saved";
+            SectionEditorLoadRequested?.Invoke(this, detail);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not load selected section into Structure & Section Editor.");
+        }
+    }
+
+    public async Task SaveActiveSectionFromEditorAsync(StructuredSectionContent content, string plainText)
+    {
+        var active = _workspaceContext.Current;
+        if (active is null || _loadedStructureSectionDetail is null) return;
+
+        await RunBusyAsync(async () =>
+        {
+            var res = await _documentService.SaveSectionContentAsync(new SaveSectionContentRequest(
+                active.Id,
+                _loadedStructureSectionDetail.Id,
+                content,
+                plainText,
+                _loadedStructureSectionDetail.ConcurrencyVersion));
+
+            if (res.Succeeded)
+            {
+                _loadedStructureSectionDetail = _loadedStructureSectionDetail with
+                {
+                    Content = content,
+                    PlainTextSnapshot = plainText,
+                    WordCount = res.SectionWordCount,
+                    CharacterCount = res.SectionCharacterCount,
+                    ConcurrencyVersion = res.NewConcurrencyVersion
+                };
+                ActiveSectionSaveStatus = $"Saved ({res.SectionWordCount} words · Rev {res.NewConcurrencyVersion})";
+                SelectedStructureSectionRevisionText = $"Rev {res.NewConcurrencyVersion} · {res.SectionWordCount} words";
+
+                await RefreshSectionsAndFinalDocumentAsync(active.Id, forceReloadFinal: !HasUnsavedFinalDocumentChanges);
+                await CompilePreviewAsync();
+                _notifications.ShowSuccess("Section saved", $"Saved \"{_loadedStructureSectionDetail.Title}\" ({res.SectionWordCount} words).");
+            }
+            else
+            {
+                _notifications.ShowWarning("Could not save section", res.ErrorMessage ?? "Save failed.");
+            }
+        }, "Saving section…", "Could not save section.", _logger);
+    }
+
+    [RelayCommand]
+    private async Task UpdateFinalDocumentAsync()
+    {
+        var active = _workspaceContext.Current;
+        if (active is null) return;
+
+        if (HasUnsavedFinalDocumentChanges)
+        {
+            var proceed = await _dialogService.ConfirmAsync(
+                "Update Final Document?",
+                "You have unsaved edits in the Final Document Editor. Reassembling from the latest saved sections will replace unsaved buffer changes. Save your edits first or continue to refresh?",
+                confirmText: "Refresh from Saved Sections",
+                cancelText: "Keep Editing");
+            if (!proceed) return;
+        }
+
+        await RunBusyAsync(async () =>
+        {
+            await RefreshSectionsAndFinalDocumentAsync(active.Id, forceReloadFinal: true);
+            HasUnsavedFinalDocumentChanges = false;
+            FinalEditorSaveStatusText = $"Updated Final Document from {AllSections.Count} saved section(s) at {DateTime.Now:HH:mm}.";
+            _notifications.ShowSuccess("Final Document updated", "Assembled the latest saved chapters, sections, and bibliography.");
+        }, "Assembling Final Document…", "Could not assemble Final Document.", _logger);
+    }
+
+    public async Task SaveFinalDocumentFromEditorAsync(Dictionary<Guid, (StructuredSectionContent Content, string PlainText)> sectionsById)
+    {
+        var active = _workspaceContext.Current;
+        if (active is null || sectionsById.Count == 0) return;
+
+        await RunBusyAsync(async () =>
+        {
+            var savedCount = 0;
+            foreach (var (secId, (content, plainText)) in sectionsById)
+            {
+                var expectedVersion = _finalSectionConcurrencyMap.TryGetValue(secId, out var ver) ? ver : 0;
+                var saveRes = await _documentService.SaveSectionContentAsync(new SaveSectionContentRequest(
+                    active.Id,
+                    secId,
+                    content,
+                    plainText,
+                    expectedVersion));
+
+                if (saveRes.Succeeded)
+                {
+                    _finalSectionConcurrencyMap[secId] = saveRes.NewConcurrencyVersion;
+                    savedCount++;
+                }
+            }
+
+            HasUnsavedFinalDocumentChanges = false;
+            await RefreshSectionsAndFinalDocumentAsync(active.Id, forceReloadFinal: false);
+            await CompilePreviewAsync();
+            FinalEditorSaveStatusText = $"Saved changes across {savedCount} section(s) and refreshed A4 Preview & Exports.";
+            _notifications.ShowSuccess("Final Document saved", $"Reconciled edits across {savedCount} section(s).");
+        }, "Reconciling Final Document changes…", "Could not save Final Document edits.", _logger);
+    }
+
+    private async Task RefreshSectionsAndFinalDocumentAsync(Guid workspaceId, bool forceReloadFinal, CancellationToken ct = default)
+    {
+        var doc = await _documentService.GetOrInitializeForWorkspaceAsync(workspaceId, ct);
+        AllSections.Clear();
+        TopChapters.Clear();
+        foreach (var sec in doc.Sections.Where(s => !s.IsArchivedByTemplateSync))
+        {
+            AllSections.Add(sec);
+            if (!sec.ParentSectionId.HasValue) TopChapters.Add(new SelectableChapterItem(sec));
+        }
+        SelectedStructureSection ??= AllSections.FirstOrDefault();
+
+        var totalRev = Math.Max(1, AllSections.Sum(s => s.ConcurrencyVersion));
+        FinalDocumentVersionLabel = $"Rev {totalRev} · {SelectedCitationStyle}";
+
+        if (_referenceLibrary is not null)
+        {
+            var refs = await _referenceLibrary.ListForWorkspaceAsync(workspaceId, cancellationToken: ct);
+            WorkspaceReferences.Clear();
+            foreach (var r in refs) WorkspaceReferences.Add(r);
+            RefreshFilteredCitationReferences();
+        }
+
+        if (!forceReloadFinal) return;
+
+        var details = new List<ResearchDocumentSectionDetailDto>();
+        _finalSectionConcurrencyMap.Clear();
+        foreach (var sec in AllSections)
+        {
+            var d = await _documentService.GetSectionAsync(workspaceId, sec.Id, ct);
+            if (d is not null)
+            {
+                details.Add(d);
+                _finalSectionConcurrencyMap[d.Id] = d.ConcurrencyVersion;
+            }
+        }
+
+        var bibEntries = CurrentSnapshot?.Bibliography.Select(b => b.FormattedReference).ToList() ?? [];
+        var fmt = new DocumentFormattingSettingsDto(
+            string.IsNullOrWhiteSpace(FontFamily) ? "Times New Roman" : FontFamily,
+            BodyFontSizePt > 0 ? BodyFontSizePt : 12.0,
+            LineSpacing is >= 1.0 and <= 3.0 ? LineSpacing : 1.5,
+            6.0,
+            Domain.Writer.DocumentPaperAppearance.LightPaper);
+
+        FinalDocumentLoadRequested?.Invoke(this, new AssembledFinalDocumentPayload(
+            string.IsNullOrWhiteSpace(ResearchTitle) ? WorkspaceTitle : ResearchTitle,
+            Programme,
+            InstitutionName,
+            StudentName,
+            SupervisorName,
+            AcademicYear,
+            fmt,
+            MarginLeftInches,
+            MarginRightInches,
+            MarginTopInches,
+            MarginBottomInches,
+            details,
+            bibEntries));
+    }
+
+    public void OpenInsertCitationModal(bool forFinalEditor)
+    {
+        _citationPickerTargetsFinalEditor = forFinalEditor;
+        CitationLocatorInput = string.Empty;
+        IsNarrativeCitation = false;
+        RefreshFilteredCitationReferences();
+        IsInsertCitationModalOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseInsertCitationModal() => IsInsertCitationModalOpen = false;
+
+    [RelayCommand]
+    private async Task ConfirmInsertCitationAsync()
+    {
+        var active = _workspaceContext.Current;
+        if (active is null || SelectedCitationReference is null || _citationService is null)
+        {
+            _notifications.ShowWarning("Select a reference", "Choose a verified reference from your workspace library to insert a citation.");
+            return;
+        }
+
+        var targetSectionId = SelectedStructureSection?.Id ?? AllSections.FirstOrDefault()?.Id;
+        if (targetSectionId is null) return;
+
+        await RunBusyAsync(async () =>
+        {
+            var anchors = await _citationService.InsertCitationGroupAsync(new InsertDocumentCitationRequest(
+                active.Id,
+                targetSectionId.Value,
+                [SelectedCitationReference.Id],
+                string.IsNullOrWhiteSpace(CitationLocatorInput) ? null : CitationLocatorInput.Trim(),
+                IsNarrativeCitation));
+
+            var inserted = anchors.FirstOrDefault();
+            if (inserted is not null)
+            {
+                EditorCitationInserted?.Invoke(this, (_citationPickerTargetsFinalEditor, inserted.Id, inserted.FormattedInTextLabel));
+                IsInsertCitationModalOpen = false;
+                _notifications.ShowSuccess("Citation inserted", $"Inserted structured citation {inserted.FormattedInTextLabel}.");
+            }
+        }, "Inserting structured citation…", "Could not insert citation.", _logger);
+    }
+
+    [RelayCommand]
+    private async Task ExportFinalSubmissionPdfAsync()
+    {
+        var active = _workspaceContext.Current;
+        if (active is null) return;
+
+        if (_citationRepairService is not null)
+        {
+            var unresolved = await _citationRepairService.ScanUnresolvedCitationsAsync(active.Id);
+            UnresolvedCitationCount = unresolved.Count;
+            if (unresolved.Count > 0)
+            {
+                _notifications.ShowWarning(
+                    "Unresolved evidence markers detected",
+                    $"Final PDF export is blocked while {unresolved.Count} unresolved internal marker(s) remain. Use 'Review & Repair Citations' first, or use Draft PDF.");
+                await OpenCitationRepairDialogAsync();
+                return;
+            }
+        }
+
+        SelectedFormat = ExportFormat.Pdf;
+        await ExportDocumentCommand.ExecuteAsync(null);
+    }
+
     partial void OnSelectedCitationStyleChanged(CitationStyleOption value)
     {
         if (_suppressCitationStyleSync || _workspaceContext.Current is null) return;
@@ -302,6 +642,7 @@ public sealed partial class ExportDocumentsViewModel
                 detail.ConcurrencyVersion,
                 detail.Content));
         }
+        await RefreshSectionsAndFinalDocumentAsync(workspaceId, forceReloadFinal: true, ct);
     }
 
     [RelayCommand]
@@ -427,6 +768,13 @@ public sealed partial class ExportDocumentsViewModel
             {
                 await _citationService.SetDocumentCitationStyleAsync(active.Id, SelectedCitationStyle);
                 await _citationService.RefreshInlineCitationsAsync(active.Id);
+                var labelMap = new Dictionary<Guid, string>();
+                foreach (var sec in AllSections)
+                {
+                    var secAnchors = await _citationService.ListSectionCitationsAsync(active.Id, sec.Id);
+                    foreach (var a in secAnchors) labelMap[a.Id] = a.FormattedInTextLabel;
+                }
+                if (labelMap.Count > 0) EditorCitationLabelsRefreshed?.Invoke(this, labelMap);
                 await LoadEditableFinalSectionsAsync(active.Id);
                 await CompilePreviewCommand.ExecuteAsync(null);
                 _notifications.ShowSuccess("Citation style synchronized", $"Updated manuscript citations and preview to {SelectedCitationStyle}.");

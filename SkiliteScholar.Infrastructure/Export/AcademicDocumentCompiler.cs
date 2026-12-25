@@ -892,18 +892,68 @@ public sealed partial class AcademicDocumentCompiler(
         var result = new List<StructuredBlock>(blocks.Count);
         foreach (var blk in blocks)
         {
-            var updatedRuns = blk.Runs is { Count: > 0 } ? RewriteRuns(blk.Runs) : blk.Runs;
+            var updatedRuns = blk.Runs is { Count: > 0 } ? ExpandInlineMarkdownRuns(RewriteRuns(blk.Runs)) : blk.Runs;
             IReadOnlyList<IReadOnlyList<StructuredInlineRun>>? updatedListItems = blk.ListItems;
             if (blk.ListItems is { Count: > 0 })
             {
                 updatedListItems = blk.ListItems
-                    .Select(item => (IReadOnlyList<StructuredInlineRun>)RewriteRuns(item))
+                    .Select(item => (IReadOnlyList<StructuredInlineRun>)ExpandInlineMarkdownRuns(RewriteRuns(item)))
                     .ToList();
             }
 
             result.Add(blk with { Runs = updatedRuns, ListItems = updatedListItems });
         }
         return result;
+    }
+
+    /// <summary>
+    /// Converts leaked raw Markdown **bold** and *italic* delimiters in prose runs into native structured
+    /// formatting runs while never altering CitationAnchorId runs.
+    /// </summary>
+    public static List<StructuredInlineRun> ExpandInlineMarkdownRuns(IReadOnlyList<StructuredInlineRun> runs)
+    {
+        var output = new List<StructuredInlineRun>(runs.Count);
+        foreach (var run in runs)
+        {
+            if (run.CitationAnchorId.HasValue || string.IsNullOrEmpty(run.Text) || (!run.Text.Contains("**", StringComparison.Ordinal) && !run.Text.Contains('*', StringComparison.Ordinal)))
+            {
+                output.Add(run);
+                continue;
+            }
+
+            var matches = Regex.Matches(run.Text, @"\*\*(.+?)\*\*|\*(?!\s)(.+?)(?<!\s)\*");
+            if (matches.Count == 0)
+            {
+                output.Add(run);
+                continue;
+            }
+
+            var cursor = 0;
+            foreach (Match m in matches)
+            {
+                if (m.Index > cursor)
+                {
+                    output.Add(run with { Text = run.Text[cursor..m.Index] });
+                }
+
+                if (m.Groups[1].Success)
+                {
+                    output.Add(run with { Text = m.Groups[1].Value, Bold = true });
+                }
+                else if (m.Groups[2].Success)
+                {
+                    output.Add(run with { Text = m.Groups[2].Value, Italic = true });
+                }
+
+                cursor = m.Index + m.Length;
+            }
+
+            if (cursor < run.Text.Length)
+            {
+                output.Add(run with { Text = run.Text[cursor..] });
+            }
+        }
+        return output;
     }
 
     private static List<StructuredBlock> DeserializeBlocks(string? json)

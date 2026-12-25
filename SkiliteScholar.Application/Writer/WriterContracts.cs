@@ -25,7 +25,10 @@ public sealed record StructuredBlock(
     IReadOnlyList<StructuredInlineRun>? Runs = null,
     IReadOnlyList<IReadOnlyList<StructuredInlineRun>>? ListItems = null,
     IReadOnlyList<StructuredTableRow>? TableRows = null,
-    StructuredImageRef? Image = null);
+    StructuredImageRef? Image = null,
+    double SpaceBeforePt = 0.0,
+    string? ListStyle = null, // "disc" | "decimal" | "upper_roman" | "lower_roman" | "upper_alpha" | "lower_alpha"
+    bool PageBreakBefore = false);
 
 public sealed record StructuredInlineRun(
     string Text,
@@ -36,7 +39,10 @@ public sealed record StructuredInlineRun(
     double? FontSizePt = null,
     string? ForegroundHex = null,
     string? HighlightHex = null,
-    Guid? CitationAnchorId = null);
+    Guid? CitationAnchorId = null,
+    bool Strikethrough = false,
+    bool Superscript = false,
+    bool Subscript = false);
 
 public sealed record StructuredTableRow(IReadOnlyList<string> Cells);
 

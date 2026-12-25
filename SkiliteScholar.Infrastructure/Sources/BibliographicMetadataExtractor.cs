@@ -341,7 +341,21 @@ public sealed partial class BibliographicMetadataExtractor : IBibliographicMetad
         }
 
         if (titleParts.Count == 0) return (null, -1);
-        return (string.Join(" ", titleParts), endIdx);
+        var joined = CleanExtractedTitle(string.Join(" ", titleParts));
+        return (string.IsNullOrWhiteSpace(joined) ? null : joined, endIdx);
+    }
+
+    public static string CleanExtractedTitle(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+        var s = Regex.Replace(raw.Trim(), @"\s+", " ");
+        // Strip leading OJS / web viewer prefix ("View of ...")
+        s = Regex.Replace(s, @"^View\s+of\s+", string.Empty, RegexOptions.IgnoreCase);
+        // Strip leading journal masthead + page number / DOI banners glued onto title
+        s = Regex.Replace(s, @"^\([A-Z]{2,12}\)\s+[^,]{8,90},\s*\d+\s*\|\s*P\s*a\s*g\s*e\s+", string.Empty, RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"^I\.?J\.?\s+[A-Za-z\s&]+,\s*\d{4},\s*\d+,\s*\d+[-–]\d+\s+DOI:\s*10\.\d{4,9}/\S+\s+", string.Empty, RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"^Published\s+by\s+[^,]{5,80},?\s*\d{4}[^a-zA-Z]*", string.Empty, RegexOptions.IgnoreCase);
+        return Regex.Replace(s, @"\s+", " ").Trim(' ', '-', '–', '|', ',');
     }
 
     private List<ReferenceAuthorInput> ExtractFrontMatterAuthors(List<string> lines, int titleEndIdx)
@@ -424,11 +438,13 @@ public sealed partial class BibliographicMetadataExtractor : IBibliographicMetad
         return capitalizedCount >= 2;
     }
 
-    private static string StripAffiliationSuperscripts(string raw)
+    public static string StripAffiliationSuperscripts(string raw)
     {
         // Remove trailing/inline affiliation markers such as "1", "a,b", "*", "†", "‡", "§" attached to names.
         var s = Regex.Replace(raw, @"(?<=\p{L})(?:[\d\*†‡§]+(?:[,;\s]*[\d\*†‡§a-e])*)(?=\s|,|;|$)", string.Empty);
         s = Regex.Replace(s, @"[\d\*†‡§]+", string.Empty);
+        // Remove single lowercase affiliation superscript letters glued onto vowel-ending surnames (e.g., "Sunaryonoa", "Siswantorob", "Anggoroa")
+        s = Regex.Replace(s, @"(?<=\p{L}{4}[aeiou])[a-d](?=\s*(?:,|;|\band\b|$))", string.Empty);
         return Regex.Replace(s, @"\s+", " ").Trim();
     }
 
@@ -472,14 +488,25 @@ public sealed partial class BibliographicMetadataExtractor : IBibliographicMetad
     {
         foreach (var l in lines.Take(14))
         {
-            if (l.Length is < 8 or > 180) continue;
+            if (l.Length is < 8 or > 200) continue;
             if (Regex.IsMatch(l, @"(?:available\s+online|contents\s+lists|journal\s+homepage|http://|https://)", RegexOptions.IgnoreCase)) continue;
             if (Regex.IsMatch(l, @"\b(?:Journal|Proceedings|Conference|Symposium|Transactions|Procedia|International\s+Journal|IEEE\s+(?:Access|Transactions|Software|Computer)|ACM\s+(?:Transactions|Computing)|Lecture\s+Notes)\b", RegexOptions.IgnoreCase))
             {
-                return l;
+                var cleaned = CleanExtractedVenue(l);
+                if (!string.IsNullOrWhiteSpace(cleaned)) return cleaned;
             }
         }
         return null;
+    }
+
+    public static string CleanExtractedVenue(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+        var s = Regex.Replace(raw.Trim(), @"\s+", " ");
+        // Strip trailing Vol./No./ISSN/P-ISSN/E-ISSN/page-number masthead footers
+        s = Regex.Replace(s, @"\s*(?:[–—\-|,]\s*)?(?:P-?ISSN|E-?ISSN|ISSN|Vol(?:ume)?\.?\s*\d+|No\.?\s*\d+|Issue\s*\d+|\d+\s*\|\s*P\s*a\s*g\s*e|DOI\s*:).*$", string.Empty, RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"[◼■▪●]+.*$", string.Empty);
+        return Regex.Replace(s, @"\s+", " ").Trim(' ', ',', ';', '-', '–', '—', '|', '.');
     }
 
     private static string? ExtractPublisher(string frontMatter)
@@ -574,10 +601,10 @@ public sealed partial class BibliographicMetadataExtractor : IBibliographicMetad
     }
 
     private static bool IsHeaderBannerLine(string line) =>
-        Regex.IsMatch(line, @"(?:available\s+online|contents\s+lists\s+available|journal\s+homepage|issn|vol(?:ume)?\.?\s*\d+|page\s+\d+|www\.|http://|https://|^(?:international\s+journal|journal\s+of|proceedings\s+of|procedia|ieee\s+transactions|acm\s+transactions|springer|elsevier)\b)", RegexOptions.IgnoreCase);
+        Regex.IsMatch(line, @"(?:available\s+online|contents\s+lists\s+available|journal\s+homepage|p-?issn|e-?issn|issn|vol(?:ume)?\.?\s*\d+|page\s+\d+|p\s+a\s+g\s+e|doi\s*:\s*10\.|www\.|http://|https://|^(?:\([A-Z]{2,12}\)\s+)?(?:international\s+journal|journal\s+of|i\.?j\.?\s+|published\s+by|iop\s+conference\s+series|proceedings\s+of|procedia|ieee\s+transactions|acm\s+transactions|springer|elsevier)\b)", RegexOptions.IgnoreCase);
 
     private static bool IsContaminatedTitle(string title) =>
-        Regex.IsMatch(title, @"(?:\.(?:pdf|docx?|txt)$|microsoft\s+word|untitled|journal\s+homepage|available\s+online|creativecommons\.org|creative\s+commons|https?://|www\.|all\s+rights\s+reserved|open\s+access\s+article\s+distributed|licensed?\s+under)", RegexOptions.IgnoreCase);
+        Regex.IsMatch(title, @"(?:\.(?:pdf|docx?|txt)$|microsoft\s+word|untitled|journal\s+homepage|available\s+online|creativecommons\.org|creative\s+commons|https?://|www\.|all\s+rights\s+reserved|open\s+access\s+article\s+distributed|licensed?\s+under|^view\s+of\s+|^published\s+by\s+)", RegexOptions.IgnoreCase);
 
     private static string? CleanSingleLine(string? value)
     {

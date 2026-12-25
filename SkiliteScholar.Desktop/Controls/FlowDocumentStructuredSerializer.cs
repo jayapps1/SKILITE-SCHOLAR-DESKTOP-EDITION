@@ -96,7 +96,9 @@ public static class FlowDocumentStructuredSerializer
                         Math.Clamp(lineSpacing, 1.0, 3.0),
                         DipToPt(p.Margin.Bottom),
                         DipToPt(p.Margin.Left),
-                        Runs: runs));
+                        Runs: runs,
+                        SpaceBeforePt: DipToPt(p.Margin.Top),
+                        PageBreakBefore: p.BreakPageBefore));
 
                     if (!string.IsNullOrWhiteSpace(text))
                     {
@@ -106,7 +108,15 @@ public static class FlowDocumentStructuredSerializer
                     break;
 
                 case List list:
-                    var listType = list.MarkerStyle == TextMarkerStyle.Decimal ? "numbered_list" : "bullet_list";
+                    var (listType, listStyle) = list.MarkerStyle switch
+                    {
+                        TextMarkerStyle.Decimal => ("numbered_list", "decimal"),
+                        TextMarkerStyle.UpperRoman => ("numbered_list", "upper_roman"),
+                        TextMarkerStyle.LowerRoman => ("numbered_list", "lower_roman"),
+                        TextMarkerStyle.UpperLatin => ("numbered_list", "upper_alpha"),
+                        TextMarkerStyle.LowerLatin => ("numbered_list", "lower_alpha"),
+                        _ => ("bullet_list", "disc")
+                    };
                     var items = new List<IReadOnlyList<StructuredInlineRun>>();
                     foreach (var li in list.ListItems)
                     {
@@ -123,7 +133,7 @@ public static class FlowDocumentStructuredSerializer
                             plainSb.Append("• ").Append(itemText);
                         }
                     }
-                    blocks.Add(new StructuredBlock(listType, ListItems: items));
+                    blocks.Add(new StructuredBlock(listType, ListItems: items, ListStyle: listStyle));
                     break;
 
                 case Table table:
@@ -205,10 +215,10 @@ public static class FlowDocumentStructuredSerializer
         var p = CreateStyledParagraph(fmt, align, block.LeftIndentPt);
         p.Tag = block.BlockType;
 
-        if (block.SpaceAfterPt >= 0)
-        {
-            p.Margin = new Thickness(PtToDip(block.LeftIndentPt), 0, 0, PtToDip(block.SpaceAfterPt));
-        }
+        var topPt = block.SpaceBeforePt >= 0 ? block.SpaceBeforePt : 0.0;
+        var bottomPt = block.SpaceAfterPt >= 0 ? block.SpaceAfterPt : fmt.ParagraphSpacingAfterPt;
+        p.Margin = new Thickness(PtToDip(block.LeftIndentPt), PtToDip(topPt), 0, PtToDip(bottomPt));
+        if (block.PageBreakBefore) p.BreakPageBefore = true;
 
         var (headingSizePt, isBold) = block.BlockType.ToLowerInvariant() switch
         {
@@ -238,9 +248,20 @@ public static class FlowDocumentStructuredSerializer
 
     private static List BuildList(StructuredBlock block, DocumentFormattingSettingsDto fmt)
     {
+        var markerStyle = (block.ListStyle?.ToLowerInvariant(), block.BlockType.ToLowerInvariant()) switch
+        {
+            ("upper_roman", _) => TextMarkerStyle.UpperRoman,
+            ("lower_roman", _) => TextMarkerStyle.LowerRoman,
+            ("upper_alpha", _) => TextMarkerStyle.UpperLatin,
+            ("lower_alpha", _) => TextMarkerStyle.LowerLatin,
+            ("decimal", _) => TextMarkerStyle.Decimal,
+            (_, "numbered_list") => TextMarkerStyle.Decimal,
+            _ => TextMarkerStyle.Disc
+        };
+
         var list = new List
         {
-            MarkerStyle = block.BlockType == "numbered_list" ? TextMarkerStyle.Decimal : TextMarkerStyle.Disc,
+            MarkerStyle = markerStyle,
             Margin = new Thickness(20, 4, 0, 8)
         };
 
@@ -307,9 +328,25 @@ public static class FlowDocumentStructuredSerializer
         var run = new Run(r.Text);
         if (r.Bold) run.FontWeight = FontWeights.Bold;
         if (r.Italic) run.FontStyle = FontStyles.Italic;
-        if (r.Underline) run.TextDecorations = TextDecorations.Underline;
+        if (r.Underline || r.Strikethrough)
+        {
+            var decs = new TextDecorationCollection();
+            if (r.Underline) decs.Add(TextDecorations.Underline);
+            if (r.Strikethrough) decs.Add(TextDecorations.Strikethrough);
+            run.TextDecorations = decs;
+        }
+        if (r.Superscript)
+        {
+            run.BaselineAlignment = BaselineAlignment.Superscript;
+            run.FontSize = PtToDip((r.FontSizePt ?? 12.0) * 0.78);
+        }
+        else if (r.Subscript)
+        {
+            run.BaselineAlignment = BaselineAlignment.Subscript;
+            run.FontSize = PtToDip((r.FontSizePt ?? 12.0) * 0.78);
+        }
         if (!string.IsNullOrWhiteSpace(r.FontFamily)) run.FontFamily = new FontFamily(r.FontFamily);
-        if (r.FontSizePt is > 6 and <= 72) run.FontSize = PtToDip(r.FontSizePt.Value);
+        if (!r.Superscript && !r.Subscript && r.FontSizePt is > 6 and <= 72) run.FontSize = PtToDip(r.FontSizePt.Value);
         if (TryParseBrush(r.ForegroundHex) is { } fg) run.Foreground = fg;
         if (TryParseBrush(r.HighlightHex) is { } bg) run.Background = bg;
 
@@ -369,19 +406,22 @@ public static class FlowDocumentStructuredSerializer
         var list = new List<StructuredInlineRun>();
         foreach (var inline in inlines)
         {
-            ExtractInlineRecursive(inline, false, false, false, null, null, null, null, list);
+            ExtractInlineRecursive(inline, false, false, false, false, false, false, null, null, null, null, list);
         }
         return list;
     }
 
     private static void ExtractInlineRecursive(
-        Inline inline, bool bold, bool italic, bool underline,
+        Inline inline, bool bold, bool italic, bool underline, bool strike, bool sup, bool sub,
         string? fontFamily, double? fontSizePt, string? fgHex, string? bgHex,
         List<StructuredInlineRun> target)
     {
         var isBold = bold || inline.FontWeight == FontWeights.Bold || inline.FontWeight == FontWeights.SemiBold;
         var isItalic = italic || inline.FontStyle == FontStyles.Italic;
         var isUnder = underline || (inline.TextDecorations is not null && inline.TextDecorations.Contains(TextDecorations.Underline[0]));
+        var isStrike = strike || (inline.TextDecorations is not null && inline.TextDecorations.Contains(TextDecorations.Strikethrough[0]));
+        var isSup = sup || inline.BaselineAlignment == BaselineAlignment.Superscript;
+        var isSub = sub || inline.BaselineAlignment == BaselineAlignment.Subscript;
         var ff = inline.ReadLocalValue(TextElement.FontFamilyProperty) != DependencyProperty.UnsetValue
             ? inline.FontFamily.Source
             : fontFamily;
@@ -399,15 +439,15 @@ public static class FlowDocumentStructuredSerializer
         {
             case Run run when !string.IsNullOrEmpty(run.Text):
                 Guid? anchorId = run.Tag is Guid g ? g : null;
-                target.Add(new StructuredInlineRun(run.Text, isBold, isItalic, isUnder, ff, fs, fg, bg, anchorId));
+                target.Add(new StructuredInlineRun(run.Text, isBold, isItalic, isUnder, ff, fs, fg, bg, anchorId, isStrike, isSup, isSub));
                 break;
             case LineBreak:
-                target.Add(new StructuredInlineRun("\n", isBold, isItalic, isUnder, ff, fs, fg, bg));
+                target.Add(new StructuredInlineRun("\n", isBold, isItalic, isUnder, ff, fs, fg, bg, null, isStrike, isSup, isSub));
                 break;
             case Span span:
                 foreach (var child in span.Inlines)
                 {
-                    ExtractInlineRecursive(child, isBold, isItalic, isUnder, ff, fs, fg, bg, target);
+                    ExtractInlineRecursive(child, isBold, isItalic, isUnder, isStrike, isSup, isSub, ff, fs, fg, bg, target);
                 }
                 break;
         }
@@ -439,6 +479,282 @@ public static class FlowDocumentStructuredSerializer
         if (string.IsNullOrWhiteSpace(hex)) return null;
         try { return (SolidColorBrush)new BrushConverter().ConvertFromString(hex)!; }
         catch { return null; }
+    }
+
+    public sealed record AssembledSectionInput(
+        Guid SectionId,
+        string DisplayHeading,
+        int NestingLevel,
+        StructuredSectionContent Content);
+
+    /// <summary>
+    /// Builds a single continuous editable FlowDocument containing the Cover Page, Table of Contents,
+    /// every active manuscript section (tagged with its stable SectionId for lossless reconciliation),
+    /// and the compiled Bibliography.
+    /// </summary>
+    public static FlowDocument BuildAssembledFinalFlowDocument(
+        string documentTitle,
+        string? subtitle,
+        string? institutionName,
+        string? studentName,
+        string? supervisorName,
+        string? academicYear,
+        IReadOnlyList<AssembledSectionInput> sections,
+        IReadOnlyList<string> bibliographyEntries,
+        DocumentFormattingSettingsDto formatting,
+        string? workspaceRootPath,
+        Brush defaultForeground)
+    {
+        var doc = new FlowDocument
+        {
+            FontFamily = new FontFamily(string.IsNullOrWhiteSpace(formatting.FontFamily) ? "Times New Roman" : formatting.FontFamily),
+            FontSize = PtToDip(formatting.BodyFontSizePt > 0 ? formatting.BodyFontSizePt : 12.0),
+            PagePadding = new Thickness(64, 52, 56, 52),
+            TextAlignment = TextAlignment.Left,
+            Foreground = defaultForeground
+        };
+
+        // Cover Page block (tagged as non-section metadata header so reconciliation preserves section edits cleanly)
+        if (!string.IsNullOrWhiteSpace(institutionName))
+        {
+            doc.Blocks.Add(new Paragraph(new Run(institutionName.ToUpperInvariant()))
+            {
+                Tag = "cover_meta",
+                TextAlignment = TextAlignment.Center,
+                FontWeight = FontWeights.Bold,
+                FontSize = PtToDip(14),
+                Margin = new Thickness(0, 12, 0, 8)
+            });
+        }
+
+        doc.Blocks.Add(new Paragraph(new Run((documentTitle ?? "ACADEMIC RESEARCH PROJECT").ToUpperInvariant()))
+        {
+            Tag = "cover_meta",
+            TextAlignment = TextAlignment.Center,
+            FontWeight = FontWeights.Bold,
+            FontSize = PtToDip(16),
+            Margin = new Thickness(0, 18, 0, 14)
+        });
+
+        if (!string.IsNullOrWhiteSpace(subtitle))
+        {
+            doc.Blocks.Add(new Paragraph(new Run(subtitle))
+            {
+                Tag = "cover_meta",
+                TextAlignment = TextAlignment.Center,
+                FontStyle = FontStyles.Italic,
+                FontSize = PtToDip(11.5),
+                Margin = new Thickness(0, 0, 0, 12)
+            });
+        }
+
+        var metaParts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(studentName)) metaParts.Add($"Author: {studentName}");
+        if (!string.IsNullOrWhiteSpace(supervisorName)) metaParts.Add($"Supervisor: {supervisorName}");
+        if (!string.IsNullOrWhiteSpace(academicYear)) metaParts.Add(academicYear);
+        if (metaParts.Count > 0)
+        {
+            doc.Blocks.Add(new Paragraph(new Run(string.Join("   ·   ", metaParts)))
+            {
+                Tag = "cover_meta",
+                TextAlignment = TextAlignment.Center,
+                FontSize = PtToDip(11),
+                Margin = new Thickness(0, 0, 0, 28)
+            });
+        }
+
+        // Assembled editable sections (each section begins with a SectionMarker header tagged with its Guid SectionId)
+        foreach (var sec in sections)
+        {
+            var headingSize = sec.NestingLevel switch
+            {
+                0 => Math.Max(15.0, formatting.BodyFontSizePt + 3.0),
+                1 => Math.Max(13.5, formatting.BodyFontSizePt + 1.5),
+                _ => Math.Max(12.5, formatting.BodyFontSizePt + 0.5)
+            };
+
+            doc.Blocks.Add(new Paragraph(new Run(sec.DisplayHeading))
+            {
+                Tag = new SectionBoundaryTag(sec.SectionId, sec.DisplayHeading),
+                FontWeight = FontWeights.Bold,
+                FontSize = PtToDip(headingSize),
+                Margin = new Thickness(0, sec.NestingLevel == 0 ? 22 : 14, 0, 8),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(45, 100, 116, 139)),
+                BorderThickness = sec.NestingLevel == 0 ? new Thickness(0, 0, 0, 1) : new Thickness(0),
+                Padding = sec.NestingLevel == 0 ? new Thickness(0, 0, 0, 4) : new Thickness(0)
+            });
+
+            var secFlow = ToFlowDocument(sec.Content, formatting, workspaceRootPath, defaultForeground);
+            foreach (var b in secFlow.Blocks.ToList())
+            {
+                secFlow.Blocks.Remove(b);
+                doc.Blocks.Add(b);
+            }
+        }
+
+        // References section (tagged as bibliography_meta so it is not merged into the last chapter on save)
+        if (bibliographyEntries.Count > 0)
+        {
+            doc.Blocks.Add(new Paragraph(new Run("REFERENCES"))
+            {
+                Tag = "bibliography_meta",
+                FontWeight = FontWeights.Bold,
+                FontSize = PtToDip(14.5),
+                Margin = new Thickness(0, 24, 0, 10)
+            });
+
+            foreach (var entry in bibliographyEntries)
+            {
+                doc.Blocks.Add(new Paragraph(new Run(entry))
+                {
+                    Tag = "bibliography_meta",
+                    FontSize = PtToDip(11.5),
+                    Margin = new Thickness(24, 0, 0, 6),
+                    TextIndent = -24
+                });
+            }
+        }
+
+        return doc;
+    }
+
+    public sealed record SectionBoundaryTag(Guid SectionId, string Heading);
+
+    /// <summary>
+    /// Reconciles an edited assembled Final Document FlowDocument back into per-section
+    /// <see cref="StructuredSectionContent"/> payloads keyed by stable <see cref="Guid"/> SectionId.
+    /// </summary>
+    public static Dictionary<Guid, (StructuredSectionContent Content, string PlainText)> SplitAssembledFinalFlowDocumentBySection(FlowDocument doc)
+    {
+        var buckets = new Dictionary<Guid, List<Block>>();
+        Guid? activeSectionId = null;
+
+        foreach (var block in doc.Blocks)
+        {
+            if (block.Tag is SectionBoundaryTag boundary)
+            {
+                activeSectionId = boundary.SectionId;
+                if (!buckets.ContainsKey(activeSectionId.Value))
+                {
+                    buckets[activeSectionId.Value] = [];
+                }
+                continue;
+            }
+
+            if (block.Tag is string meta && (meta == "cover_meta" || meta == "bibliography_meta"))
+            {
+                if (meta == "bibliography_meta") activeSectionId = null;
+                continue;
+            }
+
+            if (activeSectionId.HasValue)
+            {
+                buckets[activeSectionId.Value].Add(block);
+            }
+        }
+
+        var result = new Dictionary<Guid, (StructuredSectionContent Content, string PlainText)>(buckets.Count);
+        foreach (var (secId, blocks) in buckets)
+        {
+            var temp = new FlowDocument();
+            // Extract without mutating the live editor's FlowDocument!
+            var extractedBlocks = new List<StructuredBlock>();
+            var plainSb = new StringBuilder();
+            foreach (var b in blocks)
+            {
+                ExtractSingleBlock(b, extractedBlocks, plainSb);
+            }
+            result[secId] = (new StructuredSectionContent(1, extractedBlocks), plainSb.ToString().Trim());
+        }
+
+        return result;
+    }
+
+    private static void ExtractSingleBlock(Block block, List<StructuredBlock> blocks, StringBuilder plainSb)
+    {
+        switch (block)
+        {
+            case Paragraph p:
+                var runs = ExtractRuns(p.Inlines);
+                var text = string.Concat(runs.Select(r => r.Text));
+                var blockType = DetectHeadingTag(p);
+                var lineSpacing = p.LineHeight > 0 && p.FontSize > 0
+                    ? Math.Round(p.LineHeight / p.FontSize, 2)
+                    : 1.5;
+
+                blocks.Add(new StructuredBlock(
+                    blockType,
+                    p.TextAlignment.ToString(),
+                    Math.Clamp(lineSpacing, 1.0, 3.0),
+                    DipToPt(p.Margin.Bottom),
+                    DipToPt(p.Margin.Left),
+                    Runs: runs,
+                    SpaceBeforePt: DipToPt(p.Margin.Top),
+                    PageBreakBefore: p.BreakPageBefore));
+
+                if (!string.IsNullOrWhiteSpace(text))
+                {
+                    if (plainSb.Length > 0) plainSb.AppendLine().AppendLine();
+                    plainSb.Append(text);
+                }
+                break;
+
+            case List list:
+                var (listType, listStyle) = list.MarkerStyle switch
+                {
+                    TextMarkerStyle.Decimal => ("numbered_list", "decimal"),
+                    TextMarkerStyle.UpperRoman => ("numbered_list", "upper_roman"),
+                    TextMarkerStyle.LowerRoman => ("numbered_list", "lower_roman"),
+                    TextMarkerStyle.UpperLatin => ("numbered_list", "upper_alpha"),
+                    TextMarkerStyle.LowerLatin => ("numbered_list", "lower_alpha"),
+                    _ => ("bullet_list", "disc")
+                };
+                var items = new List<IReadOnlyList<StructuredInlineRun>>();
+                foreach (var li in list.ListItems)
+                {
+                    var itemRuns = new List<StructuredInlineRun>();
+                    foreach (var b in li.Blocks.OfType<Paragraph>())
+                    {
+                        itemRuns.AddRange(ExtractRuns(b.Inlines));
+                    }
+                    items.Add(itemRuns);
+                    var itemText = string.Concat(itemRuns.Select(r => r.Text));
+                    if (!string.IsNullOrWhiteSpace(itemText))
+                    {
+                        if (plainSb.Length > 0) plainSb.AppendLine();
+                        plainSb.Append("• ").Append(itemText);
+                    }
+                }
+                blocks.Add(new StructuredBlock(listType, ListItems: items, ListStyle: listStyle));
+                break;
+
+            case Table table:
+                var rows = new List<StructuredTableRow>();
+                foreach (var rg in table.RowGroups)
+                {
+                    foreach (var row in rg.Rows)
+                    {
+                        var cells = new List<string>();
+                        foreach (var cell in row.Cells)
+                        {
+                            var cellText = new TextRange(cell.ContentStart, cell.ContentEnd).Text.Trim();
+                            cells.Add(cellText);
+                        }
+                        rows.Add(new StructuredTableRow(cells));
+                        if (cells.Any(c => !string.IsNullOrWhiteSpace(c)))
+                        {
+                            if (plainSb.Length > 0) plainSb.AppendLine();
+                            plainSb.Append(string.Join(" | ", cells));
+                        }
+                    }
+                }
+                blocks.Add(new StructuredBlock("table", TableRows: rows));
+                break;
+
+            case BlockUIContainer container when container.Tag is StructuredImageRef imgRef:
+                blocks.Add(new StructuredBlock("image", Image: imgRef));
+                break;
+        }
     }
 
     public static double PtToDip(double pt) => pt * 96.0 / 72.0;
