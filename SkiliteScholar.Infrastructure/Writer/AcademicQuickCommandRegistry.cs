@@ -26,6 +26,24 @@ public sealed class AcademicQuickCommandRegistry : IAcademicQuickCommandRegistry
                     "Do NOT invent authors, publication years, DOIs, page numbers, or references. Explicitly state where evidence is missing."),
 
             new SimpleQuickCommandExecutor(
+                "/image", "Explain Visual Evidence", "Analyze and explain uploaded diagrams, schemas, or screenshots in academic prose.", "Visuals",
+                (_, _) =>
+                    "QUICK COMMAND /image: Provide a clear, rigorous academic explanation of the attached visual evidence ([IMG-#]). " +
+                    "Describe ONLY visible entities, attributes, keys, relationships, components, or interface elements. Do not invent unseen details."),
+
+            new SimpleQuickCommandExecutor(
+                "/figure", "Figure Caption & Explanation", "Generate a formal numbered figure caption, attribution, and academic narrative for uploaded images.", "Visuals",
+                (_, _) =>
+                    "QUICK COMMAND /figure: Draft an academic figure caption, appropriate source attribution, and narrative discussion referencing the attached image(s) " +
+                    "as numbered academic figures aligned with the current section."),
+
+            new SimpleQuickCommandExecutor(
+                "/interface", "Explain Interface Screenshot", "Describe visible UI elements, user workflows, and design choices in an attached screenshot or prototype.", "Visuals",
+                (_, _) =>
+                    "QUICK COMMAND /interface: Explain the visible interface layout, controls, and user workflow shown in the attached interface image. " +
+                    "Explicitly respect whether the image is a prototype or an implemented screen and never claim unseen backend behavior."),
+
+            new SimpleQuickCommandExecutor(
                 "/table", "Structured Table", "Generate a formatted academic Markdown table from real or clearly labelled conceptual data.", "Structure",
                 (_, _) =>
                     "QUICK COMMAND /table: Produce a well-structured academic Markdown pipe table (| Header 1 | Header 2 | ... |) with a concise introductory sentence and caption. " +

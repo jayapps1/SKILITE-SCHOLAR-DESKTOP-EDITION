@@ -59,6 +59,17 @@ public sealed record SaveAiConfigurationRequest(
     bool EnforceLocalLimits,
     string? NewApiKey = null);
 
+/// <summary>
+/// Validated multimodal image payload attached to an <see cref="AiGenerationRequest"/>.
+/// Contains base64-encoded image bytes and MIME type only (never local absolute paths or credentials).
+/// </summary>
+public sealed record AiImageAttachment(
+    string AttachmentId,
+    string FileName,
+    string MimeType,
+    string Base64Data,
+    string? Label = null);
+
 public sealed record AiGenerationRequest(
     Guid ResearcherId,
     Guid? WorkspaceId,
@@ -69,7 +80,8 @@ public sealed record AiGenerationRequest(
     string UserPrompt,
     int? MaxOutputTokens = null,
     float? Temperature = null,
-    bool ExpectJsonObject = false);
+    bool ExpectJsonObject = false,
+    IReadOnlyList<AiImageAttachment>? ImageAttachments = null);
 
 public sealed record AiGenerationResponse(
     bool Succeeded,
@@ -251,6 +263,26 @@ public interface IAiGenerationService
             userPrompt,
             workspaceId,
             routeOverride?.ModelId,
+            maxOutputTokens,
+            temperature,
+            expectJsonObject,
+            cancellationToken);
+
+    Task<AiGenerationResponse> GenerateTextAsync(
+        AiExecutionRouteOverride? routeOverride,
+        string systemInstruction,
+        string userPrompt,
+        IReadOnlyList<AiImageAttachment>? imageAttachments,
+        Guid? workspaceId = null,
+        int? maxOutputTokens = null,
+        float? temperature = null,
+        bool expectJsonObject = false,
+        CancellationToken cancellationToken = default) =>
+        GenerateTextAsync(
+            routeOverride,
+            systemInstruction,
+            userPrompt,
+            workspaceId,
             maxOutputTokens,
             temperature,
             expectJsonObject,

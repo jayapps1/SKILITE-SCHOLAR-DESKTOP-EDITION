@@ -77,7 +77,24 @@ public sealed class OpenAiCompatibleAdapter(
         var messages = new List<object>();
         if (!string.IsNullOrWhiteSpace(request.SystemInstruction))
             messages.Add(new { role = "system", content = request.SystemInstruction });
-        messages.Add(new { role = "user", content = request.UserPrompt });
+
+        if (request.ImageAttachments is { Count: > 0 })
+        {
+            var contentParts = new List<object> { new { type = "text", text = request.UserPrompt } };
+            foreach (var img in request.ImageAttachments)
+            {
+                contentParts.Add(new
+                {
+                    type = "image_url",
+                    image_url = new { url = $"data:{img.MimeType};base64,{img.Base64Data}" }
+                });
+            }
+            messages.Add(new { role = "user", content = contentParts });
+        }
+        else
+        {
+            messages.Add(new { role = "user", content = request.UserPrompt });
+        }
 
         var body = new Dictionary<string, object?>
         {
@@ -288,9 +305,17 @@ public sealed class GeminiNativeAdapter(
         if (!okUrl) return new AiGenerationResponse(false, request.RequestId, string.Empty, null, request.ModelId, 0, 0, AiUsageMeasurementKind.Unavailable, null, null, 0, AiErrorCategory.InvalidParameters, err, timeProvider.GetUtcNow().UtcDateTime);
 
         var modelId = request.ModelId ?? "gemini-2.5-flash";
+        var userParts = new List<object> { new { text = request.UserPrompt } };
+        if (request.ImageAttachments is { Count: > 0 })
+        {
+            foreach (var img in request.ImageAttachments)
+            {
+                userParts.Add(new { inline_data = new { mime_type = img.MimeType, data = img.Base64Data } });
+            }
+        }
         var payload = new Dictionary<string, object?>
         {
-            ["contents"] = new[] { new { role = "user", parts = new[] { new { text = request.UserPrompt } } } }
+            ["contents"] = new[] { new { role = "user", parts = userParts } }
         };
         if (!string.IsNullOrWhiteSpace(request.SystemInstruction))
         {
@@ -435,11 +460,31 @@ public sealed class AnthropicNativeAdapter(
         if (!okUrl) return new AiGenerationResponse(false, request.RequestId, string.Empty, null, request.ModelId, 0, 0, AiUsageMeasurementKind.Unavailable, null, null, 0, AiErrorCategory.InvalidParameters, err, timeProvider.GetUtcNow().UtcDateTime);
 
         var modelId = request.ModelId ?? "claude-sonnet-4-5";
+        object userContent;
+        if (request.ImageAttachments is { Count: > 0 })
+        {
+            var blocks = new List<object>();
+            foreach (var img in request.ImageAttachments)
+            {
+                blocks.Add(new
+                {
+                    type = "image",
+                    source = new { type = "base64", media_type = img.MimeType, data = img.Base64Data }
+                });
+            }
+            blocks.Add(new { type = "text", text = request.UserPrompt });
+            userContent = blocks;
+        }
+        else
+        {
+            userContent = request.UserPrompt;
+        }
+
         var payload = new Dictionary<string, object?>
         {
             ["model"] = modelId,
             ["max_tokens"] = request.MaxOutputTokens ?? 2048,
-            ["messages"] = new[] { new { role = "user", content = request.UserPrompt } }
+            ["messages"] = new[] { new { role = "user", content = userContent } }
         };
         if (!string.IsNullOrWhiteSpace(request.SystemInstruction)) payload["system"] = request.SystemInstruction;
         if (request.Temperature.HasValue) payload["temperature"] = request.Temperature.Value;
@@ -542,7 +587,19 @@ public sealed class OllamaLocalAdapter(
         var modelId = request.ModelId ?? "llama3.1";
         var messages = new List<object>();
         if (!string.IsNullOrWhiteSpace(request.SystemInstruction)) messages.Add(new { role = "system", content = request.SystemInstruction });
-        messages.Add(new { role = "user", content = request.UserPrompt });
+        if (request.ImageAttachments is { Count: > 0 })
+        {
+            messages.Add(new
+            {
+                role = "user",
+                content = request.UserPrompt,
+                images = request.ImageAttachments.Select(i => i.Base64Data).ToArray()
+            });
+        }
+        else
+        {
+            messages.Add(new { role = "user", content = request.UserPrompt });
+        }
 
         try
         {
@@ -632,6 +689,12 @@ public sealed class SkiliteCloudManagedAdapter(ICloudAiGatewayClient gatewayClie
         if (string.IsNullOrWhiteSpace(credential))
         {
             return Task.FromResult(new AiGenerationResponse(false, request.RequestId, string.Empty, null, request.ModelId, 0, 0, AiUsageMeasurementKind.Unavailable, null, null, 0, AiErrorCategory.NotConfigured, "Connect Skilite Cloud in Settings before using Managed Cloud AI.", DateTime.UtcNow));
+        }
+        if (request.ImageAttachments is { Count: > 0 })
+        {
+            return Task.FromResult(new AiGenerationResponse(false, request.RequestId, string.Empty, null, request.ModelId, 0, 0, AiUsageMeasurementKind.Unavailable, null, null, 0, AiErrorCategory.InvalidParameters,
+                "Managed Skilite Cloud AI does not currently support image attachments. Select a vision-capable personal or local provider (OpenAI, Gemini, Anthropic, or Ollama vision), provide a manual image description, or insert the figure without AI analysis.",
+                DateTime.UtcNow));
         }
         return gatewayClient.GenerateTextAsync(credential, request, timeout, cancellationToken);
     }

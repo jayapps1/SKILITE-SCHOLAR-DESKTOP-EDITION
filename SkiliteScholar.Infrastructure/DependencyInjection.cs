@@ -211,6 +211,7 @@ public static class DependencyInjection
         services.AddSingleton<IResearchTraceabilityService, ResearchTraceabilityService>();
         services.AddSingleton<IAcademicQuickCommandRegistry, AcademicQuickCommandRegistry>();
         services.AddSingleton<ISectionAiDraftService, SectionAiDraftService>();
+        services.AddSingleton<IVisualAttachmentService, VisualAttachmentService>();
 
         // Phase 8: Intelligent Diagram Studio, Native Vector Rendering & Dynamic Document Figures
         services.AddSingleton<IDiagramRenderingEngine, NativeDiagramRenderingEngine>();

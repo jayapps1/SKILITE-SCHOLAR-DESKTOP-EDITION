@@ -356,7 +356,8 @@ public sealed partial class ResearchWriterViewModel
             PreferredProviderProfileId: SelectedProviderProfile?.Id,
             ModelOverride: string.IsNullOrWhiteSpace(ModelOverrideInput) ? null : ModelOverrideInput.Trim(),
             UserAuthorizedExternalTransmission: AuthorizeExternalTransmission,
-            SelectedTextExcerpt: HasCapturedSelectedText ? CapturedSelectedText : null);
+            SelectedTextExcerpt: HasCapturedSelectedText ? CapturedSelectedText : null,
+            VisualAttachments: BuildVisualAttachmentDtos());
     }
 
     private void DisplayPreview(SectionAiDraftPreviewDto preview)

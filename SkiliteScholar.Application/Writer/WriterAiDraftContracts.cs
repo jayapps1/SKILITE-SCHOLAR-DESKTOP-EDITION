@@ -99,7 +99,8 @@ public sealed record SectionAiDraftRequest(
     Guid? PreferredProviderProfileId = null,
     string? ModelOverride = null,
     bool UserAuthorizedExternalTransmission = false,
-    string? SelectedTextExcerpt = null);
+    string? SelectedTextExcerpt = null,
+    IReadOnlyList<DraftVisualAttachmentDto>? VisualAttachments = null);
 
 public sealed record SectionAiDraftPreviewDto(
     Guid PreviewId,
@@ -126,7 +127,8 @@ public sealed record SectionAiDraftPreviewDto(
     decimal? ManagedCreditsConsumed,
     bool RequiresCreditTopUp,
     string? ErrorMessage,
-    DateTime GeneratedUtc);
+    DateTime GeneratedUtc,
+    IReadOnlyList<ProposedFigureInsertionDto>? ProposedFigures = null);
 
 public sealed record ApplyDraftPreviewRequest(
     Guid WorkspaceId,

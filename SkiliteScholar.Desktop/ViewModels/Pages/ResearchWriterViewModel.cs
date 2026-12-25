@@ -81,6 +81,7 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
     private readonly IResearchStarterContextService _starterContextService;
     private readonly ISavedResearchDraftService _savedDraftService;
     private readonly ISectionAiDraftService _sectionAiDraftService;
+    private readonly IVisualAttachmentService _visualAttachmentService;
     private readonly IAcademicQuickCommandRegistry _quickCommandRegistry;
     private readonly IAiProviderProfileService _providerProfileService;
     private readonly IUnifiedReferenceLibraryService _referenceLibraryService;
@@ -113,6 +114,7 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         IResearchStarterContextService starterContextService,
         ISavedResearchDraftService savedDraftService,
         ISectionAiDraftService sectionAiDraftService,
+        IVisualAttachmentService visualAttachmentService,
         IAcademicQuickCommandRegistry quickCommandRegistry,
         IAiProviderProfileService providerProfileService,
         IUnifiedReferenceLibraryService referenceLibraryService,
@@ -138,6 +140,7 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         _starterContextService = starterContextService;
         _savedDraftService = savedDraftService;
         _sectionAiDraftService = sectionAiDraftService;
+        _visualAttachmentService = visualAttachmentService;
         _quickCommandRegistry = quickCommandRegistry;
         _providerProfileService = providerProfileService;
         _referenceLibraryService = referenceLibraryService;
@@ -612,8 +615,10 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
             : "Not saved yet";
 
         MarkSelectedNode(OutlineRoots, detail.Id);
+        ClearTemporaryVisualAttachments();
         UpdateTemplateGuidance(detail.TemplateSectionId);
         SectionContentLoaded?.Invoke(this, detail);
+        await RefreshWorkspaceImageEvidenceAsync(workspaceId);
         await LoadAiDraftContextForSectionAsync(workspaceId, sectionId);
         await RefreshSectionCitationsAndBibliographyAsync(workspaceId);
         await LoadReviewAndVersionsAsync(workspaceId);

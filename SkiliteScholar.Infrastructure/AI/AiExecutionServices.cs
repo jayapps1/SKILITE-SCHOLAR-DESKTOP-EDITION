@@ -49,10 +49,31 @@ public sealed class AiExecutionService(
             expectJsonObject,
             cancellationToken);
 
+    public Task<AiGenerationResponse> GenerateTextAsync(
+        AiExecutionRouteOverride? routeOverride,
+        string systemInstruction,
+        string userPrompt,
+        Guid? workspaceId = null,
+        int? maxOutputTokens = null,
+        float? temperature = null,
+        bool expectJsonObject = false,
+        CancellationToken cancellationToken = default) =>
+        GenerateTextAsync(
+            routeOverride,
+            systemInstruction,
+            userPrompt,
+            imageAttachments: null,
+            workspaceId,
+            maxOutputTokens,
+            temperature,
+            expectJsonObject,
+            cancellationToken);
+
     public async Task<AiGenerationResponse> GenerateTextAsync(
         AiExecutionRouteOverride? routeOverride,
         string systemInstruction,
         string userPrompt,
+        IReadOnlyList<AiImageAttachment>? imageAttachments,
         Guid? workspaceId = null,
         int? maxOutputTokens = null,
         float? temperature = null,
@@ -85,6 +106,7 @@ public sealed class AiExecutionService(
                 AiOperationType.TextGeneration,
                 systemInstruction,
                 userPrompt,
+                imageAttachments,
                 workspaceId,
                 maxOutputTokens,
                 temperature,
@@ -95,6 +117,15 @@ public sealed class AiExecutionService(
             {
                 return dynamicResult;
             }
+        }
+
+        if (imageAttachments is { Count: > 0 })
+        {
+            return new AiGenerationResponse(
+                false, Guid.NewGuid(), string.Empty, null, routeOverride?.ModelId, 0, 0,
+                AiUsageMeasurementKind.Unavailable, null, null, 0, AiErrorCategory.InvalidParameters,
+                "Visual attachments require a configured vision-capable provider profile in AI Providers. Add a vision-capable model, provide a manual description, or insert the figure without AI analysis.",
+                timeProvider.GetUtcNow().UtcDateTime);
         }
 
         var activeProvider = await configService.GetActiveProviderKindAsync(cancellationToken).ConfigureAwait(false);
@@ -436,6 +467,7 @@ public sealed class AiExecutionService(
         AiOperationType operationType,
         string systemInstruction,
         string userPrompt,
+        IReadOnlyList<AiImageAttachment>? imageAttachments,
         Guid? workspaceId,
         int? maxOutputTokens,
         float? temperature,
@@ -537,8 +569,21 @@ public sealed class AiExecutionService(
                 utcNow);
         }
 
+        if (imageAttachments is { Count: > 0 })
+        {
+            var modelDef = profile.Models.FirstOrDefault(m => string.Equals(m.ModelId, resolvedModelId, StringComparison.OrdinalIgnoreCase));
+            if (modelDef is { CapabilitiesKnown: true, SupportsImageInput: false })
+            {
+                return new AiGenerationResponse(
+                    false, requestId, string.Empty, null, resolvedModelId, 0, 0,
+                    AiUsageMeasurementKind.Unavailable, null, null, 0, AiErrorCategory.InvalidParameters,
+                    $"The selected model \"{resolvedModelId}\" on \"{profile.ConnectionName}\" does not support image understanding. Select a vision-capable model, provide a manual image description, or insert the figure without AI analysis.",
+                    utcNow);
+            }
+        }
+
         var adapter = providerFactory!.GetAdapter(profile.AdapterKind);
-        var req = new AiGenerationRequest(originatingResearcherId, workspaceId, requestId, operationType, resolvedModelId, systemInstruction, userPrompt, requestedTokens, temperature, expectJsonObject);
+        var req = new AiGenerationRequest(originatingResearcherId, workspaceId, requestId, operationType, resolvedModelId, systemInstruction, userPrompt, requestedTokens, temperature, expectJsonObject, imageAttachments);
         var timeout = TimeSpan.FromSeconds(Math.Clamp(profile.TimeoutSeconds, AiProviderConfiguration.MinTimeoutSeconds, AiProviderConfiguration.MaxTimeoutSeconds));
 
         using var lease = await requestPolicy.AcquireConcurrencySlotAsync(originatingResearcherId, profile.MaxConcurrentRequests, cancellationToken).ConfigureAwait(false);
