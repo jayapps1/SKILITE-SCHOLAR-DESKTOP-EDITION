@@ -153,4 +153,52 @@ public sealed class Phase10AStabilizationAndAuditTests
             }
         }
     }
+
+    [Fact]
+    public void QuestionnairesAndSettingsViews_ReferenceOnlyRegisteredStaticAndDynamicResources()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "SkiliteScholar.sln")))
+        {
+            dir = dir.Parent;
+        }
+        Assert.NotNull(dir);
+
+        var desktopDir = Path.Combine(dir!.FullName, "SkiliteScholar.Desktop");
+        var definedKeys = new HashSet<string>(StringComparer.Ordinal);
+        var keyRegex = new System.Text.RegularExpressions.Regex(@"x:Key=""([^""]+)""");
+        var refRegex = new System.Text.RegularExpressions.Regex(@"\{(StaticResource|DynamicResource)\s+([^\s\}]+)\}");
+
+        foreach (var file in Directory.EnumerateFiles(desktopDir, "*.xaml", SearchOption.AllDirectories))
+        {
+            var content = File.ReadAllText(file);
+            foreach (System.Text.RegularExpressions.Match m in keyRegex.Matches(content))
+            {
+                definedKeys.Add(m.Groups[1].Value);
+            }
+        }
+
+        var targetViews = new[]
+        {
+            Path.Combine(desktopDir, "Views", "Pages", "QuestionnairesDataView.xaml"),
+            Path.Combine(desktopDir, "Views", "Pages", "SettingsView.xaml")
+        };
+
+        var missing = new List<string>();
+        foreach (var viewFile in targetViews)
+        {
+            Assert.True(File.Exists(viewFile));
+            var xaml = File.ReadAllText(viewFile);
+            foreach (System.Text.RegularExpressions.Match m in refRegex.Matches(xaml))
+            {
+                var key = m.Groups[2].Value;
+                if (!definedKeys.Contains(key))
+                {
+                    missing.Add($"{Path.GetFileName(viewFile)}: missing {m.Groups[1].Value} '{key}'");
+                }
+            }
+        }
+
+        Assert.True(missing.Count == 0, "Unregistered XAML resource references found:\n" + string.Join("\n", missing));
+    }
 }

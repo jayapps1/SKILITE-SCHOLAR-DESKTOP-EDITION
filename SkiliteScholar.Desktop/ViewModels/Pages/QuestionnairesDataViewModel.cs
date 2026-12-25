@@ -954,14 +954,30 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
 
     private async Task RefreshGoogleStatusAsync()
     {
-        var status = await _googleOAuth.GetConnectionStatusAsync();
-        IsGoogleAvailable = status.IsClientConfigured;
-        IsGoogleConnected = status.IsConnected;
-        GoogleState = status.State;
-        GoogleStatusText = status.StatusMessage ?? GoogleOAuthOptions.GetDisplayLabel(status.State);
-        OnPropertyChanged(nameof(CanConnectGoogleDirectly));
-        OnPropertyChanged(nameof(IsGoogleAccountLinkingRequired));
-        OnPropertyChanged(nameof(CompactGoogleConnectionText));
+        // Isolate optional remote Google status retrieval so backend or OAuth issues
+        // only update the compact indicator and never prevent local questionnaires from loading.
+        try
+        {
+            var status = await _googleOAuth.GetConnectionStatusAsync();
+            IsGoogleAvailable = status.IsClientConfigured;
+            IsGoogleConnected = status.IsConnected;
+            GoogleState = status.State;
+            GoogleStatusText = status.StatusMessage ?? GoogleOAuthOptions.GetDisplayLabel(status.State);
+        }
+        catch (Exception ex)
+        {
+            IsGoogleAvailable = false;
+            IsGoogleConnected = false;
+            GoogleState = GoogleIntegrationState.ConnectionFailed;
+            GoogleStatusText = "Google status unavailable. Local questionnaires and offline imports remain available.";
+            _logger.LogWarning(ex, "Optional Google status refresh failed while opening Questionnaires & Data");
+        }
+        finally
+        {
+            OnPropertyChanged(nameof(CanConnectGoogleDirectly));
+            OnPropertyChanged(nameof(IsGoogleAccountLinkingRequired));
+            OnPropertyChanged(nameof(CompactGoogleConnectionText));
+        }
     }
 
     private async Task LoadForActiveWorkspaceAsync()

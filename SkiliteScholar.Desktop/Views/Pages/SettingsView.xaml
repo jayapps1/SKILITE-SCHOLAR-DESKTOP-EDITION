@@ -719,7 +719,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Border Background="{DynamicResource Brush.AccentSoft}" CornerRadius="6" Padding="7,4" Margin="0,0,10,0" VerticalAlignment="Center">
+                            <Border Background="{DynamicResource Brush.AccentSubtle}" CornerRadius="6" Padding="7,4" Margin="0,0,10,0" VerticalAlignment="Center">
                                 <TextBlock Style="{StaticResource Icon}" Text="&#xE753;" FontSize="15" Foreground="{DynamicResource Brush.Accent}" />
                             </Border>
                             <TextBlock Style="{StaticResource Text.CardTitle}" Text="Google Workspace Integration" VerticalAlignment="Center" />
@@ -829,7 +829,7 @@
                                          AutomationProperties.Name="Skilite Platform TOTP code" />
                             </StackPanel>
 
-                            <TextBlock Style="{StaticResource Text.Caption}" Foreground="{DynamicResource Brush.Danger}"
+                            <TextBlock Style="{StaticResource Text.Caption}" Foreground="{DynamicResource Brush.ErrorText}"
                                        Text="{Binding PlatformLinkFeedbackMessage}" TextWrapping="Wrap" Margin="0,0,0,8"
                                        Visibility="{Binding PlatformLinkFeedbackMessage, Converter={StaticResource NullToVisibility}}" />
 

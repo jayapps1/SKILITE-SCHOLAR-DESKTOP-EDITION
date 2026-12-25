@@ -59,7 +59,7 @@
                                     ToolTip="{Binding GoogleStatusText}">
                                 <TextBlock Text="{Binding CompactGoogleConnectionText}" FontWeight="SemiBold" />
                             </Border>
-                            <Button Style="{StaticResource Button.Subtle}" Content="Manage Connection" Padding="6,3"
+                            <Button Style="{StaticResource Button.Ghost}" Content="Manage Connection" Padding="6,3"
                                     Command="{Binding OpenGoogleSettingsCommand}" VerticalAlignment="Center" />
                         </WrapPanel>
 
@@ -345,7 +345,7 @@
                                         Command="{Binding ViewImportedDatasetCommand}" />
                                 <Button Style="{StaticResource Button.Secondary}" Content="Analyse Dataset" Margin="0,0,8,0"
                                         Command="{Binding AnalyseActiveDatasetCommand}" />
-                                <Button Style="{StaticResource Button.Subtle}" Content="Done" Command="{Binding CloseAddDataCommand}" />
+                                <Button Style="{StaticResource Button.Ghost}" Content="Done" Command="{Binding CloseAddDataCommand}" />
                             </WrapPanel>
                         </StackPanel>
 
