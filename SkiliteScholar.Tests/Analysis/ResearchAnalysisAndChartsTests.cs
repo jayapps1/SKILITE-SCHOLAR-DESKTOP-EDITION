@@ -256,4 +256,79 @@ public sealed class ResearchAnalysisAndChartsTests
             ws.Id, qn.Id, qOpen, "Offline Usability", "Users appreciate offline analysis", false, true, [openMatches[0].RespondentId], [openMatches[0].ResponseText]));
         Assert.True(theme.IsApproved);
     }
+
+    [Fact]
+    public async Task Phase4ResearchIntelligence_GroundsResearchQuestions_TracksObjectiveStaleness_AndBuildsStatisticalContext()
+    {
+        using var env = new TestEnv();
+        var (_, ws) = await env.RegisterAndCreateWorkspaceAsync("0549950205", "Phase4 Researcher");
+        var intel = new ResearchIntelligenceService(env.Scope.ContextFactory, env.CurrentUser, env.Workspaces, env.Clock);
+
+        // Seed Research Starter with 1 empirical objective and 1 software-architecture objective
+        var objEmpiricalId = Guid.NewGuid();
+        var objSoftwareId = Guid.NewGuid();
+        await using (var db = await env.Scope.ContextFactory.CreateDbContextAsync())
+        {
+            var starter = new Domain.ResearchStarter.ResearchStarter
+            {
+                Id = Guid.NewGuid(),
+                WorkspaceId = ws.Id,
+                ProjectTitle = "Offline Academic Platform",
+                CreatedUtc = env.Clock.GetUtcNow().UtcDateTime,
+                UpdatedUtc = env.Clock.GetUtcNow().UtcDateTime
+            };
+            starter.Objectives.Add(new Domain.ResearchStarter.ResearchObjective { Id = objEmpiricalId, ResearchStarterId = starter.Id, Statement = "Evaluate user satisfaction with offline survey analysis", DisplayOrder = 0, CreatedUtc = env.Clock.GetUtcNow().UtcDateTime, UpdatedUtc = env.Clock.GetUtcNow().UtcDateTime });
+            starter.Objectives.Add(new Domain.ResearchStarter.ResearchObjective { Id = objSoftwareId, ResearchStarterId = starter.Id, Statement = "Design and implement the modular SQLite architecture", DisplayOrder = 1, CreatedUtc = env.Clock.GetUtcNow().UtcDateTime, UpdatedUtc = env.Clock.GetUtcNow().UtcDateTime });
+            db.ResearchStarters.Add(starter);
+            await db.SaveChangesAsync();
+        }
+
+        // Create questionnaire with 2 items in "User Satisfaction" section + 1 PII item
+        var qn = await env.Questionnaires.CreateAsync(ws.Id, new CreateQuestionnaireRequest("Satisfaction Survey"));
+        var qEmail = Guid.NewGuid();
+        var qEase = Guid.NewGuid();
+        var qSpeed = Guid.NewGuid();
+        await env.Questionnaires.SaveQuestionsAsync(ws.Id, qn.Id,
+        [
+            new(qEmail, "Meta", "Q1", "Your Email Address", QuestionnaireQuestionType.OpenEndedText, false, 0, []),
+            new(qEase, "User Satisfaction", "Q2", "Ease of navigation", QuestionnaireQuestionType.LikertScale, true, 1, ["1", "2", "3", "4", "5"]),
+            new(qSpeed, "User Satisfaction", "Q3", "Response speed", QuestionnaireQuestionType.LikertScale, true, 2, ["1", "2", "3", "4", "5"])
+        ]);
+        await env.Questionnaires.SaveQuestionMappingsAsync(ws.Id, qn.Id, qEase, new SaveQuestionMappingsRequest([objEmpiricalId], [], null, null));
+        await env.Questionnaires.SaveRespondentAsync(ws.Id, qn.Id, new SaveRespondentRequest(null, "R-001", null, [new(qEase, "4"), new(qSpeed, "5")]));
+        await env.Questionnaires.SaveRespondentAsync(ws.Id, qn.Id, new SaveRespondentRequest(null, "R-002", null, [new(qEase, "5"), new(qSpeed, "4")]));
+
+        // 1. Questionnaire-grounded RQ suggestions synthesize the 2 section items (excluding PII email) and require approval
+        var suggestions = await intel.SuggestQuestionnaireGroundedResearchQuestionsAsync(ws.Id);
+        Assert.Single(suggestions);
+        Assert.False(suggestions[0].IsExactItemPromotion);
+        Assert.Equal(2, suggestions[0].SupportingQuestionIds.Count);
+        Assert.Equal(objEmpiricalId, suggestions[0].RelatedObjectiveId);
+
+        var approvedCount = await intel.ApproveResearchQuestionSuggestionsAsync(ws.Id, [suggestions[0].ProposedResearchQuestion]);
+        Assert.Equal(1, approvedCount);
+
+        // 2. Run & save statistical analysis, then mutate dataset -> traceability detects Outdated status!
+        var statRes = await env.Analysis.RunAnalysisAsync(new RunStatisticalAnalysisRequest(ws.Id, qn.Id, AnalysisMethodKind.DescriptiveSummary, [qEase]));
+        Assert.True(statRes.Succeeded);
+        await env.Analysis.SaveAnalysisRunAsync(new SaveAnalysisRunRequest(ws.Id, qn.Id, "Ease of Navigation Summary", statRes, LinkedObjectiveIds: [objEmpiricalId]));
+
+        await env.Questionnaires.SaveRespondentAsync(ws.Id, qn.Id, new SaveRespondentRequest(null, "R-003", null, [new(qEase, "3"), new(qSpeed, "4")]));
+
+        var trace = await intel.BuildComprehensiveTraceabilityAsync(ws.Id);
+        Assert.Equal(2, trace.Count);
+        var empTrace = trace.Single(t => t.ObjectiveId == objEmpiricalId);
+        Assert.Equal(EvidenceMappingStatus.Outdated, empTrace.Status);
+        Assert.True(empTrace.HasStaleStatisticalEvidence);
+
+        var swTrace = trace.Single(t => t.ObjectiveId == objSoftwareId);
+        Assert.Equal(EvidenceMappingStatus.Missing, swTrace.Status);
+        Assert.Contains("implementation", swTrace.StatusExplanation, StringComparison.OrdinalIgnoreCase);
+
+        // 3. Context summaries expose exact computed values & staleness flag for ResearchContextEngine
+        var ctxSummaries = await intel.BuildStatisticalContextSummariesAsync(ws.Id);
+        Assert.Single(ctxSummaries);
+        Assert.True(ctxSummaries[0].IsPotentiallyStale);
+        Assert.Equal(2, ctxSummaries[0].ValidSampleSize);
+    }
 }

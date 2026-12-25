@@ -273,6 +273,7 @@ public static class DependencyInjection
         services.AddSingleton<IStatisticalAnalysisService, StatisticalAnalysisService>();
         services.AddSingleton<IStatisticalChartRenderer, StatisticalChartRenderer>();
         services.AddSingleton<IResearchAnalysisReportService, ResearchAnalysisReportService>();
+        services.AddSingleton<IResearchIntelligenceService, ResearchIntelligenceService>();
 
         // Phase 9A & 9B: Academic Document Compilation, Professional Formatting, DOCX & PDF Export
         services.AddSingleton<IDocumentExportProfileService, DocumentExportProfileService>();

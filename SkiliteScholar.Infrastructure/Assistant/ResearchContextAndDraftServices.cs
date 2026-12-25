@@ -171,6 +171,21 @@ public sealed class ResearchContextService(
             }
         }
 
+        if (c.StatisticalFindingSummaries is { Count: > 0 } statSummaries)
+        {
+            sb.AppendLine();
+            sb.AppendLine($"[Validated Deterministic Statistical Findings · {statSummaries.Count} run(s) · Preserve Exact Values & Never Emit Internal Status Strings]");
+            foreach (var s in statSummaries)
+            {
+                var staleNote = s.IsPotentiallyStale ? " [Outdated — dataset updated]" : string.Empty;
+                sb.AppendLine($"  • {s.Title} ({s.QuestionnaireTitle}, valid n={s.ValidSampleSize}, missing={s.MissingCount}): {s.KeyMetricSummary}{staleNote}");
+                if (!string.IsNullOrWhiteSpace(s.ApprovedInterpretationExcerpt))
+                {
+                    sb.AppendLine($"    Reviewed note: {s.ApprovedInterpretationExcerpt}");
+                }
+            }
+        }
+
         if (snapshot.IncludedNotes.Count > 0)
         {
             sb.AppendLine();

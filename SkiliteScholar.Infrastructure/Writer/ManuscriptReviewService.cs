@@ -328,6 +328,102 @@ public sealed partial class ManuscriptReviewService(
                 null, "Review recommended gaps in the Research Gaps tab and confirm or dismiss them.", null, utcNow));
         }
 
+        // Phase 4 Deterministic Report Readiness Checks:
+        // (a) Stale saved statistical analysis runs whose source dataset revision has advanced
+        var qRevLookup = await db.ResearchQuestionnaires.AsNoTracking()
+            .Where(q => q.WorkspaceId == workspaceId)
+            .ToDictionaryAsync(q => q.Id, q => (q.Title, q.DatasetRevision), cancellationToken)
+            .ConfigureAwait(false);
+        var savedRuns = await db.ResearchAnalysisRuns.AsNoTracking()
+            .Where(r => r.WorkspaceId == workspaceId)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        foreach (var run in savedRuns)
+        {
+            if (qRevLookup.TryGetValue(run.QuestionnaireId, out var qMeta) && qMeta.DatasetRevision != run.DatasetRevisionAtRun)
+            {
+                detected.Add(NewFinding(workspaceId, doc.Id, null, "Research Analysis", "Stale Statistical Analysis",
+                    ReviewSeverity.Warning, ReviewDetectionMethod.DeterministicOffline,
+                    $"Saved analysis \"{run.Title}\" was computed at dataset revision {run.DatasetRevisionAtRun}, while \"{qMeta.Title}\" is now at revision {qMeta.DatasetRevision}.",
+                    null, "Re-run this analysis in Research Analysis and update any inserted tables/figures before final export.", null, utcNow));
+            }
+        }
+
+        // (b) Internal application jargon / placeholder strings accidentally leaking into academic prose
+        string[] internalJargon = ["No stored findings", "Dataset marked ready", "TODO:", "TBD:"];
+        foreach (var sec in scopedSections)
+        {
+            if (string.IsNullOrWhiteSpace(sec.PlainTextSnapshot)) continue;
+            var hit = internalJargon.FirstOrDefault(j => sec.PlainTextSnapshot.Contains(j, StringComparison.OrdinalIgnoreCase));
+            if (hit is not null)
+            {
+                var heading = FormatHeading(sec);
+                detected.Add(NewFinding(workspaceId, doc.Id, sec.Id, heading, "Internal Application Jargon in Manuscript",
+                    ReviewSeverity.Warning, ReviewDetectionMethod.DeterministicOffline,
+                    $"Section \"{heading}\" contains internal status or placeholder text (\"{hit}\") that should not appear in an academic manuscript.",
+                    null, "Replace internal status phrasing with proper academic prose before submission.", sec.ConcurrencyVersion, utcNow));
+            }
+        }
+
+        // (c) Unaddressed Research Starter objectives (no traceability links and no mapped questionnaire variables)
+        if (starter is not null && starter.Objectives.Count > 0)
+        {
+            var linkedObjIds = traceabilityLinks.Select(l => l.ObjectiveId).ToHashSet();
+            var mappedObjIds = await db.QuestionnaireQuestionMappings.AsNoTracking()
+                .Where(m => m.ResearchObjectiveId.HasValue &&
+                            db.ResearchQuestionnaires.Any(q => q.WorkspaceId == workspaceId && q.Questions.Any(qn => qn.Id == m.QuestionId)))
+                .Select(m => m.ResearchObjectiveId!.Value)
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+            foreach (var id in mappedObjIds) linkedObjIds.Add(id);
+
+            foreach (var obj in starter.Objectives)
+            {
+                if (!linkedObjIds.Contains(obj.Id))
+                {
+                    detected.Add(NewFinding(workspaceId, doc.Id, null, "Research Traceability", "Unaddressed Research Objective",
+                        ReviewSeverity.Warning, ReviewDetectionMethod.DeterministicOffline,
+                        $"Research objective \"{obj.Statement}\" currently has no linked questionnaire variables, statistical runs, project evidence, or traceability links.",
+                        null, "Link empirical, scholarly, or software implementation evidence to this objective before finalizing conclusions.", null, utcNow));
+                }
+            }
+        }
+
+        // (d) Duplicate academic references in workspace (matching normalized DOI or normalized title + year)
+        var workspaceSources = await db.AcademicSources.AsNoTracking()
+            .Where(s => s.WorkspaceId == workspaceId)
+            .Select(s => new { s.Id, s.Title, s.Doi, s.PublicationYear })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var dupDois = workspaceSources
+            .Where(s => !string.IsNullOrWhiteSpace(s.Doi))
+            .GroupBy(s => s.Doi!.Trim().ToLowerInvariant())
+            .Where(g => g.Count() > 1)
+            .ToList();
+        var dupTitles = workspaceSources
+            .Where(s => !string.IsNullOrWhiteSpace(s.Title))
+            .GroupBy(s => (s.Title.Trim().ToLowerInvariant(), s.PublicationYear))
+            .Where(g => g.Count() > 1)
+            .ToList();
+        if (dupDois.Count > 0 || dupTitles.Count > 0)
+        {
+            detected.Add(NewFinding(workspaceId, doc.Id, null, "References & Citations", "Potential Duplicate References",
+                ReviewSeverity.Warning, ReviewDetectionMethod.DeterministicOffline,
+                $"Detected {dupDois.Count + dupTitles.Count} potential duplicate reference group(s) in this workspace.",
+                null, "Open References & Citations to review and merge duplicate references safely without breaking citation anchors.", null, utcNow));
+        }
+
+        // (e) Citation style conflict between active document and active institutional template
+        if (activeTemplate is not null && activeTemplate.Formatting is not null &&
+            activeTemplate.Formatting.CitationStyle != CitationStyleOption.Numbered &&
+            activeTemplate.Formatting.CitationStyle != doc.CitationStyle)
+        {
+            detected.Add(NewFinding(workspaceId, doc.Id, null, "Citation Style Consistency", "Citation Style Mismatch",
+                ReviewSeverity.Warning, ReviewDetectionMethod.DeterministicOffline,
+                $"The active manuscript uses {doc.CitationStyle}, whereas the active institutional template specifies {activeTemplate.Formatting.CitationStyle}.",
+                null, "Confirm the required citation style in Research Writer or References & Citations so all inline citations and bibliography entries stay consistent.", null, utcNow));
+        }
+
         // Persist fresh offline findings (replacing previous open offline findings for the same scope while preserving resolved/dismissed history)
         var oldOpenOffline = await db.ManuscriptReviewFindings
             .Where(f => f.WorkspaceId == workspaceId && f.DetectionMethod == ReviewDetectionMethod.DeterministicOffline && f.Status == ReviewFindingStatus.Open)

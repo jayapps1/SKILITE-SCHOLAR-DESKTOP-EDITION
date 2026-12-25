@@ -1,3 +1,4 @@
+using SkiliteScholar.Application.Analysis;
 using SkiliteScholar.Application.Questionnaires;
 using SkiliteScholar.Application.ResearchStarter;
 using SkiliteScholar.Application.Retrieval;
@@ -61,7 +62,8 @@ public sealed record AssembledResearchContext(
     string? ProviderReadinessMessage = null,
     Guid? ActiveProviderProfileId = null,
     ResearchDocumentType DocumentType = ResearchDocumentType.FinalYearProjectReport,
-    IReadOnlyList<QuestionnaireContextSummaryDto>? QuestionnaireContextSummaries = null);
+    IReadOnlyList<QuestionnaireContextSummaryDto>? QuestionnaireContextSummaries = null,
+    IReadOnlyList<StatisticalFindingContextSummaryDto>? StatisticalFindingSummaries = null);
 
 public sealed record ResearchPromptBundle(
     string SystemPrompt,

@@ -475,6 +475,97 @@
                             </StackPanel>
                         </Border>
 
+                        <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Style="{StaticResource Text.CardTitle}" Text="Research Traceability, Questionnaire RQs &amp; Citation Readiness" VerticalAlignment="Center" />
+                                    <Button Grid.Column="1" Style="{StaticResource Button.Secondary}" Content="Refresh Traceability"
+                                            Command="{Binding RefreshResearchIntelligenceCommand}" />
+                                </Grid>
+
+                                <Expander Header="End-to-End Objective Traceability Matrix" IsExpanded="True" Margin="0,0,0,10">
+                                    <ItemsControl ItemsSource="{Binding ComprehensiveTraceability}" Margin="0,8,0,0" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,6">
+                                                    <StackPanel>
+                                                        <WrapPanel Margin="0,0,0,4">
+                                                            <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding ObjectiveStatement}" TextWrapping="Wrap" Margin="0,0,8,0" />
+                                                            <Border Style="{StaticResource Badge.Info}">
+                                                                <TextBlock Text="{Binding Status}" FontWeight="SemiBold" />
+                                                            </Border>
+                                                        </WrapPanel>
+                                                        <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding StatusExplanation}" TextWrapping="Wrap" />
+                                                        <TextBlock Style="{StaticResource Text.Caption}" Margin="0,2,0,0">
+                                                            <Run Text="Survey Items: " FontWeight="SemiBold" />
+                                                            <Run Text="{Binding SupportingQuestionnaireItems.Count, Mode=OneWay}" />
+                                                            <Run Text="  ·  Analysis Runs: " FontWeight="SemiBold" />
+                                                            <Run Text="{Binding SupportingStatisticalRuns.Count, Mode=OneWay}" />
+                                                            <Run Text="  ·  Sources: " FontWeight="SemiBold" />
+                                                            <Run Text="{Binding SupportingAcademicSources.Count, Mode=OneWay}" />
+                                                            <Run Text="  ·  Project Evidence: " FontWeight="SemiBold" />
+                                                            <Run Text="{Binding SupportingProjectEvidence.Count, Mode=OneWay}" />
+                                                            <Run Text="  ·  Report Sections: " FontWeight="SemiBold" />
+                                                            <Run Text="{Binding LinkedReportSections.Count, Mode=OneWay}" />
+                                                        </TextBlock>
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </Expander>
+
+                                <Expander Header="Questionnaire-Grounded Research Question Suggestions (Requires Approval)" IsExpanded="False" Margin="0,0,0,10">
+                                    <ItemsControl ItemsSource="{Binding QuestionnaireRqSuggestions}" Margin="0,8,0,0" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,6">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <StackPanel>
+                                                            <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding ProposedResearchQuestion}" TextWrapping="Wrap" />
+                                                            <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding Rationale}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                                        </StackPanel>
+                                                        <Button Grid.Column="1" Style="{StaticResource Button.Primary}" Content="Approve &amp; Add" Padding="10,4" Margin="8,0,0,0" VerticalAlignment="Center"
+                                                                Command="{Binding DataContext.ApproveSuggestedResearchQuestionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                CommandParameter="{Binding}" />
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </Expander>
+
+                                <Expander Header="Manuscript Citation Verification Diagnostics" IsExpanded="False">
+                                    <ItemsControl ItemsSource="{Binding CitationDiagnostics}" Margin="0,8,0,0" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,6">
+                                                    <StackPanel>
+                                                        <WrapPanel>
+                                                            <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding CitationLabel}" Margin="0,0,8,0" />
+                                                            <Border Style="{StaticResource Badge.Info}" Margin="0,0,8,0">
+                                                                <TextBlock Text="{Binding Status}" />
+                                                            </Border>
+                                                            <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding SectionTitle}" VerticalAlignment="Center" />
+                                                        </WrapPanel>
+                                                        <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding DiagnosticMessage}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </Expander>
+                            </StackPanel>
+                        </Border>
+
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
                                 <TextBlock Style="{StaticResource Text.CardTitle}" Text="Multi-Questionnaire Research Objective Synthesis" Margin="0,0,0,8" />

@@ -31,6 +31,7 @@ public sealed partial class ResearchAnalysisViewModel : PageViewModel, IDisposab
     private readonly IStatisticalAnalysisService _analysisService;
     private readonly IStatisticalChartRenderer _chartRenderer;
     private readonly IResearchAnalysisReportService _reportService;
+    private readonly IResearchIntelligenceService? _intelligenceService;
     private readonly IResearchAnalysisNavigationContext _navContext;
     private readonly IQuestionnaireWorkbenchService _questionnaireService;
     private readonly IResearchDocumentService _documentService;
@@ -52,9 +53,11 @@ public sealed partial class ResearchAnalysisViewModel : PageViewModel, IDisposab
         IWorkspaceContext workspaceContext,
         INavigationService navigationService,
         INotificationService notifications,
-        ILogger<ResearchAnalysisViewModel> logger)
+        ILogger<ResearchAnalysisViewModel> logger,
+        IResearchIntelligenceService? intelligenceService = null)
         : base(AppRoutes.ResearchAnalysis)
     {
+        _intelligenceService = intelligenceService;
         _analysisService = analysisService;
         _chartRenderer = chartRenderer;
         _reportService = reportService;
@@ -93,6 +96,9 @@ public sealed partial class ResearchAnalysisViewModel : PageViewModel, IDisposab
     public ObservableCollection<string> ValidationWarnings { get; } = [];
     public ObservableCollection<SavedAnalysisRunDto> SavedRuns { get; } = [];
     public ObservableCollection<MultiQuestionnaireObjectiveSynthesisDto> ObjectiveSyntheses { get; } = [];
+    public ObservableCollection<QuestionnaireGroundedRqSuggestionDto> QuestionnaireRqSuggestions { get; } = [];
+    public ObservableCollection<ComprehensiveObjectiveTraceabilityDto> ComprehensiveTraceability { get; } = [];
+    public ObservableCollection<CitationVerificationDiagnosticDto> CitationDiagnostics { get; } = [];
     public ObservableCollection<QualitativeResponseItemDto> OpenEndedResponses { get; } = [];
     public ObservableCollection<QualitativeThemeCodeDto> QualitativeThemes { get; } = [];
     public ObservableCollection<ReportSectionOption> ReportSections { get; } = [];
@@ -463,6 +469,46 @@ public sealed partial class ResearchAnalysisViewModel : PageViewModel, IDisposab
         _notifications.ShowSuccess("Theme saved", "Saved qualitative theme code.");
     }
 
+    [RelayCommand]
+    private async Task RefreshResearchIntelligenceAsync()
+    {
+        if (!_loadedWorkspaceId.HasValue || _intelligenceService is null) return;
+        await RunBusyAsync(async () =>
+        {
+            var rqs = await _intelligenceService.SuggestQuestionnaireGroundedResearchQuestionsAsync(_loadedWorkspaceId.Value);
+            QuestionnaireRqSuggestions.Clear();
+            foreach (var r in rqs) QuestionnaireRqSuggestions.Add(r);
+
+            var trace = await _intelligenceService.BuildComprehensiveTraceabilityAsync(_loadedWorkspaceId.Value);
+            ComprehensiveTraceability.Clear();
+            foreach (var t in trace) ComprehensiveTraceability.Add(t);
+
+            var cites = await _intelligenceService.VerifyManuscriptCitationsAsync(_loadedWorkspaceId.Value);
+            CitationDiagnostics.Clear();
+            foreach (var c in cites) CitationDiagnostics.Add(c);
+        }, "Refreshing research traceability and citation verification…", "Could not refresh research intelligence.", _logger);
+    }
+
+    [RelayCommand]
+    private async Task ApproveSuggestedResearchQuestionAsync(QuestionnaireGroundedRqSuggestionDto? suggestion)
+    {
+        if (!_loadedWorkspaceId.HasValue || _intelligenceService is null || suggestion is null) return;
+        await RunBusyAsync(async () =>
+        {
+            var added = await _intelligenceService.ApproveResearchQuestionSuggestionsAsync(
+                _loadedWorkspaceId.Value, [suggestion.ProposedResearchQuestion], replaceExisting: false);
+            if (added > 0)
+            {
+                QuestionnaireRqSuggestions.Remove(suggestion);
+                _notifications.ShowSuccess("Research question approved", "Added approved questionnaire-grounded research question to Research Starter.");
+            }
+            else
+            {
+                _notifications.Show("Already present", "This research question is already in your Research Starter.");
+            }
+        }, "Approving research question…", "Could not approve research question.", _logger);
+    }
+
     private ChartCustomizationOptions BuildCurrentChartOptions() => new(
         ChartType: SelectedChartType,
         Title: ChartTitleInput,
@@ -512,6 +558,21 @@ public sealed partial class ResearchAnalysisViewModel : PageViewModel, IDisposab
             var syn = await _analysisService.SynthesizeObjectivesAcrossQuestionnairesAsync(active.Id);
             ObjectiveSyntheses.Clear();
             foreach (var s in syn) ObjectiveSyntheses.Add(s);
+
+            if (_intelligenceService is not null)
+            {
+                var rqs = await _intelligenceService.SuggestQuestionnaireGroundedResearchQuestionsAsync(active.Id);
+                QuestionnaireRqSuggestions.Clear();
+                foreach (var r in rqs) QuestionnaireRqSuggestions.Add(r);
+
+                var trace = await _intelligenceService.BuildComprehensiveTraceabilityAsync(active.Id);
+                ComprehensiveTraceability.Clear();
+                foreach (var t in trace) ComprehensiveTraceability.Add(t);
+
+                var cites = await _intelligenceService.VerifyManuscriptCitationsAsync(active.Id);
+                CitationDiagnostics.Clear();
+                foreach (var c in cites) CitationDiagnostics.Add(c);
+            }
         }, "Loading Research Analysis workspace…", "Could not load Research Analysis workspace.", _logger);
     }
 

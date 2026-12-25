@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using SkiliteScholar.Application.AI;
+using SkiliteScholar.Application.Analysis;
 using SkiliteScholar.Application.Assistant;
 using SkiliteScholar.Application.Auth;
 using SkiliteScholar.Application.Questionnaires;
@@ -33,7 +34,8 @@ public sealed class ResearchContextEngine(
     TimeProvider timeProvider,
     IAiModelRoutingService? routingService = null,
     IAiProviderProfileService? profileService = null,
-    IQuestionnaireWorkbenchService? questionnaireService = null) : IResearchContextEngine
+    IQuestionnaireWorkbenchService? questionnaireService = null,
+    IResearchIntelligenceService? intelligenceService = null) : IResearchContextEngine
 {
     public async Task<AssembledResearchContext> BuildContextAsync(
         BuildResearchContextRequest request,
@@ -187,11 +189,22 @@ public sealed class ResearchContextEngine(
         wasTrimmed |= customFieldsTrimmed;
         excludedNotes.AddRange(budgetExcluded);
 
-        // 8. PII-free questionnaire & dataset metadata (never raw respondent rows or PII).
+        // 8. PII-free questionnaire, dataset & saved deterministic statistical findings (never raw respondent rows or PII).
         IReadOnlyList<QuestionnaireContextSummaryDto> questionnaireSummaries = [];
         if (questionnaireService is not null)
         {
             questionnaireSummaries = await questionnaireService.BuildContextSummariesAsync(request.WorkspaceId, cancellationToken).ConfigureAwait(false);
+        }
+
+        IReadOnlyList<StatisticalFindingContextSummaryDto> statisticalSummaries = [];
+        if (intelligenceService is not null)
+        {
+            statisticalSummaries = await intelligenceService.BuildStatisticalContextSummariesAsync(request.WorkspaceId, cancellationToken).ConfigureAwait(false);
+            var staleCount = statisticalSummaries.Count(s => s.IsPotentiallyStale);
+            if (staleCount > 0)
+            {
+                missingWarnings.Add($"{staleCount} saved statistical analysis run(s) may be outdated because the source dataset was updated.");
+            }
         }
 
         return new AssembledResearchContext(
@@ -223,7 +236,8 @@ public sealed class ResearchContextEngine(
             ProviderReadinessMessage: providerReadinessMessage,
             ActiveProviderProfileId: activeProfileId,
             DocumentType: wsDto.DocumentType,
-            QuestionnaireContextSummaries: questionnaireSummaries);
+            QuestionnaireContextSummaries: questionnaireSummaries,
+            StatisticalFindingSummaries: statisticalSummaries);
     }
 
     private async Task<(AiProviderKind Kind, string ModelId, bool IsReady, string ProviderName, string ModeLabel, string? ReadinessMessage, Guid? ProfileId)>
