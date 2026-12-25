@@ -222,7 +222,8 @@ public sealed record DocumentExportRequest(
     ExportCompilationRequest CompilationRequest,
     ExportFormat Format,
     string OutputFilePath,
-    bool ConfirmProceedWithWarnings = false);
+    bool ConfirmProceedWithWarnings = false,
+    DocxExportMode ExportMode = DocxExportMode.AcademicSubmission);
 
 public sealed record DocumentExportHistoryDto(
     Guid Id,
@@ -242,7 +243,9 @@ public sealed record DocumentExportHistoryDto(
     ExportJobStatus Status,
     int WarningCount,
     string? ErrorMessage,
-    DateTimeOffset CreatedUtc);
+    DateTimeOffset CreatedUtc,
+    DocxExportMode ExportMode = DocxExportMode.AcademicSubmission,
+    Guid? ExportSnapshotId = null);
 
 public sealed record DocumentExportResultDto(
     bool Succeeded,
@@ -281,6 +284,14 @@ public interface IDocxDocumentExporter
         CompiledDocumentSnapshot snapshot,
         string outputPath,
         CancellationToken ct = default);
+
+    Task<long> ExportAsync(
+        CompiledDocumentSnapshot snapshot,
+        string outputPath,
+        DocxExportMode exportMode,
+        DocxRoundTripManifest? roundTripManifest,
+        CancellationToken ct = default) =>
+        ExportAsync(snapshot, outputPath, ct);
 }
 
 public interface IPdfDocumentExporter

@@ -1344,6 +1344,9 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("TEXT");
 
+                    b.Property<int>("ExportMode")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("FileName")
                         .IsRequired()
                         .HasMaxLength(300)
@@ -1605,6 +1608,153 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("DocumentExportProfiles");
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Export.DocumentExportSnapshot", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ActiveTemplateId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ActiveTemplateRevision")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("CitationStyle")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("CitationsSnapshotJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DocumentRevision")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ExportMode")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ExportScope")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ExportedFileName")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ExportedFileSha256")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FiguresSnapshotJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ResearchDocumentId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SchemaVersion")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SectionsSnapshotJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TablesSnapshotJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "CreatedUtc");
+
+                    b.HasIndex("WorkspaceId", "ExportedFileSha256");
+
+                    b.ToTable("DocumentExportSnapshots");
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Export.DocumentRoundTripImportRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("AddedSectionCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("CommentsDetectedCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("HadCrossWorkspaceMetadata")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ImportAction")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("ImportedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsExternalDocument")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid?>("MatchedExportSnapshotId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("PostImportVersionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("PreImportVersionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ResearchDocumentId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceFileName")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceFileSha256")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("StatisticalDiscrepancyCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("TrackedChangesDetectedCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("TrackedChangesMode")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("UpdatedSectionCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "ImportedUtc");
+
+                    b.HasIndex("WorkspaceId", "SourceFileSha256");
+
+                    b.ToTable("DocumentRoundTripImportRecords");
                 });
 
             modelBuilder.Entity("SkiliteScholar.Domain.Literature.DocumentTableAnchor", b =>
@@ -4473,6 +4623,24 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("SkiliteScholar.Domain.Export.DocumentExportProfile", b =>
+                {
+                    b.HasOne("SkiliteScholar.Domain.Workspaces.Workspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Export.DocumentExportSnapshot", b =>
+                {
+                    b.HasOne("SkiliteScholar.Domain.Workspaces.Workspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Export.DocumentRoundTripImportRecord", b =>
                 {
                     b.HasOne("SkiliteScholar.Domain.Workspaces.Workspace", null)
                         .WithMany()

@@ -143,6 +143,10 @@ public sealed class ScholarDbContext(DbContextOptions<ScholarDbContext> options)
     public DbSet<DocumentExportProfile> DocumentExportProfiles => Set<DocumentExportProfile>();
     public DbSet<DocumentExportHistoryRecord> DocumentExportHistoryRecords => Set<DocumentExportHistoryRecord>();
 
+    // Phase 5: Editable DOCX Export Snapshots & Round-Trip Reimport Audit
+    public DbSet<DocumentExportSnapshot> DocumentExportSnapshots => Set<DocumentExportSnapshot>();
+    public DbSet<DocumentRoundTripImportRecord> DocumentRoundTripImportRecords => Set<DocumentRoundTripImportRecord>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(ScholarDbContext).Assembly);
@@ -417,6 +421,33 @@ public sealed class ScholarDbContext(DbContextOptions<ScholarDbContext> options)
             b.Property(x => x.SupportingQuotesJson).IsRequired();
             b.Property(x => x.LinkedObjectiveIdsJson).IsRequired();
             b.HasIndex(x => new { x.WorkspaceId, x.ResearcherId, x.QuestionnaireId, x.QuestionId });
+            b.HasOne<Workspace>().WithMany().HasForeignKey(x => x.WorkspaceId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<DocumentExportSnapshot>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.Property(x => x.SchemaVersion).IsRequired().HasMaxLength(24);
+            b.Property(x => x.ExportedFileName).IsRequired().HasMaxLength(300);
+            b.Property(x => x.ExportedFileSha256).IsRequired().HasMaxLength(128);
+            b.Property(x => x.SectionsSnapshotJson).IsRequired();
+            b.Property(x => x.CitationsSnapshotJson).IsRequired();
+            b.Property(x => x.FiguresSnapshotJson).IsRequired();
+            b.Property(x => x.TablesSnapshotJson).IsRequired();
+            b.HasIndex(x => new { x.WorkspaceId, x.CreatedUtc });
+            b.HasIndex(x => new { x.WorkspaceId, x.ExportedFileSha256 });
+            b.HasOne<Workspace>().WithMany().HasForeignKey(x => x.WorkspaceId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<DocumentRoundTripImportRecord>(b =>
+        {
+            b.HasKey(x => x.Id);
+            b.Property(x => x.SourceFileName).IsRequired().HasMaxLength(300);
+            b.Property(x => x.SourceFileSha256).IsRequired().HasMaxLength(128);
+            b.Property(x => x.ImportAction).IsRequired().HasMaxLength(40);
+            b.Property(x => x.TrackedChangesMode).IsRequired().HasMaxLength(40);
+            b.HasIndex(x => new { x.WorkspaceId, x.ImportedUtc });
+            b.HasIndex(x => new { x.WorkspaceId, x.SourceFileSha256 });
             b.HasOne<Workspace>().WithMany().HasForeignKey(x => x.WorkspaceId).OnDelete(DeleteBehavior.Cascade);
         });
     }

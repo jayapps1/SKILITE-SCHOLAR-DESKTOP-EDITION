@@ -14,7 +14,8 @@ public enum DocumentVersionReason
     TemplateSync = 3,
     SectionReplacement = 4,
     PreRestoreBackup = 5,
-    RestoredVersion = 6
+    RestoredVersion = 6,
+    WordReimport = 7
 }
 
 public enum ReviewSeverity

@@ -8,6 +8,17 @@ public enum ExportFormat
     Pdf = 1
 }
 
+/// <summary>
+/// Distinguishes clean institutional submission DOCX output from editable round-trip research DOCX output.
+/// </summary>
+public enum DocxExportMode
+{
+    /// <summary>Clean institutional submission output with no internal application round-trip metadata.</summary>
+    AcademicSubmission = 0,
+    /// <summary>Editable Word document with minimal non-sensitive round-trip metadata (Custom XML + Bookmarks + Custom Properties).</summary>
+    EditableResearchDocument = 1
+}
+
 public enum ExportScopeKind
 {
     IndividualSection = 0,
@@ -135,6 +146,7 @@ public sealed class DocumentExportHistoryRecord
     public int DocumentRevision { get; set; }
     public Guid CompilationSnapshotId { get; set; }
     public ExportFormat Format { get; set; }
+    public DocxExportMode ExportMode { get; set; } = DocxExportMode.AcademicSubmission;
     public ExportScopeKind Scope { get; set; }
     public string ScopeDescription { get; set; } = string.Empty;
     public CitationStyleOption CitationStyle { get; set; } = CitationStyleOption.APA;
@@ -147,4 +159,57 @@ public sealed class DocumentExportHistoryRecord
     public int WarningCount { get; set; }
     public string? ErrorMessage { get; set; }
     public DateTimeOffset CreatedUtc { get; set; } = DateTimeOffset.UtcNow;
+}
+
+/// <summary>
+/// Immutable baseline snapshot captured whenever an Editable Research Document (.docx) is exported.
+/// Stores structural section identities, block hashes, citation anchor maps, figure checksums, and
+/// statistical table baselines so future reimports (Phase 5) and comparisons (Phase 6) can reliably
+/// recover structure and detect external modifications without embedding sensitive data in the DOCX.
+/// </summary>
+public sealed class DocumentExportSnapshot
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid WorkspaceId { get; set; }
+    public Guid ResearchDocumentId { get; set; }
+    public int DocumentRevision { get; set; }
+    public Guid? ActiveTemplateId { get; set; }
+    public int ActiveTemplateRevision { get; set; }
+    public DocxExportMode ExportMode { get; set; } = DocxExportMode.EditableResearchDocument;
+    public ExportScopeKind ExportScope { get; set; } = ExportScopeKind.CompleteProject;
+    public CitationStyleOption CitationStyle { get; set; } = CitationStyleOption.APA;
+    public string SchemaVersion { get; set; } = "1.0";
+    public string ExportedFileName { get; set; } = string.Empty;
+    public string ExportedFileSha256 { get; set; } = string.Empty;
+    public string SectionsSnapshotJson { get; set; } = "[]";
+    public string CitationsSnapshotJson { get; set; } = "[]";
+    public string FiguresSnapshotJson { get; set; } = "[]";
+    public string TablesSnapshotJson { get; set; } = "[]";
+    public DateTimeOffset CreatedUtc { get; set; } = DateTimeOffset.UtcNow;
+}
+
+/// <summary>
+/// Persistent audit record of each committed Microsoft Word (.docx) reimport into a research workspace.
+/// Supports duplicate import detection, non-destructive version linkage, and traceability review.
+/// </summary>
+public sealed class DocumentRoundTripImportRecord
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid WorkspaceId { get; set; }
+    public Guid ResearchDocumentId { get; set; }
+    public Guid? MatchedExportSnapshotId { get; set; }
+    public string SourceFileName { get; set; } = string.Empty;
+    public string SourceFileSha256 { get; set; } = string.Empty;
+    public bool IsExternalDocument { get; set; }
+    public bool HadCrossWorkspaceMetadata { get; set; }
+    public string ImportAction { get; set; } = "NewRevision";
+    public string TrackedChangesMode { get; set; } = "AcceptFinalVisible";
+    public Guid? PreImportVersionId { get; set; }
+    public Guid? PostImportVersionId { get; set; }
+    public int UpdatedSectionCount { get; set; }
+    public int AddedSectionCount { get; set; }
+    public int CommentsDetectedCount { get; set; }
+    public int TrackedChangesDetectedCount { get; set; }
+    public int StatisticalDiscrepancyCount { get; set; }
+    public DateTimeOffset ImportedUtc { get; set; } = DateTimeOffset.UtcNow;
 }

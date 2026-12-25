@@ -73,6 +73,11 @@
                                 <TextBlock Text="File Format" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" />
                                 <ComboBox ItemsSource="{Binding ExportFormats}" SelectedItem="{Binding SelectedFormat}" Margin="0,3,0,8" />
 
+                                <TextBlock Text="DOCX Export Mode" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" />
+                                <ComboBox ItemsSource="{Binding DocxExportModes}" SelectedItem="{Binding SelectedDocxExportMode}" Margin="0,3,0,4" />
+                                <TextBlock Text="AcademicSubmission: clean institutional output. EditableResearchDocument: embeds non-sensitive round-trip bookmarks &amp; snapshot for Word reimport."
+                                           FontSize="10.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,0,8" />
+
                                 <TextBlock Text="Export Scope" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" />
                                 <ComboBox ItemsSource="{Binding ExportScopes}" SelectedItem="{Binding SelectedScope}" Margin="0,3,0,8" />
 
@@ -296,8 +301,150 @@
                 </Grid>
             </TabItem>
 
-            <!-- TAB 3: Export History -->
-            <TabItem Header="Export History">
+            <!-- TAB 3: Import Word Document (.docx) Round-Trip Preview -->
+            <TabItem Header="Import Word Document (.docx)">
+                <Grid Margin="0,10,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Top Bar: File Selection & Tracked Changes Mode -->
+                    <Border Grid.Row="0" Background="{DynamicResource Brush.Surface}"
+                            BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,10">
+                        <StackPanel>
+                            <TextBlock Text="Import Edited or External Microsoft Word Document (.docx)" FontWeight="SemiBold" FontSize="14"
+                                       Foreground="{DynamicResource Brush.Text.Primary}" />
+                            <TextBlock Text="Updates manuscript content non-destructively (always creates a restorable pre-import backup). For institutional template outlines, use Research Templates instead."
+                                       FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,2,0,10" />
+                            <WrapPanel VerticalAlignment="Center">
+                                <Button Content="Browse &amp; Analyze .docx..." Style="{StaticResource Button.Primary}" Margin="0,0,8,0"
+                                        Command="{Binding BrowseAndAnalyzeWordDocumentCommand}" />
+                                <TextBlock Text="Tracked Changes:" VerticalAlignment="Center" FontSize="11.5"
+                                           Foreground="{DynamicResource Brush.Text.Secondary}" Margin="4,0,6,0" />
+                                <ComboBox ItemsSource="{Binding TrackedChangeModes}" SelectedItem="{Binding SelectedTrackedChangeMode}"
+                                          Width="170" Margin="0,0,8,0" />
+                                <Button Content="Re-Analyze" Style="{StaticResource Button.Secondary}" Margin="0,0,8,0"
+                                        Command="{Binding AnalyzeSelectedWordDocumentCommand}" />
+                                <Button Content="Cancel Preview" Style="{StaticResource Button.Secondary}"
+                                        Visibility="{Binding HasImportPreview, Converter={StaticResource BoolToVisibility}}"
+                                        Command="{Binding CancelWordImportPreviewCommand}" />
+                            </WrapPanel>
+                            <TextBlock Text="{Binding ImportSummaryBanner}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Brush.Accent}" Margin="0,8,0,0" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Main Preview Columns -->
+                    <Grid Grid.Row="1">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="2*" />
+                            <ColumnDefinition Width="1.2*" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Left: Recovered Sections & Commit Controls -->
+                        <Border Grid.Column="0" Background="{DynamicResource Brush.Surface}"
+                                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,10,0">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0"
+                                            Visibility="{Binding HasImportPreview, Converter={StaticResource BoolToVisibility}}">
+                                    <Separator Margin="0,0,0,8" />
+                                    <WrapPanel VerticalAlignment="Center">
+                                        <TextBlock Text="Import Action:" VerticalAlignment="Center" FontSize="11.5"
+                                                   Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,0,6,0" />
+                                        <ComboBox ItemsSource="{Binding ImportActionModes}" SelectedItem="{Binding SelectedImportActionMode}"
+                                                  Width="190" Margin="0,0,8,0" />
+                                        <TextBox Text="{Binding ImportRevisionLabel, UpdateSourceTrigger=PropertyChanged}"
+                                                 Width="220" Margin="0,0,8,0" />
+                                        <Button Content="Commit Non-Destructive Import" Style="{StaticResource Button.Primary}"
+                                                Command="{Binding CommitWordImportCommand}" />
+                                    </WrapPanel>
+                                </StackPanel>
+
+                                <TextBlock DockPanel.Dock="Top" Text="Recovered Document Sections &amp; Confidence" FontWeight="SemiBold" FontSize="13.5"
+                                           Foreground="{DynamicResource Brush.Text.Primary}" Margin="0,0,0,8" />
+                                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                    <ItemsControl ItemsSource="{Binding ImportRecoveredSections}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Margin="0,0,0,6" Padding="8" CornerRadius="6" Background="{DynamicResource Brush.SurfaceAlt}">
+                                                    <DockPanel>
+                                                        <CheckBox DockPanel.Dock="Left" IsChecked="{Binding IsSelected}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                                        <StackPanel>
+                                                            <TextBlock FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource Brush.Text.Primary}">
+                                                                <Run Text="{Binding Recovered.ImportedHeading, Mode=OneWay}" />
+                                                                <Run Text="  " />
+                                                                <Run Text="{Binding MappingSummary, Mode=OneWay}" Foreground="{DynamicResource Brush.Accent}" />
+                                                            </TextBlock>
+                                                            <TextBlock FontSize="11" Foreground="{DynamicResource Brush.Text.Secondary}" TextWrapping="Wrap" Margin="0,2,0,0">
+                                                                <Run Text="Confidence: " /><Run Text="{Binding Recovered.Confidence, Mode=OneWay}" FontWeight="SemiBold" />
+                                                                <Run Text=" • " /><Run Text="{Binding Recovered.WordCount, Mode=OneWay}" /><Run Text=" words • " />
+                                                                <Run Text="{Binding Recovered.MatchReason, Mode=OneWay}" />
+                                                            </TextBlock>
+                                                        </StackPanel>
+                                                    </DockPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </DockPanel>
+                        </Border>
+
+                        <!-- Right: Warnings, Comments & Statistical Discrepancies -->
+                        <Border Grid.Column="1" Background="{DynamicResource Brush.Surface}"
+                                BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8" Padding="12">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <StackPanel>
+                                    <TextBlock Text="Import Warnings &amp; Integrity Checks" FontWeight="SemiBold" FontSize="13"
+                                               Foreground="{DynamicResource Brush.Text.Primary}" Margin="0,0,0,6" />
+                                    <ItemsControl ItemsSource="{Binding ImportPreviewWarnings}" Margin="0,0,0,10">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Margin="0,0,0,6" Padding="8" CornerRadius="6" Background="{DynamicResource Brush.SurfaceAlt}">
+                                                    <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource Brush.Text.Secondary}" />
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <TextBlock Text="Statistical Table Discrepancies" FontWeight="SemiBold" FontSize="13"
+                                               Foreground="{DynamicResource Brush.Text.Primary}" Margin="0,4,0,6" />
+                                    <ItemsControl ItemsSource="{Binding ImportStatisticalDiscrepancies}" Margin="0,0,0,10">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Margin="0,0,0,6" Padding="8" CornerRadius="6" Background="{DynamicResource Brush.SurfaceAlt}">
+                                                    <TextBlock Text="{Binding WarningMessage}" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource Brush.Text.Primary}" />
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <TextBlock Text="Detected Word Comments" FontWeight="SemiBold" FontSize="13"
+                                               Foreground="{DynamicResource Brush.Text.Primary}" Margin="0,4,0,6" />
+                                    <ItemsControl ItemsSource="{Binding ImportDetectedComments}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Margin="0,0,0,6" Padding="8" CornerRadius="6" Background="{DynamicResource Brush.SurfaceAlt}">
+                                                    <StackPanel>
+                                                        <TextBlock FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource Brush.Text.Primary}">
+                                                            <Run Text="{Binding Author, Mode=OneWay}" /><Run Text=" • " /><Run Text="{Binding TargetSectionHeading, Mode=OneWay}" />
+                                                        </TextBlock>
+                                                        <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource Brush.Text.Secondary}" Margin="0,2,0,0" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </TabItem>
+
+            <!-- TAB 4: Export & Import History -->
+            <TabItem Header="Export &amp; Import History">
                 <Border Margin="0,10,0,0" Background="{DynamicResource Brush.Surface}"
                         BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="8" Padding="12">
                     <ScrollViewer VerticalScrollBarVisibility="Auto">

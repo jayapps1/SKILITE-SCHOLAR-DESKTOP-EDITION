@@ -275,12 +275,13 @@ public static class DependencyInjection
         services.AddSingleton<IResearchAnalysisReportService, ResearchAnalysisReportService>();
         services.AddSingleton<IResearchIntelligenceService, ResearchIntelligenceService>();
 
-        // Phase 9A & 9B: Academic Document Compilation, Professional Formatting, DOCX & PDF Export
+        // Phase 9A & 9B + Phase 5 Round-Trip: Academic Document Compilation, Professional Formatting, DOCX/PDF Export & Intelligent Reimport
         services.AddSingleton<IDocumentExportProfileService, DocumentExportProfileService>();
         services.AddSingleton<IAcademicDocumentCompiler, AcademicDocumentCompiler>();
         services.AddSingleton<IDocxDocumentExporter, AcademicDocxExporter>();
         services.AddSingleton<IPdfDocumentExporter, AcademicPdfExporter>();
         services.AddSingleton<IDocumentExportOrchestrator, DocumentExportOrchestrator>();
+        services.AddSingleton<IDocxRoundTripService, DocxRoundTripService>();
 
         return services;
     }

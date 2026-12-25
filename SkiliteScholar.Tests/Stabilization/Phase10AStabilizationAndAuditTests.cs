@@ -183,7 +183,8 @@ public sealed class Phase10AStabilizationAndAuditTests
             Path.Combine(desktopDir, "Views", "Pages", "QuestionnairesDataView.xaml"),
             Path.Combine(desktopDir, "Views", "Pages", "SettingsView.xaml"),
             Path.Combine(desktopDir, "Views", "Pages", "ResearchAnalysisView.xaml"),
-            Path.Combine(desktopDir, "Views", "Pages", "AiAssistantView.xaml")
+            Path.Combine(desktopDir, "Views", "Pages", "AiAssistantView.xaml"),
+            Path.Combine(desktopDir, "Views", "Pages", "ExportDocumentsView.xaml")
         };
 
         var missing = new List<string>();

@@ -1,7 +1,13 @@
+using System.Text;
+using System.Text.Json;
+using System.Xml.Linq;
 using DocumentFormat.OpenXml;
+using DocumentFormat.OpenXml.CustomProperties;
 using DocumentFormat.OpenXml.Packaging;
+using DocumentFormat.OpenXml.VariantTypes;
 using DocumentFormat.OpenXml.Wordprocessing;
 using SkiliteScholar.Application.Export;
+using SkiliteScholar.Application.Writer;
 using SkiliteScholar.Domain.Export;
 using A = DocumentFormat.OpenXml.Drawing;
 using DW = DocumentFormat.OpenXml.Drawing.Wordprocessing;
@@ -12,20 +18,41 @@ namespace SkiliteScholar.Infrastructure.Export;
 /// <summary>
 /// Generates genuine, standards-compliant, fully editable Microsoft Word (.docx) documents using
 /// DocumentFormat.OpenXml 3.5.1 (zero Microsoft Word dependency).
+/// Supports two explicit modes:
+/// 1. AcademicSubmission: clean institutional output with zero internal round-trip metadata.
+/// 2. EditableResearchDocument: embeds minimal, non-sensitive round-trip metadata via Open XML
+///    Custom XML Part, Custom Document Properties, and Open XML Bookmarks without exposing internal IDs in prose.
 /// Uses atomic temp-file write + finalization so cancelled or failed exports never leave corrupt files.
 /// </summary>
 public sealed class AcademicDocxExporter : IDocxDocumentExporter
 {
-    public Task<long> ExportAsync(CompiledDocumentSnapshot snapshot, string outputPath, CancellationToken ct = default)
+    public const string RoundTripXmlNamespace = "urn:skilite:scholar:roundtrip:v1";
+    private const string CustomPropertyFormatId = "{D5CDD505-2E9C-101B-9397-08002B2CF9AE}";
+    private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
+
+    public Task<long> ExportAsync(CompiledDocumentSnapshot snapshot, string outputPath, CancellationToken ct = default) =>
+        ExportAsync(snapshot, outputPath, DocxExportMode.AcademicSubmission, roundTripManifest: null, ct);
+
+    public Task<long> ExportAsync(
+        CompiledDocumentSnapshot snapshot,
+        string outputPath,
+        DocxExportMode exportMode,
+        DocxRoundTripManifest? roundTripManifest,
+        CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         if (string.IsNullOrWhiteSpace(outputPath)) throw new ArgumentException("Output path is required.", nameof(outputPath));
         ct.ThrowIfCancellationRequested();
 
-        return Task.Run(() => ExportCore(snapshot, outputPath, ct), ct);
+        return Task.Run(() => ExportCore(snapshot, outputPath, exportMode, roundTripManifest, ct), ct);
     }
 
-    private static long ExportCore(CompiledDocumentSnapshot snapshot, string outputPath, CancellationToken ct)
+    private static long ExportCore(
+        CompiledDocumentSnapshot snapshot,
+        string outputPath,
+        DocxExportMode exportMode,
+        DocxRoundTripManifest? manifest,
+        CancellationToken ct)
     {
         var dir = Path.GetDirectoryName(outputPath);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
@@ -64,6 +91,10 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
                 var includeRefs = snapshot.Request.IncludeReferences ?? p.IncludeReferences;
 
                 uint drawingId = 1;
+                int bookmarkId = 1;
+                var embedRoundTrip = exportMode == DocxExportMode.EditableResearchDocument && manifest is not null;
+                var sectionBookmarkMap = manifest?.Sections.ToDictionary(s => s.SectionId, s => s.BookmarkName)
+                    ?? new Dictionary<Guid, string>();
 
                 // 1. Cover Page (Section 1 — hidden page number via TitlePage)
                 if (includeCover)
@@ -170,13 +201,28 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
                         1 => "Heading2",
                         _ => "Heading3"
                     };
-                    body.AppendChild(CreateStyledParagraph(sec.FullHeading, styleId, JustificationValues.Left, p, keepNext: true));
+                    var headingPara = CreateStyledParagraph(sec.FullHeading, styleId, JustificationValues.Left, p, keepNext: true);
+                    if (embedRoundTrip && sectionBookmarkMap.TryGetValue(sec.SectionId, out var secBmName))
+                    {
+                        WrapParagraphWithBookmark(headingPara, secBmName, ref bookmarkId);
+                    }
+                    body.AppendChild(headingPara);
 
                     foreach (var blk in sec.Blocks)
                     {
                         if (blk.BlockType is "image" or "table") continue;
-                        var text = blk.Runs is { Count: > 0 } ? string.Concat(blk.Runs.Select(r => r.Text)) : string.Empty;
-                        if (string.IsNullOrWhiteSpace(text)) continue;
+
+                        if (blk.BlockType is "bullet_list" or "numbered_list" && blk.ListItems is { Count: > 0 })
+                        {
+                            var idx = 1;
+                            foreach (var itemRuns in blk.ListItems)
+                            {
+                                var prefix = blk.BlockType == "numbered_list" ? $"{idx++}. " : "• ";
+                                var itemPara = CreateRichBodyParagraph(itemRuns, p, JustificationValues.Left, prefix, embedRoundTrip, ref bookmarkId, leftIndentDxa: 360);
+                                if (itemPara is not null) body.AppendChild(itemPara);
+                            }
+                            continue;
+                        }
 
                         var align = blk.Alignment switch
                         {
@@ -185,7 +231,12 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
                             "Left" => JustificationValues.Left,
                             _ => JustificationValues.Both
                         };
-                        body.AppendChild(CreateBodyParagraph(text, p, align));
+
+                        if (blk.Runs is { Count: > 0 })
+                        {
+                            var richPara = CreateRichBodyParagraph(blk.Runs, p, align, prefix: null, embedRoundTrip, ref bookmarkId);
+                            if (richPara is not null) body.AppendChild(richPara);
+                        }
                     }
 
                     // Embedded High-Resolution Figures
@@ -197,10 +248,17 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
                             {
                                 AppendEmbeddedPng(mainPart, body, fig.PngBytes, fig.WidthPx, fig.HeightPx, fig.Caption, ref drawingId);
                             }
-                            body.AppendChild(CreateBodyParagraph($"{fig.FormattedLabel}: {fig.Caption}", p, JustificationValues.Center, bold: true, keepNext: false));
+                            var figCaptionPara = CreateBodyParagraph($"{fig.FormattedLabel}: {fig.Caption}", p, JustificationValues.Center, bold: true, keepNext: false);
+                            if (embedRoundTrip)
+                            {
+                                WrapParagraphWithBookmark(figCaptionPara, BuildBookmarkName("sk_fig", fig.FigureAnchorId), ref bookmarkId);
+                            }
+                            body.AppendChild(figCaptionPara);
                             if (!string.IsNullOrWhiteSpace(fig.SourceAttribution))
                             {
-                                body.AppendChild(CreateBodyParagraph(fig.SourceAttribution, p, JustificationValues.Center, italic: true, fontSizeOverridePt: p.BodyFontSizePt - 1.5));
+                                var figSrcPara = CreateBodyParagraph(fig.SourceAttribution, p, JustificationValues.Center, italic: true, fontSizeOverridePt: p.BodyFontSizePt - 1.5);
+                                if (embedRoundTrip) WrapParagraphWithBookmark(figSrcPara, BuildBookmarkName("sk_src", fig.FigureAnchorId), ref bookmarkId);
+                                body.AppendChild(figSrcPara);
                             }
                         }
                     }
@@ -210,11 +268,18 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
                     {
                         foreach (var tbl in secTbls)
                         {
-                            body.AppendChild(CreateBodyParagraph($"{tbl.FormattedLabel}: {tbl.Caption}", p, JustificationValues.Left, bold: true, keepNext: true));
+                            var tblCaptionPara = CreateBodyParagraph($"{tbl.FormattedLabel}: {tbl.Caption}", p, JustificationValues.Left, bold: true, keepNext: true);
+                            if (embedRoundTrip)
+                            {
+                                WrapParagraphWithBookmark(tblCaptionPara, BuildBookmarkName("sk_tbl", tbl.TableAnchorId), ref bookmarkId);
+                            }
+                            body.AppendChild(tblCaptionPara);
                             body.AppendChild(BuildNativeWordTable(tbl, p));
                             if (!string.IsNullOrWhiteSpace(tbl.SourceAttribution))
                             {
-                                body.AppendChild(CreateBodyParagraph(tbl.SourceAttribution, p, JustificationValues.Left, italic: true, fontSizeOverridePt: p.BodyFontSizePt - 1.5));
+                                var tblSrcPara = CreateBodyParagraph(tbl.SourceAttribution, p, JustificationValues.Left, italic: true, fontSizeOverridePt: p.BodyFontSizePt - 1.5);
+                                if (embedRoundTrip) WrapParagraphWithBookmark(tblSrcPara, BuildBookmarkName("sk_src", tbl.TableAnchorId), ref bookmarkId);
+                                body.AppendChild(tblSrcPara);
                             }
                         }
                     }
@@ -236,6 +301,12 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
                 body.AppendChild(BuildSectionProperties(
                     p, p.Orientation == PageOrientationKind.Landscape, headerRelId, footerRelId,
                     NumberFormatValues.Decimal, p.MainStartPage, titlePage: false));
+
+                if (embedRoundTrip && manifest is not null)
+                {
+                    EmbedRoundTripCustomXmlPart(mainPart, manifest);
+                    EmbedRoundTripCustomProperties(wordDoc, manifest);
+                }
 
                 mainPart.Document.Save();
             }
@@ -559,5 +630,143 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
         }
 
         return secPr;
+    }
+
+    public static string BuildBookmarkName(string prefix, Guid id) =>
+        $"{prefix}_{id:N}"[..Math.Min(39, prefix.Length + 1 + 16)];
+
+    private static void WrapParagraphWithBookmark(Paragraph paragraph, string bookmarkName, ref int bookmarkId)
+    {
+        var idStr = (bookmarkId++).ToString();
+        var bmStart = new BookmarkStart { Id = idStr, Name = bookmarkName };
+        var bmEnd = new BookmarkEnd { Id = idStr };
+        var pPr = paragraph.GetFirstChild<ParagraphProperties>();
+        if (pPr is not null)
+        {
+            paragraph.InsertAfter(bmStart, pPr);
+        }
+        else
+        {
+            paragraph.PrependChild(bmStart);
+        }
+        paragraph.AppendChild(bmEnd);
+    }
+
+    private static Paragraph? CreateRichBodyParagraph(
+        IReadOnlyList<StructuredInlineRun> runs,
+        DocumentExportProfileDto p,
+        JustificationValues align,
+        string? prefix,
+        bool embedCitationBookmarks,
+        ref int bookmarkId,
+        int leftIndentDxa = 0)
+    {
+        var combined = string.Concat(runs.Select(r => r.Text));
+        if (string.IsNullOrWhiteSpace(combined)) return null;
+
+        var lineVal = ((int)Math.Round(p.LineSpacing * 240)).ToString();
+        var afterVal = ((int)Math.Round(p.ParagraphSpacingAfterPt * 20)).ToString();
+        var pPr = new ParagraphProperties(
+            new Justification { Val = align },
+            new SpacingBetweenLines { Line = lineVal, LineRule = LineSpacingRuleValues.Auto, After = afterVal },
+            new WidowControl());
+
+        if (leftIndentDxa > 0)
+        {
+            pPr.Append(new Indentation { Left = leftIndentDxa.ToString() });
+        }
+        else if (p.FirstLineIndentInches > 0 && align == JustificationValues.Both)
+        {
+            pPr.Append(new Indentation { FirstLine = ((int)Math.Round(p.FirstLineIndentInches * 1440)).ToString() });
+        }
+
+        var para = new Paragraph(pPr);
+        if (!string.IsNullOrEmpty(prefix))
+        {
+            var prPr = new RunProperties(
+                new RunFonts { Ascii = p.FontFamily, HighAnsi = p.FontFamily },
+                new FontSize { Val = ((int)Math.Round(p.BodyFontSizePt * 2)).ToString() });
+            para.AppendChild(new Run(prPr, new Text(prefix) { Space = SpaceProcessingModeValues.Preserve }));
+        }
+
+        foreach (var r in runs)
+        {
+            if (string.IsNullOrEmpty(r.Text)) continue;
+            var fontFamily = string.IsNullOrWhiteSpace(r.FontFamily) ? p.FontFamily : r.FontFamily;
+            var fontPt = r.FontSizePt ?? p.BodyFontSizePt;
+            var rPr = new RunProperties(
+                new RunFonts { Ascii = fontFamily, HighAnsi = fontFamily },
+                new FontSize { Val = ((int)Math.Round(fontPt * 2)).ToString() });
+            if (r.Bold) rPr.Append(new Bold());
+            if (r.Italic) rPr.Append(new Italic());
+            if (r.Underline) rPr.Append(new Underline { Val = UnderlineValues.Single });
+
+            var run = new Run(rPr, new Text(r.Text) { Space = SpaceProcessingModeValues.Preserve });
+            if (embedCitationBookmarks && r.CitationAnchorId.HasValue)
+            {
+                var bmIdStr = (bookmarkId++).ToString();
+                var bmName = BuildBookmarkName("sk_cit", r.CitationAnchorId.Value);
+                para.AppendChild(new BookmarkStart { Id = bmIdStr, Name = bmName });
+                para.AppendChild(run);
+                para.AppendChild(new BookmarkEnd { Id = bmIdStr });
+            }
+            else
+            {
+                para.AppendChild(run);
+            }
+        }
+
+        return para;
+    }
+
+    private static void EmbedRoundTripCustomXmlPart(MainDocumentPart mainPart, DocxRoundTripManifest manifest)
+    {
+        var customXmlPart = mainPart.AddCustomXmlPart(CustomXmlPartType.CustomXml);
+        XNamespace ns = RoundTripXmlNamespace;
+        var manifestJson = JsonSerializer.Serialize(manifest, JsonOpts);
+        var xDoc = new XDocument(
+            new XDeclaration("1.0", "utf-8", "yes"),
+            new XElement(ns + "skiliteRoundTrip",
+                new XAttribute("schemaVersion", manifest.SchemaVersion),
+                new XAttribute("exportSnapshotId", manifest.ExportSnapshotId.ToString("D")),
+                new XAttribute("workspaceId", manifest.WorkspaceId.ToString("D")),
+                new XAttribute("researchDocumentId", manifest.ResearchDocumentId.ToString("D")),
+                new XAttribute("documentRevision", manifest.DocumentRevision),
+                new XElement(ns + "manifestJson", manifestJson)));
+
+        using var ms = new MemoryStream();
+        using (var writer = new StreamWriter(ms, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), leaveOpen: true))
+        {
+            xDoc.Save(writer);
+        }
+        ms.Position = 0;
+        customXmlPart.FeedData(ms);
+    }
+
+    private static void EmbedRoundTripCustomProperties(WordprocessingDocument wordDoc, DocxRoundTripManifest manifest)
+    {
+        var customPropsPart = wordDoc.AddCustomFilePropertiesPart();
+        var props = new Properties();
+        var pid = 2;
+
+        void AddProp(string name, string val)
+        {
+            props.AppendChild(new CustomDocumentProperty
+            {
+                FormatId = CustomPropertyFormatId,
+                PropertyId = pid++,
+                Name = name,
+                VTLPWSTR = new VTLPWSTR(val)
+            });
+        }
+
+        AddProp("SkiliteSchemaVersion", manifest.SchemaVersion);
+        AddProp("SkiliteDocumentId", manifest.ResearchDocumentId.ToString("D"));
+        AddProp("SkiliteExportSnapshotId", manifest.ExportSnapshotId.ToString("D"));
+        AddProp("SkiliteExportRevision", manifest.DocumentRevision.ToString());
+        AddProp("SkiliteWorkspaceId", manifest.WorkspaceId.ToString("D"));
+
+        customPropsPart.Properties = props;
+        customPropsPart.Properties.Save();
     }
 }

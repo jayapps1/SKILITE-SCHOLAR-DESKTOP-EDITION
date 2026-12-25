@@ -28,6 +28,21 @@ public sealed partial class SelectableChapterItem : ObservableObject
     public SelectableChapterItem(ResearchDocumentSectionSummaryDto section) => Section = section;
 }
 
+public sealed partial class SelectableRecoveredSectionItem : ObservableObject
+{
+    public DocxRecoveredSectionDto Recovered { get; }
+    [ObservableProperty] public partial bool IsSelected { get; set; }
+    public SelectableRecoveredSectionItem(DocxRecoveredSectionDto recovered)
+    {
+        Recovered = recovered;
+        IsSelected = recovered.IsSelectedForImport;
+    }
+
+    public string MappingSummary => Recovered.TargetSectionHeading is not null
+        ? $"→ {Recovered.TargetSectionHeading}"
+        : "→ Create New Section";
+}
+
 /// <summary>
 /// Phase 9A &amp; 9B Export Documents ViewModel:
 /// Academic Cover Page Designer, Institutional Formatting &amp; Presets, Flexible Scope Selector,
@@ -39,6 +54,7 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
     private readonly IWorkspaceContext _workspaceContext;
     private readonly IDocumentExportProfileService _profileService;
     private readonly IDocumentExportOrchestrator _orchestrator;
+    private readonly IDocxRoundTripService _roundTripService;
     private readonly IResearchDocumentService _documentService;
     private readonly ICurrentUserContext _currentUser;
     private readonly INavigationService _navigationService;
@@ -52,6 +68,7 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
         IWorkspaceContext workspaceContext,
         IDocumentExportProfileService profileService,
         IDocumentExportOrchestrator orchestrator,
+        IDocxRoundTripService roundTripService,
         IResearchDocumentService documentService,
         ICurrentUserContext currentUser,
         INavigationService navigationService,
@@ -63,6 +80,7 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
         _workspaceContext = workspaceContext;
         _profileService = profileService;
         _orchestrator = orchestrator;
+        _roundTripService = roundTripService;
         _documentService = documentService;
         _currentUser = currentUser;
         _navigationService = navigationService;
@@ -78,6 +96,9 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
     public IReadOnlyList<InstitutionalFormattingPresetDto> InstitutionalPresets { get; }
     public IReadOnlyList<ExportScopeKind> ExportScopes { get; } = Enum.GetValues<ExportScopeKind>();
     public IReadOnlyList<ExportFormat> ExportFormats { get; } = Enum.GetValues<ExportFormat>();
+    public IReadOnlyList<DocxExportMode> DocxExportModes { get; } = Enum.GetValues<DocxExportMode>();
+    public IReadOnlyList<TrackedChangeImportMode> TrackedChangeModes { get; } = Enum.GetValues<TrackedChangeImportMode>();
+    public IReadOnlyList<DocxImportActionMode> ImportActionModes { get; } = Enum.GetValues<DocxImportActionMode>();
     public IReadOnlyList<CitationStyleOption> CitationStyles { get; } = Enum.GetValues<CitationStyleOption>();
     public IReadOnlyList<PartialExportCitationPolicy> CitationPolicies { get; } = Enum.GetValues<PartialExportCitationPolicy>();
     public IReadOnlyList<PaperSizeKind> PaperSizes { get; } = Enum.GetValues<PaperSizeKind>();
@@ -91,6 +112,11 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
     public ObservableCollection<CompiledDocumentPage> PreviewPages { get; } = [];
     public ObservableCollection<CompiledTocEntry> TocEntries { get; } = [];
     public ObservableCollection<DocumentExportHistoryDto> ExportHistory { get; } = [];
+    public ObservableCollection<SelectableRecoveredSectionItem> ImportRecoveredSections { get; } = [];
+    public ObservableCollection<string> ImportPreviewWarnings { get; } = [];
+    public ObservableCollection<WordCommentSummaryDto> ImportDetectedComments { get; } = [];
+    public ObservableCollection<StatisticalDiscrepancyDto> ImportStatisticalDiscrepancies { get; } = [];
+    public ObservableCollection<DocumentRoundTripImportSummaryDto> WordImportHistory { get; } = [];
 
     [ObservableProperty] public partial bool HasActiveWorkspace { get; set; }
     [ObservableProperty] public partial string WorkspaceTitle { get; set; } = string.Empty;
@@ -101,6 +127,16 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
     // Scope & Export Options
     [ObservableProperty] public partial ExportScopeKind SelectedScope { get; set; } = ExportScopeKind.CompleteProject;
     [ObservableProperty] public partial ExportFormat SelectedFormat { get; set; } = ExportFormat.Docx;
+    [ObservableProperty] public partial DocxExportMode SelectedDocxExportMode { get; set; } = DocxExportMode.EditableResearchDocument;
+
+    // Phase 5: Word Reimport Preview State
+    [ObservableProperty] public partial string SelectedImportFilePath { get; set; } = string.Empty;
+    [ObservableProperty] public partial bool HasImportPreview { get; set; }
+    [ObservableProperty] public partial string ImportSummaryBanner { get; set; } = "Select a Microsoft Word (.docx) file to analyze structure, comments, tracked changes, citations, and statistical integrity before importing.";
+    [ObservableProperty] public partial TrackedChangeImportMode SelectedTrackedChangeMode { get; set; } = TrackedChangeImportMode.AcceptFinalVisible;
+    [ObservableProperty] public partial DocxImportActionMode SelectedImportActionMode { get; set; } = DocxImportActionMode.ImportAsNewRevision;
+    [ObservableProperty] public partial string ImportRevisionLabel { get; set; } = string.Empty;
+    private DocxImportPreviewDto? _currentImportPreview;
     [ObservableProperty] public partial ResearchDocumentSectionSummaryDto? SelectedTargetSection { get; set; }
     [ObservableProperty] public partial bool IncludeSubsections { get; set; } = true;
     [ObservableProperty] public partial CitationStyleOption SelectedCitationStyle { get; set; } = CitationStyleOption.APA;
@@ -440,7 +476,7 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
         {
             var compReq = BuildCompilationRequest(_workspaceContext.Current.Id);
             var res = await _orchestrator.ExportAsync(
-                new DocumentExportRequest(_workspaceContext.Current.Id, compReq, SelectedFormat, dlg.FileName, ConfirmProceedWithWarnings: false),
+                new DocumentExportRequest(_workspaceContext.Current.Id, compReq, SelectedFormat, dlg.FileName, ConfirmProceedWithWarnings: false, ExportMode: SelectedDocxExportMode),
                 _exportCts.Token);
 
             if (!res.Succeeded && !res.ValidationReport.HasBlockingErrors && res.ValidationReport.WarningCount > 0)
@@ -454,7 +490,7 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
                 if (!proceed) return;
 
                 res = await _orchestrator.ExportAsync(
-                    new DocumentExportRequest(_workspaceContext.Current.Id, compReq, SelectedFormat, dlg.FileName, ConfirmProceedWithWarnings: true),
+                    new DocumentExportRequest(_workspaceContext.Current.Id, compReq, SelectedFormat, dlg.FileName, ConfirmProceedWithWarnings: true, ExportMode: SelectedDocxExportMode),
                     _exportCts.Token);
             }
 
@@ -586,11 +622,151 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
             SelectedFigureNumbering,
             SelectedTableNumbering);
 
+    [RelayCommand]
+    private async Task BrowseAndAnalyzeWordDocumentAsync()
+    {
+        if (_workspaceContext.Current is null) return;
+        var dlg = new OpenFileDialog
+        {
+            Title = "Select Microsoft Word Document (.docx) to Import",
+            Filter = "Microsoft Word Document (*.docx)|*.docx",
+            CheckFileExists = true
+        };
+        if (dlg.ShowDialog() != true) return;
+
+        SelectedImportFilePath = dlg.FileName;
+        await AnalyzeSelectedWordDocumentAsync();
+    }
+
+    [RelayCommand]
+    private async Task AnalyzeSelectedWordDocumentAsync()
+    {
+        if (_workspaceContext.Current is null || string.IsNullOrWhiteSpace(SelectedImportFilePath)) return;
+
+        IsBusy = true;
+        try
+        {
+            var preview = await _roundTripService.AnalyzeForImportAsync(
+                _workspaceContext.Current.Id,
+                SelectedImportFilePath,
+                SelectedTrackedChangeMode);
+
+            _currentImportPreview = preview;
+            ImportRecoveredSections.Clear();
+            foreach (var sec in preview.RecoveredSections) ImportRecoveredSections.Add(new SelectableRecoveredSectionItem(sec));
+
+            ImportPreviewWarnings.Clear();
+            foreach (var w in preview.Warnings) ImportPreviewWarnings.Add(w);
+
+            ImportDetectedComments.Clear();
+            foreach (var c in preview.Comments) ImportDetectedComments.Add(c);
+
+            ImportStatisticalDiscrepancies.Clear();
+            foreach (var d in preview.StatisticalDiscrepancies) ImportStatisticalDiscrepancies.Add(d);
+
+            HasImportPreview = preview.Validation.IsValid;
+            if (!preview.Validation.IsValid)
+            {
+                ImportSummaryBanner = $"Validation failed: {preview.Validation.Errors.FirstOrDefault() ?? "Invalid .docx package."}";
+                _notifications.ShowWarning("Word import rejected", ImportSummaryBanner);
+                return;
+            }
+
+            var originBadge = preview.HasCrossWorkspaceMetadata
+                ? "Cross-Workspace (Treated as External)"
+                : preview.HasSkiliteMetadata
+                    ? $"Skilite Round-Trip Match (Rev {preview.MatchedExportRevision?.ToString() ?? "?"})"
+                    : "External Word Document";
+
+            ImportSummaryBanner =
+                $"{preview.SourceFileName} • {originBadge} • {preview.RecoveredSections.Count} section(s) • " +
+                $"{preview.Comments.Count} comment(s) • {preview.TrackedChanges.Count} tracked change(s) • " +
+                $"{preview.StatisticalDiscrepancies.Count} statistical discrepancy(ies)" +
+                (preview.IsDuplicateImport ? " • DUPLICATE IMPORT DETECTED" : string.Empty);
+
+            if (string.IsNullOrWhiteSpace(ImportRevisionLabel))
+            {
+                ImportRevisionLabel = $"Word reimport — {preview.SourceFileName}";
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not analyze Word document for import.");
+            _notifications.ShowWarning("Word analysis failed", ex.Message);
+        }
+        finally { IsBusy = false; }
+    }
+
+    [RelayCommand]
+    private async Task CommitWordImportAsync()
+    {
+        if (_workspaceContext.Current is null || _currentImportPreview is null || !_currentImportPreview.Validation.IsValid) return;
+
+        IsBusy = true;
+        try
+        {
+            var overrides = ImportRecoveredSections
+                .Select(item => new SectionImportMappingOverride(
+                    item.Recovered.RecoveredIndex,
+                    item.Recovered.TargetSectionId,
+                    Include: item.IsSelected,
+                    CreateAsNewSection: item.Recovered.IsNewSection))
+                .ToList();
+
+            var result = await _roundTripService.CommitReimportAsync(new CommitDocxReimportRequest(
+                _workspaceContext.Current.Id,
+                _currentImportPreview.SourceFilePath,
+                SelectedImportActionMode,
+                SelectedTrackedChangeMode,
+                overrides,
+                ImportRevisionLabel,
+                ConfirmProceedWithWarnings: true));
+
+            if (!result.Succeeded)
+            {
+                _notifications.ShowWarning("Word import failed", result.ErrorMessage ?? "Could not commit Word import.");
+                return;
+            }
+
+            CancelWordImportPreview();
+            await LoadWorkspaceExportDataAsync();
+
+            var msg = SelectedImportActionMode == DocxImportActionMode.ImportAsNewDraft
+                ? "Saved imported Word content as a new Saved Research Draft without modifying your active manuscript."
+                : $"Updated {result.UpdatedSectionCount} section(s) and added {result.AddedSectionCount} section(s). A pre-import backup version was saved automatically.";
+            _notifications.ShowSuccess("Word import completed", msg);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not commit Word import.");
+            _notifications.ShowWarning("Word import error", ex.Message);
+        }
+        finally { IsBusy = false; }
+    }
+
+    [RelayCommand]
+    private void CancelWordImportPreview()
+    {
+        _currentImportPreview = null;
+        HasImportPreview = false;
+        SelectedImportFilePath = string.Empty;
+        ImportRevisionLabel = string.Empty;
+        ImportRecoveredSections.Clear();
+        ImportPreviewWarnings.Clear();
+        ImportDetectedComments.Clear();
+        ImportStatisticalDiscrepancies.Clear();
+        ImportSummaryBanner = "Import preview cancelled. Your active manuscript was not modified.";
+    }
+
     private async Task RefreshHistoryAsync(Guid workspaceId, CancellationToken ct = default)
     {
         var history = await _orchestrator.GetExportHistoryAsync(workspaceId, ct);
         ExportHistory.Clear();
         foreach (var h in history) ExportHistory.Add(h);
+
+        var imports = await _roundTripService.ListImportHistoryAsync(workspaceId, ct);
+        WordImportHistory.Clear();
+        foreach (var imp in imports) WordImportHistory.Add(imp);
     }
 
     private static string SanitizeFileName(string? name)
