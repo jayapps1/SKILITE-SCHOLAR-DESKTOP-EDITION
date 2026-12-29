@@ -62,7 +62,20 @@ Synthetic automated fixture accounts/databases are isolated and authorized. No i
 
 ## F. Repository verification
 
-Existing origin and development branch were rechecked with no starting divergence. The verified feature checkpoint and authenticated remote verification are recorded in GitVerification.json in a documentation-only follow-up. Final branch-tip equality and remaining working-tree state are also reported in the completion response; no source changes are made by that follow-up.
+| Field | Verified feature checkpoint |
+| --- | --- |
+| Repository / origin | SKILITE-SCHOLAR-DESKTOP-EDITION / https://github.com/jayapps1/SKILITE-SCHOLAR-DESKTOP-EDITION.git |
+| Branch | `checkpoint/desktop-research-workflows-20261229` |
+| Previous commit | `4d48e6c8d01b83f21e596aff3cb3ced81fc5176f` |
+| Feature commit | `5979072eab0668f15169b4c66d97578785250ac0` |
+| Message | feat: integrate Google Forms publishing and research response synchronisation |
+| Changed files | 75 (58 verified source/test/migration files and 17 sanitized reports/settings) |
+| Push / remote verification | Succeeded; authenticated ls-remote returned exactly `5979072eab0668f15169b4c66d97578785250ac0` |
+| Divergence / tree at feature verification | 0 ahead / 0 behind; no uncommitted files |
+| Source / launcher | All 58 source hashes still match; isolated launcher unchanged |
+| Main / Java | Main unchanged; no Java repository mutations by this work |
+
+`GitVerification.json` records this observed feature-push state. This receipt and report are committed in a documentation-only follow-up, which changes no verified source. Its final commit hash, remote-tip equality, aggregate changed-file count and clean working tree are recorded in the completion response and local ignored `GitVerification.final.json`. This avoids putting a commit's own unknown hash inside itself.
 
 The implementation is interdependent across contracts, persistence, import/authoring, collection, Writer and WPF; one coherent feature checkpoint avoids broken intermediate commits. Only explicitly reviewed implementation/test/migration paths and sanitized reports belong in the checkpoint. Existing ignore protections cover databases/journals, profiles, uploads, secrets/certificates, local settings, caches/logs, build products and raw test artifacts. No tracked ignored files or high-confidence credential signatures were found in the review; the scan is supporting evidence, not a universal secret-detection guarantee.
 
