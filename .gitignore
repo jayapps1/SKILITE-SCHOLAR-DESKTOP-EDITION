@@ -47,6 +47,15 @@ dev-oidc/keycloak-phone-auth/target/
 *.sqlite3
 *.sqlite-wal
 *.sqlite-shm
+*.db-journal
+*.db3
+*.db3-wal
+*.db3-shm
+*.db3-journal
+*.sqlite-journal
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
 *.bak
 *.tmp
 *.temp
@@ -54,6 +63,18 @@ dev-oidc/keycloak-phone-auth/target/
 /Backups/
 /Workspaces/
 /UserData/
+/Profiles/
+/UserProfiles/
+/Uploads/
+/Attachments/
+/Embeddings/
+/Settings/
+**/InteractiveData/
+/.checkpoint-local/
+# Keep generated evidence and private interactive profiles local. The launcher is reviewed source.
+/TestOutputs/**
+!/TestOutputs/Phase7E4B_Part1_CitationIntegrity/
+!/TestOutputs/Phase7E4B_Part1_CitationIntegrity/StartIsolatedAcceptance.ps1
 /cloud-storage-dev/
 skilite_cloud_*.db*
 
@@ -67,6 +88,11 @@ skilite_cloud_*.db*
 .env
 .env.*
 !.env.example
+!.env.*.example
+!.env.template
+!.env.sample
+!.env.*.template
+!.env.*.sample
 secrets.json
 *.secrets.json
 appsettings.Local.json
@@ -87,6 +113,15 @@ appsettings.*.local.json
 *totp-secret*
 *paystack-secret*
 *smtp-secret*
+credentials.json
+secrets.*.json
+!secrets.example.json
+remembered-session.json
+*.secret
+*.totp
+/.aws/
+/.azure/
+/.gcloud/
 
 ## OS & Editor Noise
 .DS_Store
