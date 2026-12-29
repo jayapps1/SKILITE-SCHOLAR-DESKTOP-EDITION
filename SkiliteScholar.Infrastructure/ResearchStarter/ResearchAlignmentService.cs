@@ -100,7 +100,7 @@ public sealed class ResearchAlignmentService(
         return new(e.Id, Suggestion(e), status, e.Version, input.Fingerprint, e.Method);
     }
     private static async Task<List<ResearchAlignmentEntry>> EntriesAsync(ScholarDbContext db, Guid workspace, Guid actor, CancellationToken ct) =>
-        await db.ResearchAlignmentEntries.Where(e => e.WorkspaceId == workspace && e.ResearcherId == actor).OrderBy(e => e.CreatedUtc).ToListAsync(ct).ConfigureAwait(false);
+        await db.ResearchAlignmentEntries.Where(e => e.WorkspaceId == workspace && e.ResearcherId == actor && e.Kind != AlignmentComponentKind.ObjectiveSupport).OrderBy(e => e.CreatedUtc).ToListAsync(ct).ConfigureAwait(false);
 
     public async Task<AlignmentReview> ReviewAsync(Guid workspaceId, CancellationToken cancellationToken = default)
     {
@@ -345,10 +345,35 @@ public sealed class ResearchAlignmentService(
         var review = await ReviewAsync(workspaceId, cancellationToken).ConfigureAwait(false);
         var accepted = review.Entries.Where(e => e.Status is AlignmentReviewStatus.Approved or AlignmentReviewStatus.Manual)
             .Where(e => e.Suggestion.Kind is AlignmentComponentKind.Instrument or AlignmentComponentKind.Evidence).ToArray();
-        return accepted.Length == 0 ? "" : "Researcher-approved planning context. Plans are not completed activities or empirical findings.\n" +
+        var planning = accepted.Length == 0 ? "" : "Researcher-approved planning context. Plans are not completed activities or empirical findings.\n" +
             string.Join("\n", accepted.Select(e => e.KindLabel + ": " + e.Suggestion.Text + (e.Suggestion.Instrument is { } p ? $" | Population: {p.Population} | Purpose: {p.Purpose} | Stage: {p.Stage} | Limitations: {p.Limitations}" +
                 (p.QuestionnaireId.HasValue && review.Input.Components.Any(c => c.Id == p.QuestionnaireId && c.Kind == AlignmentComponentKind.Questionnaire && c.IsSimulated)
                     ? " | " + QuestionnaireClassification.SimulatedLabel : "") : "")));
+        await using var db = await factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        // Instrument availability is a separate claim from administration. Query only a collection
+        // boolean, never respondent identities or values, when supplying approved design context.
+        var instruments = await db.ResearchQuestionnaires.AsNoTracking().Include(q => q.Questions).ThenInclude(i => i.Options)
+            .Where(q => q.WorkspaceId == workspaceId && q.ResearcherId == review.Input.ResearcherId && q.Status != QuestionnaireStatus.Archived
+                && (q.InstrumentApprovalState == "Approved" || q.InstrumentApprovalState == "ReadyForCollection")
+                && !q.Questions.Any(i => i.MappingStatus == QuestionnaireMappingStatus.RequiresReview))
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var text = new StringBuilder(planning);
+        foreach (var instrument in instruments)
+        {
+            var design = instrument.InstrumentDesignJson is null ? QuestionnaireInstrumentDesign.Empty
+                : JsonSerializer.Deserialize<QuestionnaireInstrumentDesign>(instrument.InstrumentDesignJson) ?? QuestionnaireInstrumentDesign.Empty;
+            if (design.InstrumentPlanId.HasValue && !accepted.Any(e => e.Id == design.InstrumentPlanId)) continue;
+            var collected = await db.QuestionnaireRespondents.AnyAsync(r => r.QuestionnaireId == instrument.Id, cancellationToken).ConfigureAwait(false);
+            if (design.Items.Any(i => i.ContentReview == QuestionnaireContentReviewState.Rejected)) continue;
+            text.AppendLine().AppendLine($"Approved questionnaire structure: {instrument.Title}. Population: {instrument.TargetPopulation}. Purpose: {instrument.ResearchPurpose}. Collection stage: {design.CollectionStage}.");
+            text.AppendLine(collected ? "Response records exist and may belong to earlier instrument versions; approval does not establish that this revision was administered. Administration details and conclusions still require documented evidence."
+                : "Instrument prepared only; no collected responses are recorded. Do not claim administration, participation or results.");
+            if (QuestionnaireClassification.IsSimulated(instrument)) text.AppendLine(QuestionnaireClassification.SimulatedLabel);
+            foreach (var item in instrument.Questions.OrderBy(i => i.DisplayOrder))
+                text.AppendLine($"{item.VariableCode}. {item.QuestionText} [{item.QuestionType}]. Options: {string.Join("; ", item.Options.OrderBy(o => o.DisplayOrder).Select(o => o.Label))}");
+        }
+        CheckActor(review.Input.ResearcherId);
+        return text.ToString();
     }
 
     public async Task<AlignmentEntryDto> ProposeInstrumentAsync(Guid workspaceId, string expectedFingerprint, InstrumentPlan plan, CancellationToken cancellationToken = default)

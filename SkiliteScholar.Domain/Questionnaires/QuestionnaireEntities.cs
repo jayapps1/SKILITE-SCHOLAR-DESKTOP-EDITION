@@ -5,6 +5,9 @@ namespace SkiliteScholar.Domain.Questionnaires;
 public enum QuestionnaireFieldRole { ResearchItem = 0, Demographic = 1, Administrative = 2, ScreeningReview = 3, Excluded = 4 }
 public enum QuestionnaireMappingStatus { Unmapped = 0, Suggested = 1, Approved = 2, Manual = 3, RequiresReview = 4 }
 
+/// <summary>Separates an unanswered applicable item from routing exclusions and historical measurement incompatibility.</summary>
+public enum QuestionnaireResponseDisposition { Applicable = 0, SkippedByBranching = 1, NotAskedInInstrumentRevision = 2, HistoricalInstrumentReviewRequired = 3 }
+
 public enum QuestionnaireQuestionType
 {
     OpenEndedText = 0,
@@ -13,7 +16,18 @@ public enum QuestionnaireQuestionType
     MultipleChoice = 3,
     LikertScale = 4,
     Numeric = 5,
-    Date = 6
+    Date = 6,
+    ShortText = 7,
+    LongText = 8,
+    Dropdown = 9,
+    RatingScale = 10,
+    AgreementScale = 11,
+    FrequencyScale = 12,
+    SatisfactionScale = 13,
+    Ranking = 14,
+    MultipleChoiceGrid = 15,
+    CheckboxGrid = 16,
+    Checkboxes = 17
 }
 
 public enum DatasetSourceType
@@ -55,6 +69,12 @@ public sealed class ResearchQuestionnaire
     public DatasetSourceType SourceType { get; set; } = DatasetSourceType.ManualEntry;
 
     public int DatasetRevision { get; set; } = 1;
+    /// <summary>Versioned authoring metadata; canonical questions and mappings remain authoritative.</summary>
+    public string? InstrumentDesignJson { get; set; }
+    /// <summary>Unique workspace-scoped successful batch identity prevents duplicate instruments during retries.</summary>
+    public string? GenerationOperationKey { get; set; }
+    /// <summary>Local authoring review state, independent of ethics approval and actual collection.</summary>
+    public string InstrumentApprovalState { get; set; } = "Draft";
     public string? OriginalSourceFileName { get; set; }
     public string? OriginalSourceFileHash { get; set; }
     public string? SourceWorksheetName { get; set; }
@@ -78,6 +98,7 @@ public sealed class ResearchQuestionnaire
     public ICollection<QuestionnaireQuestion> Questions { get; set; } = [];
     public ICollection<QuestionnaireRespondent> Respondents { get; set; } = [];
     public ICollection<QuestionnaireDatasetRevision> Revisions { get; set; } = [];
+    public ICollection<QuestionnaireInstrumentRevision> InstrumentRevisions { get; set; } = [];
 }
 
 /// <summary>
@@ -152,6 +173,8 @@ public sealed class QuestionnaireRespondent
 
     public Guid Id { get; set; }
     public Guid QuestionnaireId { get; set; }
+    /// <summary>Immutable instrument snapshot associated with this response; null denotes a legacy unpinned structure.</summary>
+    public Guid? InstrumentRevisionId { get; set; }
     public string RespondentCode { get; set; } = string.Empty;
     public DateTime? SubmittedTimestampUtc { get; set; }
     public int? SourceRowNumber { get; set; }
@@ -186,6 +209,8 @@ public sealed class QuestionnaireResponseValue
     public string? RawValue { get; set; }
     public string? CleanedValue { get; set; }
     public bool IsMissing { get; set; }
+    /// <summary>Collection-time routing disposition; historical incompatibility can additionally be projected without rewriting raw values.</summary>
+    public QuestionnaireResponseDisposition Disposition { get; set; }
     public string? ValidationWarning { get; set; }
 
     // Phase 2: Protect researcher-cleaned values from being silently overwritten during remote sync

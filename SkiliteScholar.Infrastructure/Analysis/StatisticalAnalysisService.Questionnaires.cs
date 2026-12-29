@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using SkiliteScholar.Application.Analysis;
 using SkiliteScholar.Application.Questionnaires;
@@ -29,7 +29,7 @@ public sealed partial class StatisticalAnalysisService
             selectedQuestions.Add(question);
         }
         var first = selectedQuestions[0];
-        if (first.QuestionType is QuestionnaireQuestionType.OpenEndedText or QuestionnaireQuestionType.Date
+        if (QuestionnaireQuestionTypes.AnalysisType(first.QuestionType) is QuestionnaireQuestionType.OpenEndedText or QuestionnaireQuestionType.Date
             || selectedQuestions.Any(q => q.QuestionType != first.QuestionType || q.ScaleMin != first.ScaleMin || q.ScaleMax != first.ScaleMax
                 || !q.Options.OrderBy(o => o.DisplayOrder).Select(o => (o.Label, o.NumericValue)).SequenceEqual(first.Options.OrderBy(o => o.DisplayOrder).Select(o => (o.Label, o.NumericValue)))))
             throw new InvalidOperationException("Selected item types, response categories and measurement scales are incompatible. Review each questionnaire independently.");
@@ -56,7 +56,11 @@ public sealed partial class StatisticalAnalysisService
             return title;
         }
         var label = QuestionnaireClassification.IsSimulated(q) ? QuestionnaireClassification.SimulatedLabel + " | " : "";
+        var nonApplicable = q.Respondents.Sum(r => r.Values.Count(v => ids.Contains(v.QuestionId) && v.Disposition != QuestionnaireResponseDisposition.Applicable));
         return result with { QuestionIds = ids, TargetPopulation = q.TargetPopulation, ResearchPurpose = q.ResearchPurpose,
+            NonApplicableCellCount = nonApplicable,
+            AssumptionsAndLimitations = result.AssumptionsAndLimitations.Concat(nonApplicable == 0 ? []
+                : new[] { $"Source records contain {nonApplicable} routed or historically non-applicable cells. They are excluded from current item denominators rather than treated as ordinary missing values." }).Distinct().ToArray(),
             VariableSummaryTitle = DisplayTitle(result.VariableSummaryTitle),
             IsSimulated = QuestionnaireClassification.IsSimulated(q), ParametersJson = parameters,
             ProvenanceSummary = label + q.Title + $" | Dataset {q.Id} revision {q.DatasetRevision} | Population: {q.TargetPopulation ?? "not specified"} | Purpose: {q.ResearchPurpose ?? "not specified"}",
@@ -83,7 +87,9 @@ public sealed partial class StatisticalAnalysisService
     private static StatisticalAnalysisResultDto RunWrittenResponseSummary(ResearchQuestionnaire q, QuestionnaireQuestion item,
         List<QuestionnaireRespondent> respondents, int excluded, DateTime time)
     {
-        if (item.QuestionType != QuestionnaireQuestionType.OpenEndedText)
+        respondents = FilterApplicableRespondents(respondents, [item.Id], ref excluded);
+        if (respondents.Count == 0) return NoApplicableResult(q, AnalysisMethodKind.QualitativeThematicSummary, excluded, time);
+        if (QuestionnaireQuestionTypes.AnalysisType(item.QuestionType) != QuestionnaireQuestionType.OpenEndedText)
             return FailResult(q, AnalysisMethodKind.QualitativeThematicSummary, excluded, time, "Select written-response fields for qualitative review.");
         var count = respondents.Count(r => !string.IsNullOrWhiteSpace(GetEffectiveValue(r.Values.FirstOrDefault(v => v.QuestionId == item.Id))));
         return new StatisticalAnalysisResultDto(true, q.WorkspaceId, q.Id, q.Title, q.DatasetRevision,
@@ -133,7 +139,7 @@ public sealed partial class StatisticalAnalysisService
                 QuestionnaireAnalysisScope.Objective => i.MappingStatus is not QuestionnaireMappingStatus.RequiresReview && i.Mappings.Any(m => m.ResearchObjectiveId == request.ObjectiveId && request.ObjectiveId.HasValue),
                 QuestionnaireAnalysisScope.ResearchQuestion => i.MappingStatus is not QuestionnaireMappingStatus.RequiresReview && i.Mappings.Any(m => m.ResearchQuestionId == request.ResearchQuestionId && request.ResearchQuestionId.HasValue),
                 QuestionnaireAnalysisScope.Sections => request.SectionTitles?.Contains(i.SectionTitle ?? "") == true,
-                QuestionnaireAnalysisScope.WrittenResponses => i.QuestionType == QuestionnaireQuestionType.OpenEndedText,
+                QuestionnaireAnalysisScope.WrittenResponses => QuestionnaireQuestionTypes.AnalysisType(i.QuestionType) == QuestionnaireQuestionType.OpenEndedText,
                 _ => true
             }).OrderBy(i => i.DisplayOrder).ToArray();
             var results = await Task.Run(() =>

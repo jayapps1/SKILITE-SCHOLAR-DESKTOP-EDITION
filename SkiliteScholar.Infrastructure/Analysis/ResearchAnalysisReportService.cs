@@ -1,10 +1,11 @@
-﻿using System.Text;
+using System.Text;
 using Microsoft.Extensions.Logging;
 using SkiliteScholar.Application.AI;
 using SkiliteScholar.Application.Analysis;
 using SkiliteScholar.Application.Auth;
 using SkiliteScholar.Application.Diagrams;
 using SkiliteScholar.Application.Literature;
+using SkiliteScholar.Application.Questionnaires;
 using SkiliteScholar.Application.Workspaces;
 using SkiliteScholar.Application.Writer;
 using SkiliteScholar.Domain.AI;
@@ -36,18 +37,25 @@ public sealed class ResearchAnalysisReportService(
         var questionnaire = await questionnaireService.GetByIdAsync(workspaceId, questionnaireId, cancellationToken).ConfigureAwait(false);
         if (questionnaire is null || questionnaire.Status == SkiliteScholar.Domain.Questionnaires.QuestionnaireStatus.Archived)
             return (false, "Select an active questionnaire in this workspace.");
+        if (questionnaire.InstrumentApproval is not (SkiliteScholar.Application.Questionnaires.InstrumentApprovalState.Approved
+            or SkiliteScholar.Application.Questionnaires.InstrumentApprovalState.ReadyForCollection))
+            return (false, "Approve the current questionnaire instrument before adding it to an appendix. Local approval does not establish institutional ethics approval.");
         var section = await documentService.GetSectionAsync(workspaceId, targetSectionId, cancellationToken).ConfigureAwait(false);
         if (section is null || section.Classification != SkiliteScholar.Domain.Templates.SectionClassification.Appendix)
             return (false, "Choose an Appendix section permitted by the active institutional document. No appendix section is created automatically.");
         var label = questionnaire.IsSimulated ? SkiliteScholar.Application.Questionnaires.QuestionnaireClassification.SimulatedLabel + " | " : "";
         var heading = label + "Questionnaire: " + questionnaire.Title;
-        var text = new List<string> { heading, $"Population: {questionnaire.TargetPopulation ?? "not specified"}. Purpose: {questionnaire.ResearchPurpose ?? "not specified"}. Dataset revision {questionnaire.DatasetRevision}." };
-        text.AddRange(questionnaire.Questions.OrderBy(q => q.DisplayOrder).Select(q => q.DisplayQuestion
-            + (q.Options.Count == 0 ? "" : " Options: " + string.Join("; ", q.Options.Select(o => o.Label)))));
+        var design = await questionnaireService.GetInstrumentDesignAsync(workspaceId, questionnaireId, cancellationToken).ConfigureAwait(false);
+        var rendered = QuestionnaireInstrumentRendering.Build(questionnaire, design, QuestionnaireExportAudience.Respondent);
+        var inserted = new[] { new StructuredBlock("heading2", Runs: [new(heading)], QuestionnaireInstrumentId: questionnaireId) }
+            .Concat(rendered).ToArray();
         var content = section.Content ?? StructuredSectionContent.Empty;
-        var blocks = (content.Blocks ?? []).Concat(text.Select((line, index) => new StructuredBlock(index == 0 ? "heading2" : "paragraph", Runs: [new(line)]))).ToArray();
+        // A stable source identity prevents duplicate insertion even when the instrument is renamed.
+        if ((content.Blocks ?? []).Any(b => b.QuestionnaireInstrumentId == questionnaireId))
+            return (false, "This questionnaire is already present in the selected appendix. Review its existing content instead of inserting a duplicate.");
+        var blocks = (content.Blocks ?? []).Concat(inserted).ToArray();
         var result = await documentService.SaveSectionContentAsync(new(workspaceId, section.Id, content with { Blocks = blocks },
-            string.Join("\n", new[] { section.PlainTextSnapshot }.Concat(text)), section.ConcurrencyVersion), cancellationToken).ConfigureAwait(false);
+            string.Join("\n", new[] { section.PlainTextSnapshot, QuestionnaireInstrumentRendering.PlainText(inserted) }), section.ConcurrencyVersion), cancellationToken).ConfigureAwait(false);
         return (result.Succeeded, result.Succeeded ? "Inserted the selected questionnaire instrument into its appendix; respondent rows were not included." : result.ErrorMessage ?? "Appendix insertion failed.");
     }
     public async Task<(bool Succeeded, string Content, string? ModelUsed, string? ErrorMessage)> GenerateAcademicInterpretationAsync(

@@ -16,6 +16,10 @@ public sealed class ResearchQuestionnaireConfiguration : IEntityTypeConfiguratio
         builder.Property(q => q.Status).HasConversion<string>().HasMaxLength(24).IsRequired();
         builder.Property(q => q.SourceType).HasConversion<string>().HasMaxLength(24).IsRequired();
         builder.Property(q => q.DatasetRevision).IsConcurrencyToken();
+        builder.Property(q => q.InstrumentApprovalState).HasMaxLength(40).HasDefaultValue("Draft").IsRequired();
+        builder.Property(q => q.GenerationOperationKey).HasMaxLength(100);
+        builder.HasIndex(q => new { q.WorkspaceId, q.ResearcherId, q.GenerationOperationKey }).IsUnique()
+            .HasFilter("\"GenerationOperationKey\" IS NOT NULL");
         builder.Property(q => q.OriginalSourceFileName).HasMaxLength(260);
         builder.Property(q => q.OriginalSourceFileHash).HasMaxLength(128);
         builder.Property(q => q.SourceWorksheetName).HasMaxLength(160);

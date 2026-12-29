@@ -1,0 +1,21 @@
+{
+  "provenance": "FinalSourceFull TRX; theory argument values and local host identity omitted",
+  "tests": [
+    {
+      "test": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.PartB_AtomicAuthoredCreation_UsesCanonicalStoreWithoutResponsesAndRejectsMalformedDraft",
+      "outcome": "Passed"
+    },
+    {
+      "test": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.PartB_BatchGeneration_PreservesSuccessAndRetriesOnlyFailedInstrumentAfterServiceRecreation",
+      "outcome": "Passed"
+    },
+    {
+      "test": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.PartB_MockedGeneration_ValidatesReferencesDeduplicatesPreviewAndExcludesResponseValues",
+      "outcome": "Passed"
+    },
+    {
+      "test": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.PartB_TargetedGeneration_SendsOnlySelectedItemAndRejectsForeignTargetsBeforeProviderUse",
+      "outcome": "Passed"
+    }
+  ]
+}

@@ -34,7 +34,8 @@ public sealed record StructuredBlock(
     string? TableSourceAttribution = null,
     Guid? AnalysisRunId = null,
     int? DatasetRevisionAtRun = null,
-    string? ImportedTableBookmark = null);
+    string? ImportedTableBookmark = null,
+    Guid? QuestionnaireInstrumentId = null);
 
 public sealed record StructuredInlineRun(
     string Text,

@@ -55,7 +55,8 @@ public enum VariableMeasurementLevel
     MultipleResponse = 4,
     OpenEndedText = 5,
     DateOrTime = 6,
-    IdentifierOrPii = 7
+    IdentifierOrPii = 7,
+    UnsupportedStructure,
 }
 
 /// <summary>

@@ -1,0 +1,29 @@
+{
+  "provenance": "FinalSourceFull TRX; theory argument values and local host identity omitted",
+  "tests": [
+    {
+      "test": "SkiliteScholar.Tests.Analysis.QuestionnaireBulkParserTests.MalformedInput_RetainsOriginalLineNumbersAndBlocksAppend",
+      "outcome": "Passed"
+    },
+    {
+      "test": "SkiliteScholar.Tests.Analysis.QuestionnaireBulkParserTests.SpreadsheetRows_ValidateTypesAndChoiceOptions",
+      "outcome": "Passed"
+    },
+    {
+      "test": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.PartB_ItemSectionBulkReview_IsVersionedRejectsForeignIdsAndCannotBeForgedByEditableMetadata",
+      "outcome": "Passed"
+    },
+    {
+      "test": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.PartB_QualityAudit_LocatesWordingScaleAndPrivacyWarningsWithoutEditingData",
+      "outcome": "Passed"
+    },
+    {
+      "test": "SkiliteScholar.Tests.Analysis.QuestionnaireResponseRuleTests.AuthoredLimitsRejectInvalidBoundsAndMalformedStructuredAnswersWithoutRewritingRawValues",
+      "outcome": "Passed"
+    },
+    {
+      "test": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.PartB_AuthoredAliasesRetainTheirTypes_AndStructuredItemsCannotEnterScalarAnalysis",
+      "outcome": "Passed"
+    }
+  ]
+}

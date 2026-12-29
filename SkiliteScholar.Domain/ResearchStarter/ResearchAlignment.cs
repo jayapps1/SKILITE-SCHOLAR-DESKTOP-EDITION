@@ -1,6 +1,6 @@
 namespace SkiliteScholar.Domain.ResearchStarter;
 
-public enum AlignmentComponentKind { Aim, Problem, Objective, Question, Methodology, Population, Questionnaire, Item, Section, Finding, Instrument, Evidence, Relationship }
+public enum AlignmentComponentKind { Aim, Problem, Objective, Question, Methodology, Population, Questionnaire, Item, Section, Finding, Instrument, Evidence, Relationship, ObjectiveSupport }
 public enum AlignmentReviewStatus { Suggested, Approved, Manual, Rejected, RequiresReview, Outdated, Superseded }
 public enum AlignmentConfidence { ContextRequired, Possible, Supported }
 

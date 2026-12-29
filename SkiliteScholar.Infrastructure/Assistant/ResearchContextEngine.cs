@@ -36,7 +36,8 @@ public sealed class ResearchContextEngine(
     IAiProviderProfileService? profileService = null,
     IQuestionnaireWorkbenchService? questionnaireService = null,
     IResearchIntelligenceService? intelligenceService = null,
-    IResearchAlignmentService? alignmentService = null) : IResearchContextEngine
+    IResearchAlignmentService? alignmentService = null,
+    IResearchEvidenceLifecycleService? evidenceLifecycle = null) : IResearchContextEngine
 {
     public async Task<AssembledResearchContext> BuildContextAsync(
         BuildResearchContextRequest request,
@@ -180,6 +181,11 @@ public sealed class ResearchContextEngine(
 
         var alignmentContext = request.IncludeResearchStarter && alignmentService is not null
             ? await alignmentService.ApprovedWriterContextAsync(request.WorkspaceId, cancellationToken).ConfigureAwait(false) : null;
+        if (request.IncludeResearchStarter && evidenceLifecycle is not null)
+        {
+            var supportContext = await evidenceLifecycle.ApprovedWriterContextAsync(request.WorkspaceId, cancellationToken).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(supportContext)) alignmentContext = string.Join("\n", new[] { alignmentContext, supportContext }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        }
         if (!string.IsNullOrEmpty(alignmentContext) && budgetService.EstimateTokens(alignmentContext) > Math.Max(100, request.MaxInputTokenBudget / 5))
         {
             // Omit the whole supplemental plan rather than truncating a limitation or implying a partial plan is complete.

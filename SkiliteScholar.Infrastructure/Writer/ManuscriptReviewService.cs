@@ -36,7 +36,8 @@ public sealed partial class ManuscriptReviewService(
     TimeProvider timeProvider,
     ILogger<ManuscriptReviewService> logger,
     IDocumentFigureService? figureService = null,
-    SkiliteScholar.Application.ResearchStarter.IResearchAlignmentService? alignmentService = null) : IManuscriptReviewService
+    SkiliteScholar.Application.ResearchStarter.IResearchAlignmentService? alignmentService = null,
+    IResearchEvidenceLifecycleService? evidenceLifecycle = null) : IManuscriptReviewService
 {
     [GeneratedRegex(@"\b[A-Z]{3,6}\b", RegexOptions.Compiled)]
     private static partial Regex AcronymRegex();
@@ -108,7 +109,20 @@ public sealed partial class ManuscriptReviewService(
                 alignmentIssues = LocalResearchAlignmentPlanner.Audit(new(workspaceId, currentUser.ResearcherId ?? Guid.Empty, "", starter?.ConcurrencyVersion ?? 0,
                     starter?.ProjectTitle ?? doc.Title, starter?.ProjectDescription, starter?.Scope, starter?.ProjectType, false, components));
             }
-            foreach (var issue in alignmentIssues.Take(12))
+            var supportCount = 0;
+            if (evidenceLifecycle is not null && await db.ResearchAlignmentEntries.AnyAsync(e => e.WorkspaceId == workspaceId
+                && e.ResearcherId == currentUser.ResearcherId && e.Kind == AlignmentComponentKind.ObjectiveSupport, cancellationToken).ConfigureAwait(false))
+            {
+                var evidence = await evidenceLifecycle.ReadAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+                foreach (var objective in evidence.Objectives.Where(o => o.RequiresReview && o.SupportReview is not null).Take(4))
+                {
+                    detected.Add(NewFinding(workspaceId, doc.Id, null, "Objective evidence review", "Research Alignment", ReviewSeverity.Warning,
+                        ReviewDetectionMethod.DeterministicOffline, $"The support decision for '{objective.Objective}' requires renewed evidence review.", null,
+                        "Open Questionnaire Manager / Research alignment matrix / Evidence lifecycle and review the affected evidence.", null, utcNow));
+                    supportCount++;
+                }
+            }
+            foreach (var issue in alignmentIssues.Take(12 - supportCount))
                 detected.Add(NewFinding(workspaceId, doc.Id, null, "Research planning", "Research Alignment",
                     issue.Severity == "Serious inconsistency" ? ReviewSeverity.Error : issue.Severity == "Review required" ? ReviewSeverity.Warning : ReviewSeverity.Info,
                     ReviewDetectionMethod.DeterministicOffline, issue.Message, null,

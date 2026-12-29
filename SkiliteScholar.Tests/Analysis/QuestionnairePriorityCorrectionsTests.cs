@@ -130,7 +130,13 @@ public sealed partial class ResearchAnalysisAndChartsTests
         Assert.Single((await env.Analysis.AnalyseQuestionnairesAsync(new(ws.Id, []))).Questionnaires);
         await env.Questionnaires.ArchiveQuestionnaireAsync(ws.Id, b.Id, false);
         Assert.Equal(2, (await env.Questionnaires.ListAsync(ws.Id)).Count);
-        await env.Questionnaires.SaveQuestionsAsync(ws.Id, b.Id, [new(bId, "Experience", "Q01", "A categorical scale", QuestionnaireQuestionType.SingleChoice, false, 0, ["Yes", "No"])]);
+        var changedScale = new SaveQuestionnaireQuestionRequest(bId, "Experience", "Q01", "A categorical scale", QuestionnaireQuestionType.SingleChoice, false, 0, ["Yes", "No"]);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => env.Questionnaires.SaveQuestionsAsync(ws.Id, b.Id, [changedScale]));
+        var reviewedB = (await env.Questionnaires.GetByIdAsync(ws.Id, b.Id))!;
+        var scaleAmendment = new AmendQuestionnaireStructureRequest(ws.Id, b.Id, reviewedB.DatasetRevision, [changedScale], "Synthetic scale amendment with historical response preservation", true);
+        var scaleImpact = await env.Questionnaires.PreviewAmendmentAsync(scaleAmendment);
+        Assert.Equal(3, scaleImpact.ResponseCount);
+        await env.Questionnaires.AmendStructureAsync(scaleAmendment with { ImpactFingerprint = scaleImpact.Fingerprint });
         await Assert.ThrowsAsync<InvalidOperationException>(() => env.Analysis.CompareQuestionnaireItemsAsync(comparisonRequest with { IncludeSimulated = true }));
     }
 
@@ -181,7 +187,12 @@ public sealed partial class ResearchAnalysisAndChartsTests
         Assert.Contains(synthesis.CompatibilityWarnings, warning => warning.Contains("do not pool"));
         q = await env.Questionnaires.SetClassificationAsync(ws.Id, q.Id, adminId, q.DatasetRevision, QuestionnaireFieldRole.ResearchItem);
         Assert.True(q.Questions.Single(i => i.Id == adminId).ClassificationConfirmed);
-        q = await env.Questionnaires.SaveQuestionsAsync(ws.Id, q.Id, q.Questions.Select(i => new SaveQuestionnaireQuestionRequest(i.Id, i.SectionTitle, i.VariableCode, i.Id == id ? "A completely different measurement" : i.QuestionText, i.QuestionType, false, i.DisplayOrder, [])).ToArray());
+        var changedMeaning = q.Questions.Select(i => new SaveQuestionnaireQuestionRequest(i.Id, i.SectionTitle, i.VariableCode, i.Id == id ? "A completely different measurement" : i.QuestionText, i.QuestionType, false, i.DisplayOrder, [])).ToArray();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => env.Questionnaires.SaveQuestionsAsync(ws.Id, q.Id, changedMeaning));
+        var semanticAmendment = new AmendQuestionnaireStructureRequest(ws.Id, q.Id, q.DatasetRevision, changedMeaning, "Synthetic semantic amendment reviewed against existing responses", true);
+        var semanticImpact = await env.Questionnaires.PreviewAmendmentAsync(semanticAmendment);
+        Assert.True(semanticImpact.ChangedExistingQuestions > 0);
+        q = await env.Questionnaires.AmendStructureAsync(semanticAmendment with { ImpactFingerprint = semanticImpact.Fingerprint });
         Assert.Equal(QuestionnaireMappingStatus.RequiresReview, q.Questions.Single(i => i.Id == id).MappingStatus);
         Assert.Equal(2, q.Questions.Single(i => i.Id == id).Mappings.Count);
         var restarted = new QuestionnaireWorkbenchService(env.Scope.ContextFactory, env.CurrentUser, env.Workspaces, env.MemoryCache, env.Clock, NullLogger<QuestionnaireWorkbenchService>.Instance);

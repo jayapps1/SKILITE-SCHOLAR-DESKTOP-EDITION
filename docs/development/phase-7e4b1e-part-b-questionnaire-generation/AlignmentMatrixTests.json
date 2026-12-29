@@ -1,0 +1,57 @@
+{
+  "provenance": "FinalSourceFull TRX; theory argument values and local host identity omitted",
+  "tests": [
+    {
+      "test": "SkiliteScholar.Tests.ResearchStarter.ResearchAlignmentMatrixViewTests.SevenViews_GroupActualLinksWithoutMergingRepeatedInstrumentTitles",
+      "outcome": "Passed"
+    },
+    {
+      "test": "SkiliteScholar.Tests.ResearchStarter.ResearchAlignmentMatrixTests.SimulatedFinding_DoesNotEstablishGenuineEmpiricalCoverage",
+      "outcome": "Passed"
+    },
+    {
+      "test": "SkiliteScholar.Tests.ResearchStarter.ResearchAlignmentMatrixViewTests.SevenViews_GroupActualLinksWithoutMergingRepeatedInstrumentTitles",
+      "outcome": "Passed"
+    },
+    {
+      "test": "SkiliteScholar.Tests.ResearchStarter.ResearchAlignmentMatrixViewTests.SevenViews_GroupActualLinksWithoutMergingRepeatedInstrumentTitles",
+      "outcome": "Passed"
+    },
+    {
+      "test": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.PartB_TechnicalObjective_CannotBeEstablishedByQuestionnaireOpinionsAlone",
+      "outcome": "Passed"
+    },
+    {
+      "test": "SkiliteScholar.Tests.ResearchStarter.ResearchAlignmentMatrixViewTests.SevenViews_GroupActualLinksWithoutMergingRepeatedInstrumentTitles",
+      "outcome": "Passed"
+    },
+    {
+      "test": "SkiliteScholar.Tests.ResearchStarter.ResearchAlignmentMatrixViewTests.SevenViews_GroupActualLinksWithoutMergingRepeatedInstrumentTitles",
+      "outcome": "Passed"
+    },
+    {
+      "test": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.PartB_EvidenceLifecycle_SimulationCannotEstablishEmpiricalSupport_AndUnrelatedObjectiveReviewRemainsCurrent",
+      "outcome": "Passed"
+    },
+    {
+      "test": "SkiliteScholar.Tests.Writer.Phase7B5DAcademicDocumentCompilationTests.PartB_ManagedNonQuestionnaireEvidence_RequiresVerificationAndReview_PreservesPrivacyAndMarksStaleSupport",
+      "outcome": "Passed"
+    },
+    {
+      "test": "SkiliteScholar.Tests.ResearchStarter.ResearchAlignmentMatrixViewTests.SevenViews_GroupActualLinksWithoutMergingRepeatedInstrumentTitles",
+      "outcome": "Passed"
+    },
+    {
+      "test": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.PartB_EvidenceLifecycle_PlansCannotEstablishAchievement_AndDecisionsSurviveRestartWithStaleProtection",
+      "outcome": "Passed"
+    },
+    {
+      "test": "SkiliteScholar.Tests.ResearchStarter.ResearchAlignmentMatrixTests.ActualApprovedPlanLinks_ProvidePlannedCoverageWithoutClaimingCollectionOrAchievement",
+      "outcome": "Passed"
+    },
+    {
+      "test": "SkiliteScholar.Tests.ResearchStarter.ResearchAlignmentMatrixViewTests.SevenViews_GroupActualLinksWithoutMergingRepeatedInstrumentTitles",
+      "outcome": "Passed"
+    }
+  ]
+}

@@ -233,6 +233,8 @@ public sealed class ResearchPromptBuilder(IContextBudgetService budgetService) :
             foreach (var q in qSummaries)
             {
                 usr.AppendLine($"Population: {q.Population}; purpose: {q.Purpose}. " + (q.IsSimulated ? "SIMULATED TEST DATA - NOT FOR EMPIRICAL SUBMISSION" : "Dataset metadata does not establish completed analysis."));
+                usr.AppendLine(q.IsInstrumentApproved ? "Instrument approved locally; this does not constitute institutional ethics approval or establish that this revision was administered."
+                    : "Imported response dataset metadata; local instrument approval is not recorded. Do not describe this as an approved or newly administered instrument.");
                 var syncInfo = q.LastSyncedUtc.HasValue ? $" | Last Synced: {q.LastSyncedUtc.Value:yyyy-MM-dd HH:mm} UTC ({q.SyncStatus ?? "Synced"})" : string.Empty;
                 usr.AppendLine($"Questionnaire: {q.Title} | Source: {q.SourceType} | Dataset Rev: {q.DatasetRevision} | Questions: {q.QuestionCount} | Responses: {q.RespondentCount}{syncInfo}");
                 foreach (var v in q.Variables.Take(30))

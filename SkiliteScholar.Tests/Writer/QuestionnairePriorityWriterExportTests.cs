@@ -34,6 +34,8 @@ public sealed partial class Phase7B5DAcademicDocumentCompilationTests
             questionIds.Add(item); questionnaireIds.Add(q.Id);
             q = await workbench.SaveQuestionsAsync(h.WorkspaceId, q.Id, [new(item, "Feedback", "Q01", "Q01. Service feedback", QuestionnaireQuestionType.SingleChoice, false, 0, ["Useful", "Needs work"])]);
             await workbench.ConfigureStudyAsync(h.WorkspaceId, q.Id, q.DatasetRevision, purpose == "Requirements" ? "Customers" : "Evaluators", purpose, true);
+            var currentInstrument = (await workbench.GetByIdAsync(h.WorkspaceId, q.Id))!;
+            await workbench.SetInstrumentApprovalAsync(h.WorkspaceId, q.Id, currentInstrument.DatasetRevision, InstrumentApprovalState.Approved);
             await workbench.BulkSaveRespondentsAsync(h.WorkspaceId, q.Id, [new(null, "R1", null, [new(item, "Useful")]), new(null, "R2", null, [new(item, "Needs work")])]);
             var result = (await analysis.AnalyseQuestionnairesAsync(new(h.WorkspaceId, [q.Id], IncludeSimulated: true))).Questionnaires.Single().Results.Single();
             saved.Add(await analysis.SaveAnalysisRunAsync(new(h.WorkspaceId, q.Id, purpose + " approved result", result,

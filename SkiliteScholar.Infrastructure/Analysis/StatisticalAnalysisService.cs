@@ -1,4 +1,5 @@
-﻿using System.Globalization;
+using SkiliteScholar.Infrastructure.Questionnaires;
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -147,6 +148,19 @@ public sealed partial class StatisticalAnalysisService(
             && selectedQs.Count > 2)
             return FailResult(q, request.Method, excludedCount, utcNow, "This installed calculator supports one outcome and one secondary variable. Select a supported configuration; extra variables are never silently ignored.");
 
+        if (selectedQs.Concat(new[] { request.SecondaryQuestionId, request.GroupingQuestionId }
+                .Where(id => id.HasValue && questionById.ContainsKey(id.Value)).Select(id => questionById[id!.Value]))
+            .Any(item => QuestionnaireQuestionTypes.AnalysisType(item.QuestionType) is null))
+            return FailResult(q, request.Method, excludedCount, utcNow, "Ranking and grid structures are retained, but the installed scalar calculators do not support their analysis.");
+
+        // Existing inferential calculators receive only rows applicable to every selected variable.
+        // The arithmetic is unchanged; routing and incompatible historical measurements are exclusions.
+        if (request.Method is not (AnalysisMethodKind.DescriptiveSummary or AnalysisMethodKind.FrequencyDistribution or AnalysisMethodKind.MultipleResponseSummary or AnalysisMethodKind.QualitativeThematicSummary))
+        {
+            var requiredIds = selectedQs.Select(i => i.Id).Concat(new[] { request.SecondaryQuestionId, request.GroupingQuestionId }.Where(id => id.HasValue).Select(id => id!.Value));
+            activeRespondents = FilterApplicableRespondents(activeRespondents, requiredIds, ref excludedCount);
+            if (activeRespondents.Count == 0) return NoApplicableResult(q, request.Method, excludedCount, utcNow);
+        }
         try
         {
             if (selectedQs.Any(item => !QuestionnaireClassification.IsAnalytical(item)))
@@ -411,7 +425,7 @@ public sealed partial class StatisticalAnalysisService(
         await using var db = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var questionnaire = await LoadQuestionnaireAsync(db, request.WorkspaceId, researcherId, request.QuestionnaireId, cancellationToken).ConfigureAwait(false)
             ?? throw new UnauthorizedAccessException("Questionnaire not found in the active workspace.");
-        if (!questionnaire.Questions.Any(q => q.Id == request.QuestionId && q.QuestionType == QuestionnaireQuestionType.OpenEndedText && QuestionnaireClassification.IsAnalytical(q)))
+        if (!questionnaire.Questions.Any(q => q.Id == request.QuestionId && QuestionnaireQuestionTypes.AnalysisType(q.QuestionType) == QuestionnaireQuestionType.OpenEndedText && QuestionnaireClassification.IsAnalytical(q)))
             throw new InvalidOperationException("Themes require an eligible written-response field in this questionnaire.");
         var supporting = questionnaire.Respondents.Where(r => request.SupportingRespondentIds.Contains(r.Id)
             && QuestionnaireClassification.Eligible(questionnaire, r, false)).ToArray();
@@ -480,11 +494,18 @@ public sealed partial class StatisticalAnalysisService(
         if (selectedQs.Count > 1)
             return CombineItemResults(q, selectedQs.Select(item => RunDescriptiveSummary(q, [item], respondents, excludedCount, utcNow) with { QuestionIds = [item.Id] }).ToArray(), AnalysisMethodKind.DescriptiveSummary, utcNow);
         var first = selectedQs[0];
+        // The guided whole-questionnaire path calls this shared routine directly, so the
+        // structured-type boundary must also live here rather than only in RunAnalysisAsync.
+        if (QuestionnaireQuestionTypes.AnalysisType(first.QuestionType) is null)
+            return FailResult(q, AnalysisMethodKind.DescriptiveSummary, excludedCount, utcNow,
+                "Ranking and grid structures are retained, but the installed scalar calculators do not support their analysis.");
+        respondents = FilterApplicableRespondents(respondents, [first.Id], ref excludedCount);
+        if (respondents.Count == 0) return NoApplicableResult(q, AnalysisMethodKind.DescriptiveSummary, excludedCount, utcNow);
         if (ClassifyVariable(first, respondents).InvalidCount > 0)
             return FailResult(q, AnalysisMethodKind.DescriptiveSummary, excludedCount, utcNow, "This item contains invalid response values. Review its cells before analysis.");
-        if (first.QuestionType == QuestionnaireQuestionType.OpenEndedText)
+        if (QuestionnaireQuestionTypes.AnalysisType(first.QuestionType) == QuestionnaireQuestionType.OpenEndedText)
             return RunWrittenResponseSummary(q, first, respondents, excludedCount, utcNow);
-        if (first.QuestionType == QuestionnaireQuestionType.LikertScale)
+        if (QuestionnaireQuestionTypes.AnalysisType(first.QuestionType) == QuestionnaireQuestionType.LikertScale)
             return RunFrequencyDistribution(q, first, respondents, excludedCount, utcNow);
         var cls = ClassifyVariable(first, respondents);
 
@@ -561,6 +582,8 @@ public sealed partial class StatisticalAnalysisService(
         int excludedCount,
         DateTime utcNow)
     {
+        respondents = FilterApplicableRespondents(respondents, [question.Id], ref excludedCount);
+        if (respondents.Count == 0) return NoApplicableResult(q, AnalysisMethodKind.FrequencyDistribution, excludedCount, utcNow);
         var cls = ClassifyVariable(question, respondents);
         if (cls.InvalidCount > 0) return FailResult(q, AnalysisMethodKind.FrequencyDistribution, excludedCount, utcNow, "This item contains invalid response values. Review its cells before analysis.");
         if (cls.IsPotentialPiiOrIdentifier)
@@ -603,7 +626,7 @@ public sealed partial class StatisticalAnalysisService(
             ? (cls.MeasurementLevel == VariableMeasurementLevel.LikertScale ? StatisticalChartType.DivergingLikert : StatisticalChartType.VerticalBar)
             : (series.Categories.Any(label => label.Length > 24) ? StatisticalChartType.HorizontalBar : StatisticalChartType.VerticalBar);
         var tables = new List<StatisticalTableDto> { table };
-        if (question.QuestionType == QuestionnaireQuestionType.LikertScale)
+        if (QuestionnaireQuestionTypes.AnalysisType(question.QuestionType) == QuestionnaireQuestionType.LikertScale)
         {
             var values = ExtractNumericValues(question, respondents, out _);
             if (values.Count > 0)
@@ -637,7 +660,9 @@ public sealed partial class StatisticalAnalysisService(
         int excludedCount,
         DateTime utcNow)
     {
-        if (question.QuestionType != QuestionnaireQuestionType.MultipleChoice || ClassifyVariable(question, respondents).InvalidCount > 0)
+        respondents = FilterApplicableRespondents(respondents, [question.Id], ref excludedCount);
+        if (respondents.Count == 0) return NoApplicableResult(q, AnalysisMethodKind.MultipleResponseSummary, excludedCount, utcNow);
+        if (QuestionnaireQuestionTypes.AnalysisType(question.QuestionType) != QuestionnaireQuestionType.MultipleChoice || ClassifyVariable(question, respondents).InvalidCount > 0)
             return FailResult(q, AnalysisMethodKind.MultipleResponseSummary, excludedCount, utcNow, "Select a multiple-response item with valid configured response options.");
         var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var validRespondents = 0;
@@ -1160,6 +1185,7 @@ public sealed partial class StatisticalAnalysisService(
         var isPii = !QuestionnaireClassification.IsAnalytical(q);
         var valid = 0;
         var missing = 0;
+        var unavailable = 0;
         var numericCount = 0;
         var invalid = 0;
         var distinct = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -1167,10 +1193,11 @@ public sealed partial class StatisticalAnalysisService(
         foreach (var r in respondents)
         {
             var cell = r.Values.FirstOrDefault(v => v.QuestionId == q.Id);
+            if (cell is not null && cell.Disposition != QuestionnaireResponseDisposition.Applicable) { unavailable++; continue; }
             var val = GetEffectiveValue(cell);
             if (string.IsNullOrWhiteSpace(val)) { missing++; continue; }
             if ((!string.IsNullOrWhiteSpace(cell?.ValidationWarning) && cell?.IsMissing != true)
-                || (q.QuestionType is QuestionnaireQuestionType.Numeric or QuestionnaireQuestionType.LikertScale && !TryParseLikertOrNumeric(q, val, out _)))
+                || (QuestionnaireQuestionTypes.AnalysisType(q.QuestionType) is QuestionnaireQuestionType.Numeric or QuestionnaireQuestionType.LikertScale && !TryParseLikertOrNumeric(q, val, out _)))
             { invalid++; continue; }
             valid++;
             distinct.Add(val.Trim());
@@ -1178,7 +1205,7 @@ public sealed partial class StatisticalAnalysisService(
         }
 
         var level = isPii ? VariableMeasurementLevel.IdentifierOrPii
-            : q.QuestionType switch
+            : QuestionnaireQuestionTypes.AnalysisType(q.QuestionType) switch
             {
                 QuestionnaireQuestionType.MultipleChoice => VariableMeasurementLevel.MultipleResponse,
                 QuestionnaireQuestionType.LikertScale => VariableMeasurementLevel.LikertScale,
@@ -1186,6 +1213,7 @@ public sealed partial class StatisticalAnalysisService(
                 QuestionnaireQuestionType.Date => VariableMeasurementLevel.DateOrTime,
                 QuestionnaireQuestionType.OpenEndedText => VariableMeasurementLevel.OpenEndedText,
                 QuestionnaireQuestionType.YesNo => VariableMeasurementLevel.Nominal,
+                null => VariableMeasurementLevel.UnsupportedStructure,
                 _ => VariableMeasurementLevel.Nominal
             };
 
@@ -1195,6 +1223,7 @@ public sealed partial class StatisticalAnalysisService(
 
         var recs = level switch
         {
+            VariableMeasurementLevel.UnsupportedStructure => new[] { "Structure retained; installed scalar analysis unavailable" },
             VariableMeasurementLevel.IdentifierOrPii => new[] { "Excluded (Identifier / PII)" },
             VariableMeasurementLevel.MultipleResponse => new[] { "Multiple-Response Summary" },
             VariableMeasurementLevel.ContinuousNumeric => new[] { "Descriptive Statistics", "Pearson Correlation", "t-Test / ANOVA", "Linear Regression" },
@@ -1205,13 +1234,14 @@ public sealed partial class StatisticalAnalysisService(
 
         var notes = new List<string>();
         if (isPii) notes.Add("Flagged as identifier/PII; excluded from numeric statistics.");
+        if (unavailable > 0) notes.Add($"{unavailable} routed or historically non-applicable response(s) are excluded, not counted as ordinary missing values.");
         if (missing > 0) notes.Add($"{missing} missing response(s) (distinct from 0/false).");
         if (invalid > 0) notes.Add($"{invalid} invalid response value(s) require review and are distinct from missing values.");
 
         var originalCode = QuestionnaireClassification.OriginalCode(q.OriginalColumnHeader ?? q.QuestionText, q.DisplayOrder);
         return new VariableValidationSummaryDto(
             q.Id, originalCode.StartsWith("Field", StringComparison.Ordinal) ? q.VariableCode : originalCode, q.OriginalColumnHeader ?? q.QuestionText, q.SectionTitle, q.QuestionType, level,
-            respondents.Count, valid, missing, invalid, distinct.Count, isPii, eligibleNumeric, recs, notes);
+            respondents.Count, valid, missing, invalid, distinct.Count, isPii, eligibleNumeric, recs, notes) { NonApplicableCount = unavailable };
     }
 
     private static ChartDataSeriesDto BuildFrequencySeries(QuestionnaireQuestion q, List<QuestionnaireRespondent> respondents, out int missingCount)
@@ -1261,12 +1291,12 @@ public sealed partial class StatisticalAnalysisService(
         if (double.TryParse(trimmed, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out value))
             return true;
 
-        if (q.QuestionType == QuestionnaireQuestionType.LikertScale && q.Options.Count > 0)
+        if (QuestionnaireQuestionTypes.AnalysisType(q.QuestionType) == QuestionnaireQuestionType.LikertScale && q.Options.Count > 0)
         {
             var match = q.Options.FirstOrDefault(o => o.Label.Equals(trimmed, StringComparison.OrdinalIgnoreCase));
             if (match is not null)
             {
-                value = match.DisplayOrder + 1;
+                value = match.NumericValue ?? (q.ScaleMin ?? 1) + match.DisplayOrder;
                 return true;
             }
         }
@@ -1311,7 +1341,7 @@ public sealed partial class StatisticalAnalysisService(
     }
 
     private static string? GetEffectiveValue(QuestionnaireResponseValue? val) =>
-        val is null ? null : (!string.IsNullOrWhiteSpace(val.CleanedValue) ? val.CleanedValue : val.RawValue);
+        val is null || val.Disposition != QuestionnaireResponseDisposition.Applicable ? null : (!string.IsNullOrWhiteSpace(val.CleanedValue) ? val.CleanedValue : val.RawValue);
 
     private static QuestionnaireQuestion? ResolveSecondary(
         Dictionary<Guid, QuestionnaireQuestion> byId,
@@ -1365,12 +1395,24 @@ public sealed partial class StatisticalAnalysisService(
         return currentUser.ResearcherId.Value;
     }
 
-    private static Task<ResearchQuestionnaire?> LoadQuestionnaireAsync(
-        ScholarDbContext db, Guid workspaceId, Guid researcherId, Guid questionnaireId, CancellationToken ct) =>
-        db.ResearchQuestionnaires.AsNoTracking()
+    private static async Task<ResearchQuestionnaire?> LoadQuestionnaireAsync(
+        ScholarDbContext db, Guid workspaceId, Guid researcherId, Guid questionnaireId, CancellationToken ct)
+    {
+        var questionnaire = await db.ResearchQuestionnaires.AsNoTracking()
             .Include(q => q.Questions).ThenInclude(qn => qn.Options)
             .Include(q => q.Questions).ThenInclude(qn => qn.Mappings)
             .Include(q => q.Respondents).ThenInclude(r => r.Values)
             .AsSplitQuery()
-            .FirstOrDefaultAsync(q => q.Id == questionnaireId && q.WorkspaceId == workspaceId && q.ResearcherId == researcherId, ct);
+            .FirstOrDefaultAsync(q => q.Id == questionnaireId && q.WorkspaceId == workspaceId && q.ResearcherId == researcherId, ct).ConfigureAwait(false);
+        if (questionnaire is not null)
+        {
+            var versions = questionnaire.Respondents.Where(r => r.InstrumentRevisionId.HasValue).Select(r => r.InstrumentRevisionId!.Value).Distinct().ToArray();
+            if (versions.Length > 0)
+                questionnaire.InstrumentRevisions = await db.QuestionnaireInstrumentRevisions.AsNoTracking()
+                    .Where(r => r.QuestionnaireId == questionnaireId && r.ResearcherId == researcherId && versions.Contains(r.Id)).ToListAsync(ct).ConfigureAwait(false);
+            // This graph is untracked. Derived historical exclusions never rewrite stored answers.
+            InstrumentResponseAvailability.ApplyToReadOnlyGraph(questionnaire);
+        }
+        return questionnaire;
+    }
 }

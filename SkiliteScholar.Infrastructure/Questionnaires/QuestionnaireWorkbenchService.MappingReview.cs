@@ -1,4 +1,4 @@
-﻿using System.Security.Cryptography;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -29,11 +29,25 @@ public sealed partial class QuestionnaireWorkbenchService
         await using var db = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var q = await LoadGraphAsync(db, workspaceId, actor, questionnaireId, false, cancellationToken).ConfigureAwait(false)
             ?? throw new UnauthorizedAccessException();
+        if (q.Status == QuestionnaireStatus.Archived) throw new InvalidOperationException("Restore the questionnaire before changing its study context.");
         if (q.DatasetRevision != expectedRevision) throw new InvalidOperationException("The dataset changed. Reload before saving study details.");
         // Marking a dataset simulated is sticky: removing that designation requires a new independently verified dataset.
         if (QuestionnaireClassification.IsSimulated(q) && !simulated) throw new InvalidOperationException("A simulated dataset cannot be relabelled as genuine. Import a separately verified genuine dataset.");
-        q.TargetPopulation = Clean(population, 200); q.ResearchPurpose = Clean(purpose, 300); q.IsSimulated = simulated;
+        var nextPopulation = Clean(population, 200); var nextPurpose = Clean(purpose, 300);
+        var contextChanged = q.TargetPopulation != nextPopulation || q.ResearchPurpose != nextPurpose;
+        // Initial legacy annotation cannot reconstruct an undocumented collection context. Once a
+        // context or explicit instrument approval exists, revisions must preserve that declaration.
+        var declaredContext = !string.IsNullOrWhiteSpace(q.TargetPopulation) || !string.IsNullOrWhiteSpace(q.ResearchPurpose)
+            || q.InstrumentApprovalState is "Approved" or "ReadyForCollection";
+        if (contextChanged && declaredContext)
+        {
+            PreserveInstrument(db, q, actor, "Previously documented study population/purpose before researcher update");
+            q.InstrumentApprovalState = InstrumentApprovalState.Draft.ToString();
+        }
+        if (q.IsSimulated != simulated) q.InstrumentApprovalState = InstrumentApprovalState.Draft.ToString();
+        q.TargetPopulation = nextPopulation; q.ResearchPurpose = nextPurpose; q.IsSimulated = simulated;
         q.DatasetRevision++; q.UpdatedUtc = timeProvider.GetUtcNow().UtcDateTime;
+        CheckAuthoringActor(actor);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false); memoryCache.InvalidateWorkspace(workspaceId);
         return MapDetail(q, false);
     }

@@ -15,9 +15,12 @@ public static class QuestionnaireClassification
     public static (QuestionnaireFieldRole Role, double Confidence) Suggest(string text)
     {
         var label = Label(text);
+        // Recognize ordinary respondent-facing forms without classifying broader substantive
+        // phrases such as "experience using the service" as a demographic experience field.
+        label = Regex.Replace(label, @"^(what is|what are|please specify|select|state|indicate)\s+(your\s+)?", "").TrimEnd('?', '.', ' ');
         if (new[] { "timestamp", "submission id", "response id", "respondent id", "email", "email address", "your email address", "phone", "phone number", "your phone number", "telephone", "mobile number", "full name", "your name", "student id", "index number", "test data acknowledgement", "simulated respondent identifier", "system id", "import tracking" }.Contains(label))
             return (QuestionnaireFieldRole.Administrative, .99);
-        if (label is "consent" or "consent acknowledgement" or "i consent to participate" or "do you consent to participate?")
+        if (label is "consent" or "consent acknowledgement" or "i consent to participate" or "do you consent to participate" or "do you consent to participate?")
             return (QuestionnaireFieldRole.ScreeningReview, .98);
         if (new[] { "age", "age group", "gender", "educational level", "occupation", "role", "respondent role", "department", "programme", "program", "experience", "years of experience" }.Contains(label))
             return (QuestionnaireFieldRole.Demographic, .95);

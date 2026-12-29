@@ -1,0 +1,61 @@
+Requirement,RequestedBehavior,EvidenceFilter,MatchedFinalCases,FinalCaseOutcomes,CoverageLimit
+T01,Manual questionnaire creation.,PartB_AtomicAuthoredCreation,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T02,Questionnaire creation without responses.,PartB_AtomicAuthoredCreation,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T03,Creation from approved instrument plan.,PartB_BatchGeneration,1,Passed,Plan-linked backend creation tested; offline manual-plan UI requires deferred acceptance.
+T04,AI-generated structured questionnaire.,PartB_MockedGeneration,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T05,Multiple questionnaire generation.,PartB_BatchGeneration,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T06,Independent population preservation.,PartB_BatchGeneration,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T07,Questionnaire section generation.,PartB_TargetedGeneration,1,Passed,Mocked section scope/grid output tested; live model quality is not certified.
+T08,Individual item regeneration.,PartB_TargetedGeneration,1,Passed,Selected-item provider scope tested; interactive editing remains deferred.
+T09,Bulk question parsing.,StructuredBlocks_Preserve,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T10,Malformed bulk input handling.,MalformedInput_Retains,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T11,Stable identifiers after reordering.,PartB_BulkAppend,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T12,Independent repeated question identifiers.,PartB_BatchGeneration,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T13,Question type validation.,PartB_AuthoredAliases,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T14,Response option validation.,SpreadsheetRows_Validate,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T15,Required-question validation.,PartB_RoutedSkips,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T16,Branching rule validation.,PartB_DesignHistoryApprovalAndConsentPreview,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T17,Circular branching detection.,PartB_DesignHistoryApprovalAndConsentPreview,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T18,Unreachable section detection.,PartB_DesignHistoryApprovalAndConsentPreview,1,Passed,Versioned consent/routing scenario covers all-exit and bypassed-middle-section reachability.
+T19,Consent rejection handling.,PartB_DesignHistoryApprovalAndConsentPreview,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T20,Skipped and missing response distinction.,PartB_RoutedSkips,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T21,Objective mapping suggestions.,PartB_MockedGeneration,1,Passed,Typed suggestions and authorized IDs tested; semantic correctness requires researcher review.
+T22,Academic research question mapping.,PriorityBulkMapping,1,Passed,Canonical mappings tested; optional generated institutional-section suggestions are not implemented.
+T23,Many-to-many relationship preservation.,PriorityBulkMapping,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T24,Manual mapping preservation.,PriorityBulkMapping,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T25,Demographic classification.,PriorityBulkMapping,1,Passed,Conservative lexical classification with explicit override; not universal semantic classification.
+T26,Duplicate question detection.,DuplicateWording_IsRetained,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T27,Questionnaire quality warnings.,PartB_QualityAudit,1,Passed,Deterministic heuristic warnings; sophisticated semantics/construct adequacy remain limited.
+T28,Researcher approval persistence.,PartB_ItemSectionBulkReview,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T29,Rejected suggestions excluded.,PartB_ItemSectionBulkReview,1,Passed,Rejection blocks whole approval; explicit re-review/edit/removal is required to resolve it.
+T30,Questionnaire version preservation.,PartB_RestoreDraft,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T31,Historical response preservation.,PartB_HistoricalProjection,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T32,Questionnaire amendment impact review.,PartB_AmendmentPreview,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T33,Stale approval rejection.,PartB_DesignHistoryApprovalAndConsentPreview,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T34,Research Alignment Matrix accuracy.,ActualApprovedPlanLinks,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T35,Objective coverage based on actual links.,ActualApprovedPlanLinks,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T36,Planned evidence cannot establish achievement.,PartB_EvidenceLifecycle_PlansCannot,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T37,Simulated evidence cannot establish genuine research achievement.,PartB_EvidenceLifecycle_Simulation,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T38,Technical objective evidence handling.,PartB_TechnicalObjective,1,Passed,Questionnaire-only technical completion rejected; verified non-questionnaire asset path separately tested.
+T39,Multiple-questionnaire matrix filtering.,SevenViews_GroupActualLinks,7,Passed,Seven grouping views preserve identities; visual/navigation acceptance deferred.
+T40,Questionnaire preview.,PartB_DesignHistoryApprovalAndConsentPreview,1,Passed,Service route/export preview tested; interactive layout/accessibility acceptance deferred.
+T41,Standalone DOCX export.,PartB_ApprovedStandaloneExports,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T42,Standalone PDF export.,PartB_ApprovedStandaloneExports,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T43,Multiple questionnaire export.,PartB_MultipleLongInstruments,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T44,Questionnaire appendix insertion.,PartB_AppendixInsertion,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T45,Duplicate appendix prevention.,PartB_AppendixInsertion,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T46,Writer receives approved questionnaire context.,PartB_ActualWriterPrompt,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T47,Writer excludes rejected questionnaire drafts.,PartB_ActualWriterPrompt,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T48,Application restart persistence.,PartB_BatchGeneration,1,Passed,Persistent service recreation tested; cross-restart batch-resume UI and pending-receipt recovery limited.
+T49,Researcher isolation.,Alignment_T37_T38_UnauthorizedWorkspacesAndSessions,1,Passed,Existing owner/session isolation plus foreign-item guards; no interactive accounts created.
+T50,Workspace isolation.,Alignment_T37_T38_UnauthorizedWorkspacesAndSessions,1,Passed,Workspace/foreign-reference authorization tests; no original project used.
+T51,Unauthorized generated identifiers rejected.,PartB_MockedGeneration,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T52,AI provider cancellation.,PartB_MockedGeneration,1,Passed,Pre-cancelled operation tested; no paid live provider cancellation/billing guarantee.
+T53,Partial bulk-generation failure recovery.,PartB_BatchGeneration,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T54,Duplicate AI request prevention.,PartB_MockedGeneration,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T55,Offline manual questionnaire creation.,PartB_BulkAppend,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T56,Migration preserves existing datasets.,T48_AdditiveUpgrade,1,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T57,Non-software project compatibility.,PartB_QualityAudit,1,Passed,Business/customer fixtures and existing project-type planner tests; scientific validity not certified.
+T58,Existing questionnaire analysis regression.,ResearchAnalysisAndChartsTests,46,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T59,Existing citation integrity regression.,Citations,41,Passed,Automated behavior only; comprehensive manual acceptance remains paused.
+T60,Existing Part A alignment regression.,ResearchAlignmentPlannerTests,12,Passed,Automated behavior only; comprehensive manual acceptance remains paused.

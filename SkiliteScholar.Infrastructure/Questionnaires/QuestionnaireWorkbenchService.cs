@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using SkiliteScholar.Application.Abstractions.Caching;
@@ -47,7 +47,7 @@ public sealed partial class QuestionnaireWorkbenchService(
                 q.Questions.Count(qn => qn.Mappings.Any()),
                 q.OriginalSourceFileName,
                 q.CreatedUtc,
-                q.UpdatedUtc) { TargetPopulation = q.TargetPopulation, ResearchPurpose = q.ResearchPurpose, IsSimulated = q.IsSimulated })
+                q.UpdatedUtc) { TargetPopulation = q.TargetPopulation, ResearchPurpose = q.ResearchPurpose, IsSimulated = q.IsSimulated, InstrumentReviewState = q.InstrumentApprovalState })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
     }
@@ -148,11 +148,20 @@ public sealed partial class QuestionnaireWorkbenchService(
         memoryCache.InvalidateWorkspace(workspaceId);
     }
 
-    public async Task<QuestionnaireDetailDto> SaveQuestionsAsync(
+    public Task<QuestionnaireDetailDto> SaveQuestionsAsync(
         Guid workspaceId,
         Guid questionnaireId,
         IReadOnlyList<SaveQuestionnaireQuestionRequest> questions,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) => SaveQuestionsCoreAsync(workspaceId, questionnaireId, questions, null, null, false, null, cancellationToken);
+
+    /// <summary>Uses the reviewed dataset revision to reject stale amendments before any question is changed.</summary>
+    public Task<QuestionnaireDetailDto> AmendStructureAsync(AmendQuestionnaireStructureRequest request, CancellationToken cancellationToken = default) =>
+        SaveQuestionsCoreAsync(request.WorkspaceId, request.QuestionnaireId, request.Questions, request.ExpectedRevision, request.Reason,
+            request.CollectedDataImpactReviewed, request.ImpactFingerprint, cancellationToken);
+
+    private async Task<QuestionnaireDetailDto> SaveQuestionsCoreAsync(Guid workspaceId, Guid questionnaireId,
+        IReadOnlyList<SaveQuestionnaireQuestionRequest> questions, int? expectedRevision, string? reason, bool impactReviewed, string? impactFingerprint,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(questions);
         var (researcherId, _) = await EnsureAuthorizedAsync(workspaceId, requireEditable: true, cancellationToken).ConfigureAwait(false);
@@ -163,6 +172,32 @@ public sealed partial class QuestionnaireWorkbenchService(
             ?? throw new UnauthorizedAccessException("Questionnaire not found or unauthorized.");
 
         var existingById = entity.Questions.ToDictionary(q => q.Id);
+        var originalDesign = ReadDesign(entity);
+        var contentChanges = questions.Where(item => !existingById.TryGetValue(item.Id, out var old) || MeasurementChanged(old, item)
+            || item.Design is not null && QuestionnaireResponseRules.Signature(originalDesign.Items.SingleOrDefault(i => i.QuestionId == item.Id))
+                != QuestionnaireResponseRules.Signature(item.Design)).Select(item => item.Id).ToHashSet();
+        var providedIds = questions.Where(i => i.Id != Guid.Empty).Select(i => i.Id).ToArray();
+        if (providedIds.Distinct().Count() != providedIds.Length) throw new ArgumentException("Question identities must be unique within an instrument.");
+        var newIds = providedIds.Where(id => !existingById.ContainsKey(id)).ToArray();
+        if (await db.QuestionnaireQuestions.AnyAsync(i => newIds.Contains(i.Id), cancellationToken).ConfigureAwait(false))
+            throw new UnauthorizedAccessException("A supplied question identity is already used by another instrument.");
+        var codes = questions.Select((i, index) => string.IsNullOrWhiteSpace(i.VariableCode) ? $"Q{index + 1}" : i.VariableCode.Trim()).ToArray();
+        if (codes.Any(c => c.Length > QuestionnaireQuestion.MaxVariableCodeLength) || codes.Distinct(StringComparer.OrdinalIgnoreCase).Count() != codes.Length)
+            throw new ArgumentException("Use unique question identifiers of 40 characters or fewer.");
+        if (questions.Any(i => !Enum.IsDefined(i.QuestionType) || i.QuestionText.Length > QuestionnaireQuestion.MaxQuestionTextLength || i.SectionTitle?.Length > QuestionnaireQuestion.MaxSectionTitleLength
+            || (i.OptionLabels ?? []).Any(label => label is null || label.Length > QuestionnaireQuestionOption.MaxLabelLength)))
+            throw new ArgumentException("Check the question type, section heading length and response option lengths.");
+        if (expectedRevision.HasValue && entity.DatasetRevision != expectedRevision)
+            throw new InvalidOperationException("The instrument changed. Refresh and review the current revision before applying this amendment.");
+        if (entity.Status == QuestionnaireStatus.Archived) throw new InvalidOperationException("Restore the archived instrument before editing it.");
+        if (entity.Respondents.Count > 0 && (!expectedRevision.HasValue || !impactReviewed || string.IsNullOrWhiteSpace(reason)))
+            throw new InvalidOperationException("Collected-response instruments require an explicit revision-guarded amendment and documented impact review.");
+        if (entity.Respondents.Count > 0 && impactFingerprint != StructureReviewFingerprint(entity, questions, researcherId))
+            throw new InvalidOperationException("Review the impact of these exact proposed edits before applying the collected-data amendment.");
+        if (entity.Respondents.Count > 0 && entity.Questions.Any(q => !questions.Any(r => r.Id == q.Id)))
+            throw new InvalidOperationException("Questions associated with collected responses cannot be removed. Preserve the historical instrument and create a separate revised draft.");
+        PreserveInstrument(db, entity, researcherId, reason ?? "Questionnaire structure before edit");
+        entity.InstrumentApprovalState = InstrumentApprovalState.Draft.ToString();
         // Retain instrument wording and relationships before a structural edit. Never copy respondent answers into planning history.
         db.ResearchAlignmentRevisions.Add(new SkiliteScholar.Domain.ResearchStarter.ResearchAlignmentRevision
         {
@@ -203,22 +238,17 @@ public sealed partial class QuestionnaireWorkbenchService(
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
-            if (req.QuestionType == QuestionnaireQuestionType.YesNo && optionLabels.Count == 0)
-            {
-                optionLabels = ["Yes", "No"];
-            }
-            else if (req.QuestionType == QuestionnaireQuestionType.LikertScale && optionLabels.Count == 0)
-            {
-                optionLabels = ["1 - Strongly Disagree", "2 - Disagree", "3 - Neutral", "4 - Agree", "5 - Strongly Agree"];
-            }
+            if (optionLabels.Count == 0)
+                optionLabels = QuestionnaireQuestionTypes.DefaultOptions(req.QuestionType).ToList();
 
             QuestionnaireQuestion qEntity;
             if (req.Id != Guid.Empty && existingById.TryGetValue(req.Id, out var existing))
             {
                 qEntity = existing;
                 if (existing.QuestionText != req.QuestionText || existing.QuestionType != req.QuestionType
-                    || existing.ScaleMin != (req.ScaleMin ?? (req.QuestionType == QuestionnaireQuestionType.LikertScale ? 1 : null))
-                    || existing.ScaleMax != (req.ScaleMax ?? (req.QuestionType == QuestionnaireQuestionType.LikertScale ? 5 : null))
+                    || req.Design is not null && QuestionnaireResponseRules.Signature(ReadDesign(entity).Items.SingleOrDefault(d => d.QuestionId == req.Id)) != QuestionnaireResponseRules.Signature(req.Design)
+                    || existing.ScaleMin != (req.ScaleMin ?? (QuestionnaireQuestionTypes.AnalysisType(req.QuestionType) == QuestionnaireQuestionType.LikertScale ? 1 : null))
+                    || existing.ScaleMax != (req.ScaleMax ?? (QuestionnaireQuestionTypes.AnalysisType(req.QuestionType) == QuestionnaireQuestionType.LikertScale ? 5 : null))
                     || existing.ScaleMinLabel != Clean(req.ScaleMinLabel, 120) || existing.ScaleMaxLabel != Clean(req.ScaleMaxLabel, 120)
                     || !existing.Options.OrderBy(o => o.DisplayOrder).Select(o => o.Label).SequenceEqual(optionLabels))
                     if (existing.Mappings.Count > 0) existing.MappingStatus = QuestionnaireMappingStatus.RequiresReview;
@@ -228,8 +258,8 @@ public sealed partial class QuestionnaireWorkbenchService(
                 qEntity.QuestionType = req.QuestionType;
                 qEntity.IsRequired = req.IsRequired;
                 qEntity.DisplayOrder = i;
-                qEntity.ScaleMin = req.ScaleMin ?? (req.QuestionType == QuestionnaireQuestionType.LikertScale ? 1 : null);
-                qEntity.ScaleMax = req.ScaleMax ?? (req.QuestionType == QuestionnaireQuestionType.LikertScale ? 5 : null);
+                qEntity.ScaleMin = req.ScaleMin ?? (QuestionnaireQuestionTypes.AnalysisType(req.QuestionType) == QuestionnaireQuestionType.LikertScale ? 1 : null);
+                qEntity.ScaleMax = req.ScaleMax ?? (QuestionnaireQuestionTypes.AnalysisType(req.QuestionType) == QuestionnaireQuestionType.LikertScale ? 5 : null);
                 qEntity.ScaleMinLabel = Clean(req.ScaleMinLabel, 120);
                 qEntity.ScaleMaxLabel = Clean(req.ScaleMaxLabel, 120);
                 qEntity.OriginalColumnHeader = Clean(req.OriginalColumnHeader, 300) ?? qEntity.OriginalColumnHeader;
@@ -253,8 +283,8 @@ public sealed partial class QuestionnaireWorkbenchService(
                     QuestionType = req.QuestionType,
                     IsRequired = req.IsRequired,
                     DisplayOrder = i,
-                    ScaleMin = req.ScaleMin ?? (req.QuestionType == QuestionnaireQuestionType.LikertScale ? 1 : null),
-                    ScaleMax = req.ScaleMax ?? (req.QuestionType == QuestionnaireQuestionType.LikertScale ? 5 : null),
+                    ScaleMin = req.ScaleMin ?? (QuestionnaireQuestionTypes.AnalysisType(req.QuestionType) == QuestionnaireQuestionType.LikertScale ? 1 : null),
+                    ScaleMax = req.ScaleMax ?? (QuestionnaireQuestionTypes.AnalysisType(req.QuestionType) == QuestionnaireQuestionType.LikertScale ? 5 : null),
                     ScaleMinLabel = Clean(req.ScaleMinLabel, 120),
                     ScaleMaxLabel = Clean(req.ScaleMaxLabel, 120),
                     OriginalColumnHeader = Clean(req.OriginalColumnHeader, 300),
@@ -273,7 +303,7 @@ public sealed partial class QuestionnaireWorkbenchService(
                     Id = Guid.NewGuid(),
                     QuestionId = qEntity.Id,
                     Label = Clean(optionLabels[j], QuestionnaireQuestionOption.MaxLabelLength)!,
-                    NumericValue = req.QuestionType == QuestionnaireQuestionType.LikertScale ? j + 1 : null,
+                    NumericValue = QuestionnaireQuestionTypes.AnalysisType(req.QuestionType) == QuestionnaireQuestionType.LikertScale ? (qEntity.ScaleMin ?? 1) + j : null,
                     DisplayOrder = j
                 };
                 qEntity.Options.Add(opt);
@@ -281,53 +311,76 @@ public sealed partial class QuestionnaireWorkbenchService(
             }
         }
 
+        var currentDesign = ReadDesign(entity);
+        var updatedMetadata = currentDesign.Items.Where(i => !questions.Any(r => r.Id == i.QuestionId && r.Design is not null))
+            .Concat(questions.Where(r => r.Design is not null).Select(r => r.Design! with { QuestionId = r.Id })).ToArray();
+        var design = NormalizeSections(currentDesign with { Items = updatedMetadata }, entity, canonicalHeadings: true);
+        design = design with { Items = design.Items.Select(item => PreserveContentDecision(item,
+            originalDesign.Items.SingleOrDefault(i => i.QuestionId == item.QuestionId), contentChanges.Contains(item.QuestionId))).ToArray() };
+        var branchErrors = QuestionnaireBranching.Validate(MapDetail(entity, false), design);
+        if (branchErrors.Count > 0) throw new ArgumentException(string.Join(" ", branchErrors.Select(i => i.Reason)));
+        entity.InstrumentDesignJson = System.Text.Json.JsonSerializer.Serialize(design);
         entity.DatasetRevision++;
         entity.UpdatedUtc = utcNow;
+        CheckAuthoringActor(researcherId);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         memoryCache.InvalidateWorkspace(workspaceId);
 
         return MapDetail(entity, isArchived: false);
     }
 
-    public async Task<QuestionnaireDetailDto> BulkAddQuestionsAsync(
+    public Task<QuestionnaireDetailDto> BulkAddQuestionsAsync(
         Guid workspaceId,
         Guid questionnaireId,
         string rawMultilineQuestions,
         string? sectionTitle = null,
         QuestionnaireQuestionType defaultType = QuestionnaireQuestionType.OpenEndedText,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) => AppendBulkCoreAsync(workspaceId, questionnaireId, rawMultilineQuestions, sectionTitle, defaultType, null, cancellationToken);
+
+    /// <summary>Uses a reviewed revision for bulk additions, including explicit collected-data amendment consent.</summary>
+    public Task<QuestionnaireDetailDto> AppendReviewedBulkAsync(AppendQuestionnaireBulkRequest request, CancellationToken cancellationToken = default) =>
+        AppendBulkCoreAsync(request.WorkspaceId, request.QuestionnaireId, request.Text, request.Section, request.DefaultType, request, cancellationToken);
+
+    private async Task<QuestionnaireDetailDto> AppendBulkCoreAsync(Guid workspaceId, Guid questionnaireId, string rawMultilineQuestions,
+        string? sectionTitle, QuestionnaireQuestionType defaultType, AppendQuestionnaireBulkRequest? review, CancellationToken cancellationToken)
     {
-        var parsed = MultilineListNormalizer.ParseEntries(rawMultilineQuestions, splitSingleLineOnCommas: false, splitOnSemicolons: false);
-        if (parsed.Items.Count == 0)
+        var (_, list) = await BuildBulkQuestionsAsync(workspaceId, questionnaireId, rawMultilineQuestions, sectionTitle, defaultType, cancellationToken).ConfigureAwait(false);
+        return review is null ? await SaveQuestionsAsync(workspaceId, questionnaireId, list, cancellationToken).ConfigureAwait(false)
+            : await AmendStructureAsync(new(workspaceId, questionnaireId, review.ExpectedRevision, list, review.Reason, review.CollectedDataImpactReviewed) { ImpactFingerprint = review.ImpactFingerprint }, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<(QuestionnaireDetailDto Existing, List<SaveQuestionnaireQuestionRequest> Questions)> BuildBulkQuestionsAsync(
+        Guid workspaceId, Guid questionnaireId, string rawMultilineQuestions, string? sectionTitle,
+        QuestionnaireQuestionType defaultType, CancellationToken cancellationToken)
+    {
+        var parsed = QuestionnaireBulkParser.Parse(rawMultilineQuestions, sectionTitle, defaultType);
+        if (!parsed.CanApply)
         {
-            throw new ArgumentException("Paste at least one non-empty questionnaire question.");
+            var details = string.Join("; ", parsed.Issues.Select(i => $"Line {i.LineNumber}: {i.Correction}"));
+            throw new ArgumentException(details.Length == 0 ? "Paste at least one questionnaire question." : details);
         }
 
         var existing = await GetByIdAsync(workspaceId, questionnaireId, cancellationToken).ConfigureAwait(false)
             ?? throw new UnauthorizedAccessException("Questionnaire not found or unauthorized.");
-
         var list = existing.Questions.Select(q => new SaveQuestionnaireQuestionRequest(
             q.Id, q.SectionTitle, q.VariableCode, q.QuestionText, q.QuestionType, q.IsRequired, q.DisplayOrder,
             q.Options.Select(o => o.Label).ToList(), q.ScaleMin, q.ScaleMax, q.ScaleMinLabel, q.ScaleMaxLabel, q.OriginalColumnHeader)).ToList();
-
-        var existingTextSet = list.Select(q => q.QuestionText.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var nextIdx = list.Count;
-        foreach (var item in parsed.Items)
+        var codes = list.Select(q => q.VariableCode!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in parsed.Questions)
         {
-            if (!existingTextSet.Add(item)) continue;
-            list.Add(new SaveQuestionnaireQuestionRequest(
-                Id: Guid.NewGuid(),
-                SectionTitle: sectionTitle,
-                VariableCode: $"Q{nextIdx + 1}",
-                QuestionText: item,
-                QuestionType: defaultType,
-                IsRequired: false,
-                DisplayOrder: nextIdx,
-                OptionLabels: []));
-            nextIdx++;
+            var code = item.VariableCode;
+            if (code is null)
+            {
+                var sequence = list.Count + 1;
+                do { code = $"Q{sequence++}"; } while (codes.Contains(code));
+            }
+            if (!codes.Add(code))
+                throw new ArgumentException($"Question identifier {code} already exists. Change the pasted identifier; existing questions have not been overwritten.");
+            // Duplicate wording is retained for quality review rather than silently discarded.
+            list.Add(item with { VariableCode = code, DisplayOrder = list.Count });
         }
 
-        return await SaveQuestionsAsync(workspaceId, questionnaireId, list, cancellationToken).ConfigureAwait(false);
+        return (existing, list);
     }
 
     public Task<QuestionnaireDetailDto> SaveRespondentAsync(
@@ -356,6 +409,8 @@ public sealed partial class QuestionnaireWorkbenchService(
         var usedCodes = entity.Respondents.Select(r => r.RespondentCode).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var nextSeq = entity.Respondents.Count + 1;
 
+        var collectionDesign = ReadDesign(entity);
+        var routingTemplate = collectionDesign.Branches.Count > 0 ? MapDetail(entity, false) : null;
         foreach (var req in respondents)
         {
             QuestionnaireRespondent respondent;
@@ -410,8 +465,13 @@ public sealed partial class QuestionnaireWorkbenchService(
             {
                 if (!questionsById.TryGetValue(ans.QuestionId, out var question)) continue;
 
-                var raw = Clean(ans.RawValue, QuestionnaireResponseValue.MaxValueLength);
-                var (cleaned, isMissing, warning) = ValidateAndCleanValue(question, raw, ans.CleanedValue);
+                if (ans.RawValue?.Length > QuestionnaireResponseValue.MaxValueLength)
+                    throw new ArgumentException($"The response for {question.VariableCode} exceeds the supported storage length; shorten it explicitly before saving.");
+                var raw = ans.RawValue;
+                var (cleaned, isMissing, warning) = ValidateAndCleanValue(question, raw, ans.CleanedValue, collectionDesign.Items.SingleOrDefault(i => i.QuestionId == question.Id));
+                var ruleWarning = QuestionnaireResponseRules.Validate(question.QuestionType, raw, cleaned,
+                    collectionDesign.Items.SingleOrDefault(i => i.QuestionId == question.Id), question.Options.Select(o => o.Label).ToArray());
+                if (ruleWarning is not null) warning = string.Join(" ", new[] { warning, ruleWarning }.Where(w => w is not null));
 
                 if (existingValsByQ.TryGetValue(ans.QuestionId, out var existingVal))
                 {
@@ -441,6 +501,23 @@ public sealed partial class QuestionnaireWorkbenchService(
                     };
                     respondent.Values.Add(val);
                     db.QuestionnaireResponseValues.Add(val);
+                }
+            }
+            if (collectionDesign.Branches.Count > 0)
+            {
+                var answers = respondent.Values.ToDictionary(v => v.QuestionId, v => v.CleanedValue ?? v.RawValue ?? "");
+                var route = QuestionnaireBranching.Evaluate(routingTemplate!, collectionDesign, answers);
+                var skipped = route.DeliberatelySkippedQuestionIds.ToHashSet();
+                foreach (var item in entity.Questions)
+                {
+                    var value = respondent.Values.FirstOrDefault(v => v.QuestionId == item.Id);
+                    if (value is null && skipped.Contains(item.Id))
+                    {
+                        value = new() { Id = Guid.NewGuid(), RespondentId = respondent.Id, QuestionId = item.Id, UpdatedUtc = utcNow };
+                        respondent.Values.Add(value); db.QuestionnaireResponseValues.Add(value);
+                    }
+                    if (value is not null)
+                        value.Disposition = skipped.Contains(item.Id) ? QuestionnaireResponseDisposition.SkippedByBranching : QuestionnaireResponseDisposition.Applicable;
                 }
             }
         }
@@ -593,7 +670,11 @@ public sealed partial class QuestionnaireWorkbenchService(
             .ToDictionaryAsync(x => x.QuestionnaireId, x => x.Count, cancellationToken)
             .ConfigureAwait(false);
 
-        return questionnaires.Select(q => new QuestionnaireContextSummaryDto(
+        // A response-free unapproved draft is not authoritative Writer input. Legacy imported
+        // datasets remain identifiable as dataset metadata, independently of instrument approval.
+        return questionnaires.Where(q => q.Status != QuestionnaireStatus.Archived &&
+            (q.InstrumentApprovalState is "Approved" or "ReadyForCollection" || q.InstrumentApprovalState == "Draft" && respCounts.GetValueOrDefault(q.Id) > 0))
+            .Select(q => new QuestionnaireContextSummaryDto(
             QuestionnaireId: q.Id,
             Title: q.Title,
             DatasetRevision: q.DatasetRevision,
@@ -602,22 +683,23 @@ public sealed partial class QuestionnaireWorkbenchService(
             RespondentCount: respCounts.GetValueOrDefault(q.Id),
             Variables: q.Questions
                 .OrderBy(qn => qn.DisplayOrder)
+                .Where(qn => !qn.IsPotentialPiiField && QuestionnaireClassification.Role(qn) is not (QuestionnaireFieldRole.Administrative or QuestionnaireFieldRole.Excluded))
                 .Select(qn => new QuestionnaireVariableContextDto(
                     qn.VariableCode,
                     qn.QuestionText,
                     qn.QuestionType,
-                    qn.Mappings.Where(m => m.ResearchObjectiveId.HasValue).Select(m => m.ResearchObjectiveId!.Value).Distinct().ToList(),
-                    qn.Mappings.Where(m => m.ResearchQuestionId.HasValue).Select(m => m.ResearchQuestionId!.Value).Distinct().ToList(),
-                    qn.Mappings.FirstOrDefault(m => m.TemplateSectionId.HasValue)?.TemplateSectionId))
+                    qn.Mappings.Where(m => m.ResearchObjectiveId.HasValue && qn.MappingStatus is QuestionnaireMappingStatus.Approved or QuestionnaireMappingStatus.Manual).Select(m => m.ResearchObjectiveId!.Value).Distinct().ToList(),
+                    qn.Mappings.Where(m => m.ResearchQuestionId.HasValue && qn.MappingStatus is QuestionnaireMappingStatus.Approved or QuestionnaireMappingStatus.Manual).Select(m => m.ResearchQuestionId!.Value).Distinct().ToList(),
+                    qn.MappingStatus is QuestionnaireMappingStatus.Approved or QuestionnaireMappingStatus.Manual ? qn.Mappings.FirstOrDefault(m => m.TemplateSectionId.HasValue)?.TemplateSectionId : null))
                 .ToList(),
             LastSyncedUtc: q.LastSyncedUtc,
-            SyncStatus: q.LastSyncStatus) { IsSimulated = QuestionnaireClassification.IsSimulated(q), Population = q.TargetPopulation, Purpose = q.ResearchPurpose }).ToList();
+            SyncStatus: q.LastSyncStatus) { IsSimulated = QuestionnaireClassification.IsSimulated(q), Population = q.TargetPopulation, Purpose = q.ResearchPurpose, InstrumentReviewState = q.InstrumentApprovalState }).ToList();
     }
 
     internal static (string? CleanedValue, bool IsMissing, string? Warning) ValidateAndCleanValue(
         QuestionnaireQuestion question,
         string? rawValue,
-        string? explicitCleanedValue)
+        string? explicitCleanedValue, QuestionnaireItemDesign? responseRules = null)
     {
         if (string.IsNullOrWhiteSpace(rawValue))
         {
@@ -626,7 +708,7 @@ public sealed partial class QuestionnaireWorkbenchService(
         }
 
         var trimmed = (explicitCleanedValue ?? rawValue).Trim();
-        switch (question.QuestionType)
+        switch (QuestionnaireQuestionTypes.AnalysisType(question.QuestionType))
         {
             case QuestionnaireQuestionType.YesNo:
                 if (trimmed.Equals("yes", StringComparison.OrdinalIgnoreCase) || trimmed.Equals("true", StringComparison.OrdinalIgnoreCase) || trimmed == "1" || trimmed.Equals("y", StringComparison.OrdinalIgnoreCase))
@@ -662,6 +744,7 @@ public sealed partial class QuestionnaireWorkbenchService(
                 {
                     var match = question.Options.FirstOrDefault(o => o.Label.Equals(trimmed, StringComparison.OrdinalIgnoreCase));
                     if (match is not null) return (match.Label, false, null);
+                    if (QuestionnaireResponseRules.IsOtherAnswer(trimmed, responseRules)) return (trimmed, false, null);
                     return (trimmed, false, $"Value '{trimmed}' is not among configured options for {question.VariableCode}.");
                 }
                 return (trimmed, false, null);
@@ -671,7 +754,7 @@ public sealed partial class QuestionnaireWorkbenchService(
                 if (question.Options.Count > 0)
                 {
                     var optSet = question.Options.Select(o => o.Label).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                    var invalid = parts.Where(p => !optSet.Contains(p)).ToList();
+                    var invalid = parts.Where(p => !optSet.Contains(p) && !QuestionnaireResponseRules.IsOtherAnswer(p, responseRules)).ToList();
                     if (invalid.Count > 0)
                     {
                         return (string.Join("; ", parts), false, $"Unrecognized option(s) for {question.VariableCode}: {string.Join(", ", invalid)}.");
@@ -679,6 +762,8 @@ public sealed partial class QuestionnaireWorkbenchService(
                 }
                 return (string.Join("; ", parts), false, null);
 
+            case null:
+                return (trimmed, false, null);
             default:
                 return (trimmed, false, null);
         }
@@ -771,9 +856,19 @@ public sealed partial class QuestionnaireWorkbenchService(
 
         if (asNoTracking) query = query.AsNoTracking();
 
-        return await query.FirstOrDefaultAsync(
+        var entity = await query.FirstOrDefaultAsync(
             q => q.Id == questionnaireId && q.WorkspaceId == workspaceId && q.ResearcherId == researcherId,
             cancellationToken).ConfigureAwait(false);
+        if (entity is not null)
+        {
+            var versions = entity.Respondents.Where(r => r.InstrumentRevisionId.HasValue).Select(r => r.InstrumentRevisionId!.Value).Distinct().ToArray();
+            if (versions.Length > 0)
+            {
+                var history = db.QuestionnaireInstrumentRevisions.Where(r => r.QuestionnaireId == questionnaireId && r.ResearcherId == researcherId && versions.Contains(r.Id));
+                entity.InstrumentRevisions = await (asNoTracking ? history.AsNoTracking() : history).ToListAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+        return entity;
     }
 
     internal static QuestionnaireDetailDto MapDetail(ResearchQuestionnaire entity, bool isArchived)
@@ -790,15 +885,24 @@ public sealed partial class QuestionnaireWorkbenchService(
               ClassificationConfirmed = q.ClassificationConfirmed, MappingStatus = q.MappingStatus, MappingConfidence = q.MappingConfidence })
             .ToList();
 
+        using var availability = new InstrumentResponseAvailability(entity);
+        var questionById = entity.Questions.ToDictionary(q => q.Id);
         var respondents = entity.Respondents
-            .OrderBy(r => r.SourceRowNumber ?? int.MaxValue)
-            .ThenBy(r => r.CreatedUtc)
-            .ThenBy(r => r.RespondentCode, StringComparer.Ordinal)
-            .Select(r => new QuestionnaireRespondentDto(
-                r.Id, r.RespondentCode, r.SubmittedTimestampUtc, r.SourceRowNumber, r.IsPotentialDuplicate,
-                r.Values.Select(v => new QuestionnaireResponseValueDto(v.Id, v.QuestionId, v.RawValue, v.CleanedValue, v.IsMissing, v.ValidationWarning, v.HasUserCleanedOverride, v.SyncConflictNote)).ToList(),
-                r.CreatedUtc, r.UpdatedUtc, r.ExternalResponseId, r.ContributorLabel, r.IsRemoteDeletedPendingReview))
-            .ToList();
+            .OrderBy(r => r.SourceRowNumber ?? int.MaxValue).ThenBy(r => r.CreatedUtc).ThenBy(r => r.RespondentCode, StringComparer.Ordinal)
+            .Select(r =>
+            {
+                var values = r.Values.Select(v => new QuestionnaireResponseValueDto(v.Id, v.QuestionId, v.RawValue, v.CleanedValue, v.IsMissing,
+                    v.ValidationWarning, v.HasUserCleanedOverride, v.SyncConflictNote)
+                { Disposition = questionById.TryGetValue(v.QuestionId, out var item) ? availability.Get(r, item) : v.Disposition }).ToList();
+                foreach (var item in entity.Questions.Where(i => r.Values.All(v => v.QuestionId != i.Id)))
+                {
+                    var disposition = availability.Get(r, item);
+                    if (disposition != QuestionnaireResponseDisposition.Applicable)
+                        values.Add(new(Guid.Empty, item.Id, null, null, false, null) { Disposition = disposition });
+                }
+                return new QuestionnaireRespondentDto(r.Id, r.RespondentCode, r.SubmittedTimestampUtc, r.SourceRowNumber, r.IsPotentialDuplicate,
+                    values, r.CreatedUtc, r.UpdatedUtc, r.ExternalResponseId, r.ContributorLabel, r.IsRemoteDeletedPendingReview);
+            }).ToList();
 
         var revisions = entity.Revisions
             .OrderByDescending(rev => rev.RevisionNumber)
@@ -815,15 +919,17 @@ public sealed partial class QuestionnaireWorkbenchService(
             var valByQ = r.Values.ToDictionary(v => v.QuestionId);
             foreach (var qId in requiredQIds)
             {
-                if (!valByQ.TryGetValue(qId, out var val) || val.IsMissing) missingReq++;
+                if ((!valByQ.TryGetValue(qId, out var val) || val.IsMissing) && (val is null || val.Disposition == QuestionnaireResponseDisposition.Applicable)) missingReq++;
             }
             foreach (var v in r.Values)
             {
-                if (!string.IsNullOrWhiteSpace(v.ValidationWarning) && !v.IsMissing) invalidCells++;
+                if (!string.IsNullOrWhiteSpace(v.ValidationWarning) && !v.IsMissing && v.Disposition == QuestionnaireResponseDisposition.Applicable) invalidCells++;
             }
         }
 
         var dupCount = respondents.Count(r => r.IsPotentialDuplicate);
+        var nonApplicable = respondents.Sum(r => r.Values.Count(v => v.Disposition != QuestionnaireResponseDisposition.Applicable));
+        if (nonApplicable > 0) warnings.Add($"{nonApplicable} routed or historical-version cell(s) are not applicable to the current instrument and are not ordinary missing responses.");
         if (missingReq > 0) warnings.Add($"{missingReq} required response cell(s) are missing.");
         if (invalidCells > 0) warnings.Add($"{invalidCells} response cell(s) have type or option validation warnings.");
         if (dupCount > 0) warnings.Add($"{dupCount} respondent row(s) are flagged as potential duplicates.");
@@ -837,7 +943,11 @@ public sealed partial class QuestionnaireWorkbenchService(
             entity.SourceWorksheetName, isArchived, questions, respondents, revisions, validation,
             entity.CreatedUtc, entity.UpdatedUtc,
             entity.ExternalResourceId, entity.LastSyncedUtc, entity.LastSyncStatus, entity.LastSyncError,
-            entity.IsSharedExternalResource, entity.ConnectedGoogleAccountEmail, entity.ExternalRowIdentityColumn) { TargetPopulation = entity.TargetPopulation, ResearchPurpose = entity.ResearchPurpose, IsSimulated = QuestionnaireClassification.IsSimulated(entity) };
+            entity.IsSharedExternalResource, entity.ConnectedGoogleAccountEmail, entity.ExternalRowIdentityColumn)
+        {
+            TargetPopulation = entity.TargetPopulation, ResearchPurpose = entity.ResearchPurpose, IsSimulated = QuestionnaireClassification.IsSimulated(entity),
+            InstrumentApproval = Enum.TryParse<InstrumentApprovalState>(entity.InstrumentApprovalState, out var approval) ? approval : InstrumentApprovalState.RevisionRequired
+        };
     }
 
     private static string? Clean(string? value, int maxLength)

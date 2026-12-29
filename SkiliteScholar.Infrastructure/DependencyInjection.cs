@@ -111,6 +111,7 @@ public static class DependencyInjection
         // Phase 3: Research Starter, dynamic custom fields & local context snapshot
         services.AddSingleton<IResearchStarterService, ResearchStarterService>();
         services.AddSingleton<IResearchAlignmentService, ResearchAlignmentService>();
+        services.AddSingleton<IResearchEvidenceLifecycleService, ResearchEvidenceLifecycleService>();
         services.AddSingleton<IResearchStarterContextService, ResearchStarterContextService>();
 
         // Phase 4 + PDF Extension: Dynamic Research Template Engine, Open XML DOCX & PDF Template Importers
@@ -228,6 +229,9 @@ public static class DependencyInjection
 
         // Questionnaire & Data Analysis Workbench (Phase 1, 2, 2A & 2B: Shared Java Google OAuth + Direct Fallback)
         services.AddSingleton<IQuestionnaireWorkbenchService, QuestionnaireWorkbenchService>();
+        services.AddSingleton<IQuestionnaireDraftGenerationService, QuestionnaireDraftGenerationService>();
+        services.AddSingleton<IQuestionnaireBatchGenerationService, QuestionnaireBatchGenerationService>();
+        services.AddSingleton<IQuestionnaireInstrumentExportService, QuestionnaireInstrumentExportService>();
         services.AddSingleton<ITabularDatasetImportService, TabularDatasetImportService>();
         services.AddSingleton<IQuestionnaireDocumentExtractorService, QuestionnaireDocumentExtractorService>();
         services.AddSingleton(_ => new GoogleOAuthOptions

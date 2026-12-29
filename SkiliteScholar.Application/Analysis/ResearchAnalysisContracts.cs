@@ -28,7 +28,10 @@ public sealed record VariableValidationSummaryDto(
     bool IsPotentialPiiOrIdentifier,
     bool IsEligibleForNumericStats,
     IReadOnlyList<string> RecommendedMethods,
-    IReadOnlyList<string> Notes);
+    IReadOnlyList<string> Notes)
+{
+    public int NonApplicableCount { get; init; }
+}
 
 public sealed record DatasetValidationReportDto(
     Guid WorkspaceId,
@@ -115,6 +118,7 @@ public sealed record StatisticalAnalysisResultDto(
     public string? TargetPopulation { get; init; }
     public string? ResearchPurpose { get; init; }
     public string? ParametersJson { get; init; }
+    public int NonApplicableCellCount { get; init; }
 }
 
 public sealed record ChartCustomizationOptions(

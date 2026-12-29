@@ -1,0 +1,33 @@
+{
+  "provenance": "FinalSourceFull TRX; theory argument values and local host identity omitted",
+  "tests": [
+    {
+      "test": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.PartB_ChangingDocumentedStudyContext_PreservesRowsAndRequiresRenewedInstrumentAndHistoricalReview",
+      "outcome": "Passed"
+    },
+    {
+      "test": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.PartB_DuplicateInstrument_CopiesStructureAndReviewableLinksButNoResponsesConnectionsOrApprovals",
+      "outcome": "Passed"
+    },
+    {
+      "test": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.PartB_AmendmentPreview_BindsExactContentAndPreservesResponseVersionAndUnrelatedInstrument",
+      "outcome": "Passed"
+    },
+    {
+      "test": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.PartB_RestoreDraft_PreservesStableIdentityAndHistory_AndRefusesCollectedInstrumentRestoration",
+      "outcome": "Passed"
+    },
+    {
+      "test": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.PartB_ResponseHistoryPinsOriginalStructure_AndBlocksDestructiveRemoval",
+      "outcome": "Passed"
+    },
+    {
+      "test": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.PartB_DesignHistoryApprovalAndConsentPreview_AreDurableAndRevisionGuarded",
+      "outcome": "Passed"
+    },
+    {
+      "test": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.PartB_HistoricalProjection_PreservesRawRowsAndDoesNotReinterpretChangedOrNewMeasurements",
+      "outcome": "Passed"
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+{
+  "tests": [
+    {
+      "test": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.PartB_MultipleLongInstruments_ExportIndependentRealTablesAndPaginatedDocxPdf",
+      "outcome": "Passed"
+    },
+    {
+      "test": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.PartB_ApprovedStandaloneExports_ProduceRealDocxPdfAndExcludePrivateRowsAndIdentifiers",
+      "outcome": "Passed"
+    },
+    {
+      "test": "SkiliteScholar.Tests.Writer.Phase7B5DAcademicDocumentCompilationTests.PartB_AppendixInsertion_PreventsDuplicatesByStableIdentityAfterInstrumentRename",
+      "outcome": "Passed"
+    }
+  ],
+  "checks": [
+    "Actual OpenXML/PdfPig parsing",
+    "Actual DOCX tables",
+    "Multiple independent instruments",
+    "Long text pagination",
+    "PDF glyph bounding boxes within page bounds",
+    "No internal identities or raw rows rendered"
+  ],
+  "limitations": [
+    "No Microsoft Word or interactive PDF visual acceptance",
+    "Typography/theme/manual WPF acceptance deferred"
+  ],
+  "artifacts": [
+    {
+      "path": "SkiliteScholar.Tests/bin/Release/net10.0/TestOutputs/Phase7E4B1E_PartB_QuestionnaireGeneration/Exports/synthetic-customer-questionnaire.docx",
+      "bytes": 3459,
+      "sha256": "65bcc1ca952a09c7337995c54d6c83a8298bc704f2065d6b097f58384f7af8ed"
+    },
+    {
+      "path": "SkiliteScholar.Tests/bin/Release/net10.0/TestOutputs/Phase7E4B1E_PartB_QuestionnaireGeneration/Exports/synthetic-customer-questionnaire.pdf",
+      "bytes": 1900542,
+      "sha256": "bc8c12554876511620a7e700368d2c0c4c1e0466e6f629179f7f6be793b22dfe"
+    },
+    {
+      "path": "SkiliteScholar.Tests/bin/Release/net10.0/TestOutputs/Phase7E4B1E_PartB_QuestionnaireGeneration/Exports/synthetic-multiple-long-grid-instruments.docx",
+      "bytes": 4605,
+      "sha256": "e91f0773fdfd7df3b0ff4eafcefaff6ba979b3d670670e70e13b38111103fc5d"
+    },
+    {
+      "path": "SkiliteScholar.Tests/bin/Release/net10.0/TestOutputs/Phase7E4B1E_PartB_QuestionnaireGeneration/Exports/synthetic-multiple-long-grid-instruments.pdf",
+      "bytes": 1911398,
+      "sha256": "615763cc6eee3f5ed83009f093a7ba594faac1585e33095fe89c39020731dad8"
+    },
+    {
+      "path": "TestOutputs/Phase7E4B1E_PartB_QuestionnaireGeneration/Exports/synthetic-customer-questionnaire.docx",
+      "bytes": 3459,
+      "sha256": "65bcc1ca952a09c7337995c54d6c83a8298bc704f2065d6b097f58384f7af8ed"
+    },
+    {
+      "path": "TestOutputs/Phase7E4B1E_PartB_QuestionnaireGeneration/Exports/synthetic-customer-questionnaire.pdf",
+      "bytes": 1900542,
+      "sha256": "bc8c12554876511620a7e700368d2c0c4c1e0466e6f629179f7f6be793b22dfe"
+    },
+    {
+      "path": "TestOutputs/Phase7E4B1E_PartB_QuestionnaireGeneration/Exports/synthetic-multiple-long-grid-instruments.docx",
+      "bytes": 4605,
+      "sha256": "e91f0773fdfd7df3b0ff4eafcefaff6ba979b3d670670e70e13b38111103fc5d"
+    },
+    {
+      "path": "TestOutputs/Phase7E4B1E_PartB_QuestionnaireGeneration/Exports/synthetic-multiple-long-grid-instruments.pdf",
+      "bytes": 1911398,
+      "sha256": "615763cc6eee3f5ed83009f093a7ba594faac1585e33095fe89c39020731dad8"
+    }
+  ],
+  "uniqueArtifactCount": 4,
+  "verificationScope": "FinalSourceFull tests on the source recorded in SourceVerification.json"
+}

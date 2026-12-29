@@ -17,6 +17,12 @@ public sealed record QuestionnaireSummaryDto(
     DateTime CreatedUtc,
     DateTime UpdatedUtc)
 {
+    public string InstrumentReviewState { get; init; } = "Draft";
+    public string InstrumentReviewLabel => InstrumentReviewState switch
+    {
+        "UnderReview" => "Under review", "Approved" => "Approved locally", "ReadyForCollection" => "Ready for collection",
+        "RevisionRequired" => "Revision required", _ => "Draft instrument"
+    };
     public string? TargetPopulation { get; init; }
     public string? ResearchPurpose { get; init; }
     public bool IsSimulated { get; init; }
@@ -68,7 +74,17 @@ public sealed record QuestionnaireResponseValueDto(
     bool IsMissing,
     string? ValidationWarning,
     bool HasUserCleanedOverride = false,
-    string? SyncConflictNote = null);
+    string? SyncConflictNote = null)
+{
+    public QuestionnaireResponseDisposition Disposition { get; init; }
+    public string AvailabilityLabel => Disposition switch
+    {
+        QuestionnaireResponseDisposition.SkippedByBranching => "Deliberately skipped by routing",
+        QuestionnaireResponseDisposition.NotAskedInInstrumentRevision => "Not asked in the collected instrument version",
+        QuestionnaireResponseDisposition.HistoricalInstrumentReviewRequired => "Historical instrument review required",
+        _ => IsMissing ? "Unanswered applicable question" : "Response available"
+    };
+}
 
 public sealed record QuestionnaireRespondentDto(
     Guid Id,
@@ -130,6 +146,7 @@ public sealed record QuestionnaireDetailDto(
     string? ConnectedGoogleAccountEmail = null,
     string? ExternalRowIdentityColumn = null)
 {
+    public InstrumentApprovalState InstrumentApproval { get; init; } = InstrumentApprovalState.Draft;
     public string? TargetPopulation { get; init; }
     public string? ResearchPurpose { get; init; }
     public bool IsSimulated { get; init; }
@@ -153,7 +170,11 @@ public sealed record SaveQuestionnaireQuestionRequest(
     int? ScaleMax = null,
     string? ScaleMinLabel = null,
     string? ScaleMaxLabel = null,
-    string? OriginalColumnHeader = null);
+    string? OriginalColumnHeader = null)
+{
+    /// <summary>Optional authoring metadata; omitted metadata preserves the existing stable item's design.</summary>
+    public QuestionnaireItemDesign? Design { get; init; }
+}
 
 public sealed record SaveRespondentAnswerRequest(
     Guid QuestionId,
@@ -258,6 +279,8 @@ public sealed record QuestionnaireContextSummaryDto(
     DateTime? LastSyncedUtc = null,
     string? SyncStatus = null)
 {
+    public string InstrumentReviewState { get; init; } = "Draft";
+    public bool IsInstrumentApproved => InstrumentReviewState is "Approved" or "ReadyForCollection";
     public bool IsSimulated { get; init; }
     public string? Population { get; init; }
     public string? Purpose { get; init; }
@@ -265,6 +288,43 @@ public sealed record QuestionnaireContextSummaryDto(
 
 public interface IQuestionnaireWorkbenchService
 {
+    /// <summary>Copies instrument structure into new identities without responses, external credentials or approval.</summary>
+    Task<QuestionnaireDetailDto> DuplicateInstrumentAsync(Guid workspaceId, Guid questionnaireId, string title,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    /// <summary>Records explicit content decisions without editing words, mappings or raw responses.</summary>
+    Task<QuestionnaireDetailDto> ReviewContentAsync(ReviewQuestionnaireContentRequest request,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    /// <summary>Restores an owned response-free draft as a new revision; collected instruments are never rewritten by restoration.</summary>
+    Task<QuestionnaireDetailDto> RestoreInstrumentRevisionAsync(Guid workspaceId, Guid questionnaireId, Guid revisionId,
+        int expectedRevision, string reason, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    Task<QuestionnaireAmendmentImpact> PreviewAmendmentAsync(AmendQuestionnaireStructureRequest request,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    Task<QuestionnaireAmendmentImpact> PreviewBulkAmendmentAsync(AppendQuestionnaireBulkRequest request,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    /// <summary>Records a quality finding decision without changing question wording or removing the audit finding.</summary>
+    Task<QuestionnaireDetailDto> ReviewQualityFindingAsync(ReviewQuestionnaireQualityRequest request,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    Task<QuestionnaireDetailDto> AppendReviewedBulkAsync(AppendQuestionnaireBulkRequest request,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    /// <summary>Applies a revision-guarded structure edit after reviewing collected-data impact.</summary>
+    Task<QuestionnaireDetailDto> AmendStructureAsync(AmendQuestionnaireStructureRequest request,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    /// <summary>Atomically creates a canonical draft instrument, optionally linked to an approved Part A plan.</summary>
+    Task<QuestionnaireDetailDto> CreateAuthoredAsync(Guid workspaceId, CreateAuthoredQuestionnaireRequest request,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    /// <summary>Reads design-only metadata without returning respondent values.</summary>
+    Task<QuestionnaireInstrumentDesign> GetInstrumentDesignAsync(Guid workspaceId, Guid questionnaireId, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException();
+    /// <summary>Saves a reviewed design using the canonical questionnaire revision concurrency token.</summary>
+    Task<QuestionnaireDetailDto> SaveInstrumentDesignAsync(Guid workspaceId, Guid questionnaireId, int expectedRevision,
+        QuestionnaireInstrumentDesign design, string amendmentReason, bool impactReviewed = false, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException();
+    /// <summary>Explicit local approval requires a current revision and no structural blockers.</summary>
+    Task<QuestionnaireDetailDto> SetInstrumentApprovalAsync(Guid workspaceId, Guid questionnaireId, int expectedRevision,
+        InstrumentApprovalState state, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    /// <summary>Returns structure-only history; response data is never copied into these snapshots.</summary>
+    Task<IReadOnlyList<QuestionnaireInstrumentRevisionDto>> GetInstrumentHistoryAsync(Guid workspaceId, Guid questionnaireId,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException();
     Task<QuestionnaireDetailDto> ConfigureStudyAsync(Guid workspaceId, Guid questionnaireId, int expectedRevision,
         string? population, string? purpose, bool simulated, CancellationToken cancellationToken = default)
         => throw new NotSupportedException();

@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -24,7 +24,44 @@ public sealed partial class EditableQuestionnaireQuestionItem : ObservableObject
     [ObservableProperty] public partial string QuestionText { get; set; } = string.Empty;
     [ObservableProperty] public partial QuestionnaireQuestionType QuestionType { get; set; } = QuestionnaireQuestionType.OpenEndedText;
     [ObservableProperty] public partial bool IsRequired { get; set; }
+    [ObservableProperty] public partial int? ScaleMin { get; set; }
+    [ObservableProperty] public partial int? ScaleMax { get; set; }
+    [ObservableProperty] public partial string? ScaleMinLabel { get; set; }
+    [ObservableProperty] public partial string? ScaleMaxLabel { get; set; }
     [ObservableProperty] public partial string OptionsCsv { get; set; } = string.Empty;
+    /// <summary>Original option labels survive a save when the multiline editor was not changed.</summary>
+    public IReadOnlyList<string>? OriginalOptions { get; set; }
+    public QuestionnaireItemDesign? LoadedMetadata { get; set; }
+    public IReadOnlyList<QuestionnaireItemOrigin> ItemOrigins { get; } = Enum.GetValues<QuestionnaireItemOrigin>();
+    [ObservableProperty] public partial QuestionnaireItemOrigin Origin { get; set; } = QuestionnaireItemOrigin.ResearcherCreated;
+    [ObservableProperty] public partial string? Construct { get; set; }
+    [ObservableProperty] public partial string? AnalysisMethod { get; set; }
+    [ObservableProperty] public partial string? Attribution { get; set; }
+    [ObservableProperty] public partial string? UseRestrictions { get; set; }
+    [ObservableProperty] public partial bool IsConsent { get; set; }
+    [ObservableProperty] public partial bool AllowOtherOption { get; set; }
+    [ObservableProperty] public partial string OtherOptionLabel { get; set; } = "Other";
+    [ObservableProperty] public partial string GridRowsText { get; set; } = "";
+    [ObservableProperty] public partial string GridColumnsText { get; set; } = "";
+    [ObservableProperty] public partial int? MinimumSelections { get; set; }
+    [ObservableProperty] public partial int? MaximumSelections { get; set; }
+    [ObservableProperty] public partial int? MinimumTextLength { get; set; }
+    [ObservableProperty] public partial int? MaximumTextLength { get; set; }
+    [ObservableProperty] public partial double? MinimumNumericValue { get; set; }
+    [ObservableProperty] public partial double? MaximumNumericValue { get; set; }
+    public IReadOnlyList<string> ReadOptions() => OriginalOptions is not null && string.Join("\n", OriginalOptions) == OptionsCsv
+        ? OriginalOptions : OptionsCsv.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    public QuestionnaireItemDesign? ReadMetadata() => LoadedMetadata is null && string.IsNullOrWhiteSpace(GridRowsText) && string.IsNullOrWhiteSpace(GridColumnsText)
+        && Origin == QuestionnaireItemOrigin.ResearcherCreated && string.IsNullOrWhiteSpace(Construct) && string.IsNullOrWhiteSpace(AnalysisMethod)
+        && string.IsNullOrWhiteSpace(Attribution) && string.IsNullOrWhiteSpace(UseRestrictions)
+        && !IsConsent && !AllowOtherOption && MinimumSelections is null && MaximumSelections is null && MinimumTextLength is null && MaximumTextLength is null && MinimumNumericValue is null && MaximumNumericValue is null
+        ? null : (LoadedMetadata ?? new QuestionnaireItemDesign(Id, null, QuestionnaireItemOrigin.ResearcherCreated)) with
+        { QuestionId = Id, Origin = Origin, Construct = Construct, AnalysisMethod = AnalysisMethod, Attribution = Attribution, UseRestrictions = UseRestrictions, IsConsent = IsConsent, AllowOtherOption = AllowOtherOption, OtherOptionLabel = OtherOptionLabel, GridRows = LoadedMetadata is not null && string.Join("\n", LoadedMetadata.GridRows) == GridRowsText ? LoadedMetadata.GridRows : GridRowsText.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+          GridColumns = LoadedMetadata is not null && string.Join("\n", LoadedMetadata.GridColumns) == GridColumnsText ? LoadedMetadata.GridColumns : GridColumnsText.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+          MinimumSelections = MinimumSelections, MaximumSelections = MaximumSelections, MinimumTextLength = MinimumTextLength,
+          MaximumTextLength = MaximumTextLength, MinimumNumericValue = MinimumNumericValue, MaximumNumericValue = MaximumNumericValue };
+    [ObservableProperty] public partial bool IsSelectedForReview { get; set; }
+    [ObservableProperty] public partial string ContentReviewLabel { get; set; } = "Load saved design to read content review";
     [ObservableProperty] public partial int MappingCount { get; set; }
 }
 
@@ -79,6 +116,12 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
     private readonly INavigationService _navigationService;
     private readonly INotificationService _notifications;
     private readonly ILogger<QuestionnairesDataViewModel> _logger;
+    private readonly IResearchAlignmentService? _researchAlignment;
+    private readonly IQuestionnaireDraftGenerationService? _draftGeneration;
+    private readonly SkiliteScholar.Application.AI.IAiModelRoutingService? _questionnaireRouting;
+    private readonly IQuestionnaireInstrumentExportService? _instrumentExport;
+    private readonly IQuestionnaireBatchGenerationService? _batchGeneration;
+    private readonly IResearchEvidenceLifecycleService? _evidenceLifecycle;
 
     private Guid? _loadedWorkspaceId;
     private CancellationTokenSource? _importCts;
@@ -96,10 +139,22 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
         INavigationService navigationService,
         INotificationService notifications,
         ILogger<QuestionnairesDataViewModel> logger,
-        IResearchAnalysisNavigationContext? analysisNavContext = null)
+        IResearchAnalysisNavigationContext? analysisNavContext = null,
+        IResearchAlignmentService? researchAlignment = null,
+        IQuestionnaireDraftGenerationService? draftGeneration = null,
+        SkiliteScholar.Application.AI.IAiModelRoutingService? questionnaireRouting = null,
+        IQuestionnaireInstrumentExportService? instrumentExport = null,
+        IQuestionnaireBatchGenerationService? batchGeneration = null,
+        IResearchEvidenceLifecycleService? evidenceLifecycle = null)
         : base(AppRoutes.QuestionnairesData)
     {
         _analysisNavContext = analysisNavContext;
+        _researchAlignment = researchAlignment;
+        _draftGeneration = draftGeneration;
+        _questionnaireRouting = questionnaireRouting;
+        _instrumentExport = instrumentExport;
+        _batchGeneration = batchGeneration;
+        _evidenceLifecycle = evidenceLifecycle;
         _workbenchService = workbenchService;
         _importService = importService;
         _documentExtractor = documentExtractor;
@@ -113,6 +168,8 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
         _logger = logger;
 
         QuestionTypes = Enum.GetValues<QuestionnaireQuestionType>();
+        SelectedQuestionnaireGenerationOperation = QuestionnaireGenerationOperations[0];
+        SelectedAlignmentMatrixView = AlignmentMatrixViewChoices[0];
     }
 
     public IReadOnlyList<QuestionnaireQuestionType> QuestionTypes { get; }
@@ -209,6 +266,73 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
     [ObservableProperty] public partial string NewQuestionOptionsCsv { get; set; } = string.Empty;
     [ObservableProperty] public partial bool NewQuestionIsRequired { get; set; }
     [ObservableProperty] public partial string BulkQuestionsText { get; set; } = string.Empty;
+    public ObservableCollection<string> BulkQuestionPreview { get; } = [];
+    public ObservableCollection<QuestionnaireQualityFinding> QuestionnaireQualityFindings { get; } = [];
+    [ObservableProperty] public partial EditableQuestionnaireQuestionItem? SelectedQualityQuestion { get; set; }
+    [ObservableProperty] public partial QuestionnaireQualityFinding? SelectedQualityFinding { get; set; }
+    [ObservableProperty] public partial string QualityDecisionJustification { get; set; } = "";
+    [ObservableProperty] public partial string QualityDecisionStatus { get; set; } = "";
+
+    /// <summary>Edits the same staged item used by the structure editor; no duplicate question identity is created.</summary>
+    [RelayCommand]
+    private void EditQualityQuestion(QuestionnaireQualityFinding? finding)
+    {
+        SelectedQualityFinding = finding;
+        SelectedQualityQuestion = Questions.SingleOrDefault(q => q.Id == finding?.QuestionId);
+    }
+
+    /// <summary>Records the audit decision without applying or discarding staged wording edits.</summary>
+    [RelayCommand]
+    private async Task RecordQualityDecisionAsync(string? action)
+    {
+        if (!_loadedWorkspaceId.HasValue || ActiveQuestionnaire is null || SelectedQualityFinding is null) return;
+        var workspace = _loadedWorkspaceId.Value; var id = ActiveQuestionnaire.Id; var finding = SelectedQualityFinding;
+        var request = new ReviewQuestionnaireQualityRequest(workspace, id, ActiveQuestionnaire.DatasetRevision, finding.QuestionId,
+            finding.Reason, action == "accept", QualityDecisionJustification);
+        await RunBusyAsync(async () =>
+        {
+            var saved = await _workbenchService.ReviewQualityFindingAsync(request);
+            if (_loadedWorkspaceId != workspace || ActiveQuestionnaire?.Id != id) return;
+            ActiveQuestionnaire = ActiveQuestionnaire with { DatasetRevision = saved.DatasetRevision };
+            if (_designQuestionnaireId == id) _designRevision = saved.DatasetRevision;
+            QualityDecisionStatus = "Review decision saved with its justification. Wording is unchanged; structural errors still require correction.";
+        }, "Recording quality review decision…", "Could not record this quality review decision.", _logger);
+    }
+
+    /// <summary>Reviews saved instrument content; unsaved edits are never implicitly installed by an audit.</summary>
+    [RelayCommand]
+    private async Task ReviewQuestionnaireQualityAsync()
+    {
+        if (!_loadedWorkspaceId.HasValue || ActiveQuestionnaire is null) return;
+        var workspaceId = _loadedWorkspaceId.Value;
+        var questionnaireId = ActiveQuestionnaire.Id;
+        await RunBusyAsync(async () =>
+        {
+            var saved = await _workbenchService.GetByIdAsync(workspaceId, questionnaireId);
+            if (saved is null || _loadedWorkspaceId != workspaceId || ActiveQuestionnaire?.Id != questionnaireId) return;
+            QuestionnaireQualityFindings.Clear();
+            foreach (var finding in QuestionnaireQualityReview.Check(saved)) QuestionnaireQualityFindings.Add(finding);
+            _notifications.ShowSuccess("Saved instrument reviewed", $"{QuestionnaireQualityFindings.Count} findings. Save edits before rechecking. Heuristics do not establish scientific validity.");
+        }, "Reviewing saved questionnaire…", "Could not review questionnaire.", _logger);
+    }
+
+    partial void OnBulkQuestionsTextChanged(string value)
+    {
+        BulkQuestionPreview.Clear(); _bulkImpactFingerprint = null;
+    }
+
+    /// <summary>Shows interpretation and original line errors without persisting any instrument changes.</summary>
+    [RelayCommand]
+    private void PreviewBulkQuestions()
+    {
+        BulkQuestionPreview.Clear();
+        var preview = QuestionnaireBulkParser.Parse(BulkQuestionsText, NewQuestionSection, NewQuestionType);
+        foreach (var question in preview.Questions)
+            BulkQuestionPreview.Add($"{question.VariableCode ?? "New item"}: {question.QuestionText} ({question.OptionLabels.Count} options)");
+        foreach (var issue in preview.Issues)
+            BulkQuestionPreview.Add($"Line {issue.LineNumber}: {issue.Correction} Original: {issue.OriginalLine}");
+        BulkQuestionPreview.Add(preview.CanApply ? "Ready to append. Existing items retain their identities." : "Correct the input before adding questions.");
+    }
 
     // Response Entry: Individual & Spreadsheet Paste
     [ObservableProperty]
@@ -317,15 +441,17 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
     private void AddSingleQuestion()
     {
         if (ActiveQuestionnaire is null || IsWorkspaceArchived || string.IsNullOrWhiteSpace(NewQuestionText)) return;
+        var sequence = Questions.Count + 1;
+        while (Questions.Any(q => q.VariableCode.Equals($"Q{sequence}", StringComparison.OrdinalIgnoreCase))) sequence++;
         Questions.Add(new EditableQuestionnaireQuestionItem
         {
             Id = Guid.NewGuid(),
             SectionTitle = string.IsNullOrWhiteSpace(NewQuestionSection) ? "General" : NewQuestionSection.Trim(),
-            VariableCode = $"Q{Questions.Count + 1}",
+            VariableCode = $"Q{sequence}",
             QuestionText = NewQuestionText.Trim(),
             QuestionType = NewQuestionType,
             IsRequired = NewQuestionIsRequired,
-            OptionsCsv = NewQuestionOptionsCsv.Trim()
+            OptionsCsv = string.Join("\n", NewQuestionOptionsCsv.Split([',', ';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         });
         NewQuestionText = string.Empty;
         NewQuestionOptionsCsv = string.Empty;
@@ -335,10 +461,16 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
     private async Task BulkAddQuestionsAsync()
     {
         if (!_loadedWorkspaceId.HasValue || ActiveQuestionnaire is null || IsWorkspaceArchived || string.IsNullOrWhiteSpace(BulkQuestionsText)) return;
+        if (HasStagedQuestionEdits())
+        {
+            _notifications.ShowWarning("Unsaved question edits", "Save or reload the current question edits before appending a bulk entry.");
+            return;
+        }
         await RunBusyAsync(async () =>
         {
-            var updated = await _workbenchService.BulkAddQuestionsAsync(
-                _loadedWorkspaceId.Value, ActiveQuestionnaire.Id, BulkQuestionsText, NewQuestionSection, NewQuestionType);
+            var updated = await _workbenchService.AppendReviewedBulkAsync(new(
+                _loadedWorkspaceId.Value, ActiveQuestionnaire.Id, ActiveQuestionnaire.DatasetRevision, BulkQuestionsText,
+                NewQuestionSection, NewQuestionType, InstrumentAmendmentReason, InstrumentImpactReviewed) { ImpactFingerprint = _bulkImpactFingerprint });
             BulkQuestionsText = string.Empty;
             ApplyDetail(updated);
             await RefreshListOnlyAsync(updated.Id);
@@ -368,23 +500,31 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
         if (item is not null && !IsWorkspaceArchived) Questions.Remove(item);
     }
 
+    /// <summary>Duplicates wording into a new draft identity; mappings require independent researcher review.</summary>
+    [RelayCommand]
+    private void DuplicateQuestion(EditableQuestionnaireQuestionItem? item)
+    {
+        if (item is null || IsWorkspaceArchived) return;
+        var sequence = Questions.Count + 1;
+        while (Questions.Any(q => q.VariableCode == $"Q{sequence}")) sequence++;
+        Questions.Add(new() { VariableCode = $"Q{sequence}", SectionTitle = item.SectionTitle, QuestionText = item.QuestionText,
+            QuestionType = item.QuestionType, IsRequired = item.IsRequired, OptionsCsv = item.OptionsCsv, OriginalOptions = item.OriginalOptions,
+            LoadedMetadata = item.ReadMetadata(), Origin = item.Origin, Construct = item.Construct, AnalysisMethod = item.AnalysisMethod, Attribution = item.Attribution, UseRestrictions = item.UseRestrictions, IsConsent = item.IsConsent, AllowOtherOption = item.AllowOtherOption, OtherOptionLabel = item.OtherOptionLabel, GridRowsText = item.GridRowsText, GridColumnsText = item.GridColumnsText,
+            MinimumSelections = item.MinimumSelections, MaximumSelections = item.MaximumSelections, MinimumTextLength = item.MinimumTextLength,
+            MaximumTextLength = item.MaximumTextLength, MinimumNumericValue = item.MinimumNumericValue, MaximumNumericValue = item.MaximumNumericValue,
+            ScaleMin = item.ScaleMin, ScaleMax = item.ScaleMax, ScaleMinLabel = item.ScaleMinLabel, ScaleMaxLabel = item.ScaleMaxLabel });
+    }
+
     [RelayCommand]
     private async Task SaveQuestionsAsync()
     {
         if (!_loadedWorkspaceId.HasValue || ActiveQuestionnaire is null || IsWorkspaceArchived) return;
         await RunBusyAsync(async () =>
         {
-            var reqs = Questions.Select((q, idx) => new SaveQuestionnaireQuestionRequest(
-                q.Id,
-                q.SectionTitle,
-                string.IsNullOrWhiteSpace(q.VariableCode) ? $"Q{idx + 1}" : q.VariableCode.Trim(),
-                q.QuestionText,
-                q.QuestionType,
-                q.IsRequired,
-                idx,
-                q.OptionsCsv.Split([',', '\n', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList())).ToList();
+            var reqs = BuildStagedQuestionRequests();
 
-            var updated = await _workbenchService.SaveQuestionsAsync(_loadedWorkspaceId.Value, ActiveQuestionnaire.Id, reqs);
+            var updated = await _workbenchService.AmendStructureAsync(new(_loadedWorkspaceId.Value, ActiveQuestionnaire.Id,
+                ActiveQuestionnaire.DatasetRevision, reqs, InstrumentAmendmentReason, InstrumentImpactReviewed) { ImpactFingerprint = _structureImpactFingerprint });
             ApplyDetail(updated);
             await RefreshListOnlyAsync(updated.Id);
             _notifications.ShowSuccess("Questions saved", $"Saved {updated.Questions.Count} question(s) (Dataset rev {updated.DatasetRevision}).");
@@ -987,6 +1127,7 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
     private async Task LoadForActiveWorkspaceAsync()
     {
         var active = _workspaceContext.Current;
+        if (_loadedWorkspaceId != active?.Id) ResetInstrumentAuthoringState();
         if (active is null)
         {
             _loadedWorkspaceId = null;
@@ -1075,6 +1216,17 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
 
     private void ApplyDetail(QuestionnaireDetailDto detail)
     {
+        _structureImpactFingerprint = null; _bulkImpactFingerprint = null; InstrumentImpactReviewed = false;
+        QuestionnaireQualityFindings.Clear();
+        SelectedQualityQuestion = null;
+        SelectedQualityFinding = null; QualityDecisionJustification = ""; QualityDecisionStatus = "";
+        ApprovedInstrumentPreview = "";
+        if (ActiveQuestionnaire?.Id != detail.Id)
+        {
+            _designQuestionnaireId = null;
+            InstrumentHistory.Clear();
+            InstrumentStateText = "Load the saved design before editing.";
+        }
         StudyPopulation = detail.TargetPopulation ?? string.Empty;
         StudyPurpose = detail.ResearchPurpose ?? string.Empty;
         StudyIsSimulated = detail.IsSimulated;
@@ -1096,7 +1248,8 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
                 QuestionText = q.QuestionText,
                 QuestionType = q.QuestionType,
                 IsRequired = q.IsRequired,
-                OptionsCsv = string.Join(", ", q.Options.Select(o => o.Label)),
+                OptionsCsv = string.Join("\n", q.Options.Select(o => o.Label)), OriginalOptions = q.Options.Select(o => o.Label).ToArray(),
+                ScaleMin = q.ScaleMin, ScaleMax = q.ScaleMax, ScaleMinLabel = q.ScaleMinLabel, ScaleMaxLabel = q.ScaleMaxLabel,
                 MappingCount = q.Mappings.Count
             });
         }
@@ -1141,7 +1294,7 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
                 IsRequired = q.IsRequired,
                 OptionHint = q.Options.Count > 0 ? $"Options: {string.Join(" | ", q.Options.Select(o => o.Label))}" : q.QuestionType.ToString(),
                 RawValue = existing?.RawValue ?? string.Empty,
-                ValidationWarning = existing?.ValidationWarning
+                ValidationWarning = existing is not null && existing.Disposition != QuestionnaireResponseDisposition.Applicable ? existing.AvailabilityLabel : existing?.ValidationWarning
             });
         }
     }
@@ -1178,6 +1331,8 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
         _disposed = true;
         _importCts?.Cancel();
         _importCts?.Dispose();
+        _questionnaireGenerationCancellation?.Cancel();
+        _questionnaireGenerationCancellation?.Dispose();
         _workspaceContext.Changed -= OnWorkspaceContextChanged;
     }
 }

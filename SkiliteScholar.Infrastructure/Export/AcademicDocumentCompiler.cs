@@ -901,7 +901,8 @@ public sealed partial class AcademicDocumentCompiler(
 
     // ─── Two-Pass Deterministic Pagination Engine ─────────────────────────────
 
-    private static (
+    /// <summary>Shares the canonical pagination engine with standalone approved questionnaire exports.</summary>
+    internal static (
         List<CompiledDocumentPage> Pages,
         List<CompiledTocEntry> TocEntries,
         List<CompiledFigureItem> Figures,

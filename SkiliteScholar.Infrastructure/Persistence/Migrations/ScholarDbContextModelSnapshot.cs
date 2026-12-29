@@ -2278,6 +2278,82 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                     b.ToTable("QuestionnaireDatasetRevisions", (string)null);
                 });
 
+            modelBuilder.Entity("SkiliteScholar.Domain.Questionnaires.QuestionnaireGenerationReceipt", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DraftJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FailureMessage")
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ResearcherId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("RetryAttemptId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "ResearcherId");
+
+                    b.ToTable("QuestionnaireGenerationReceipts", (string)null);
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Questionnaires.QuestionnaireInstrumentRevision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("QuestionnaireId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ResearcherId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("RevisionNumber")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SnapshotJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("QuestionnaireId", "RevisionNumber")
+                        .IsUnique();
+
+                    b.ToTable("QuestionnaireInstrumentRevisions", (string)null);
+                });
+
             modelBuilder.Entity("SkiliteScholar.Domain.Questionnaires.QuestionnaireQuestion", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2461,6 +2537,9 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("InstrumentRevisionId")
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("IsPotentialDuplicate")
                         .HasColumnType("INTEGER");
 
@@ -2505,6 +2584,9 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                     b.Property<string>("CleanedValue")
                         .HasMaxLength(4000)
                         .HasColumnType("TEXT");
+
+                    b.Property<int>("Disposition")
+                        .HasColumnType("INTEGER");
 
                     b.Property<bool>("HasUserCleanedOverride")
                         .HasColumnType("INTEGER");
@@ -2584,6 +2666,20 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("GenerationOperationKey")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("InstrumentApprovalState")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("Draft");
+
+                    b.Property<string>("InstrumentDesignJson")
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("IsSharedExternalResource")
                         .HasColumnType("INTEGER");
 
@@ -2646,6 +2742,10 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("WorkspaceId", "ResearcherId");
+
+                    b.HasIndex("WorkspaceId", "ResearcherId", "GenerationOperationKey")
+                        .IsUnique()
+                        .HasFilter("\"GenerationOperationKey\" IS NOT NULL");
 
                     b.ToTable("ResearchQuestionnaires", (string)null);
                 });
@@ -5181,6 +5281,26 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                     b.Navigation("Questionnaire");
                 });
 
+            modelBuilder.Entity("SkiliteScholar.Domain.Questionnaires.QuestionnaireGenerationReceipt", b =>
+                {
+                    b.HasOne("SkiliteScholar.Domain.Workspaces.Workspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("SkiliteScholar.Domain.Questionnaires.QuestionnaireInstrumentRevision", b =>
+                {
+                    b.HasOne("SkiliteScholar.Domain.Questionnaires.ResearchQuestionnaire", "Questionnaire")
+                        .WithMany("InstrumentRevisions")
+                        .HasForeignKey("QuestionnaireId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Questionnaire");
+                });
+
             modelBuilder.Entity("SkiliteScholar.Domain.Questionnaires.QuestionnaireQuestion", b =>
                 {
                     b.HasOne("SkiliteScholar.Domain.Questionnaires.ResearchQuestionnaire", "Questionnaire")
@@ -5904,6 +6024,8 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("SkiliteScholar.Domain.Questionnaires.ResearchQuestionnaire", b =>
                 {
+                    b.Navigation("InstrumentRevisions");
+
                     b.Navigation("Questions");
 
                     b.Navigation("Respondents");

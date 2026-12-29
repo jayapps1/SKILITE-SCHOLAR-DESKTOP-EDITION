@@ -96,6 +96,8 @@ public sealed class ScholarDbContext(DbContextOptions<ScholarDbContext> options)
     public DbSet<ResearchConversation> ResearchConversations => Set<ResearchConversation>();
 
     public DbSet<ResearchQuestionnaire> ResearchQuestionnaires => Set<ResearchQuestionnaire>();
+    public DbSet<QuestionnaireInstrumentRevision> QuestionnaireInstrumentRevisions => Set<QuestionnaireInstrumentRevision>();
+    public DbSet<QuestionnaireGenerationReceipt> QuestionnaireGenerationReceipts => Set<QuestionnaireGenerationReceipt>();
     public DbSet<QuestionnaireQuestion> QuestionnaireQuestions => Set<QuestionnaireQuestion>();
     public DbSet<QuestionnaireQuestionOption> QuestionnaireQuestionOptions => Set<QuestionnaireQuestionOption>();
     public DbSet<QuestionnaireRespondent> QuestionnaireRespondents => Set<QuestionnaireRespondent>();

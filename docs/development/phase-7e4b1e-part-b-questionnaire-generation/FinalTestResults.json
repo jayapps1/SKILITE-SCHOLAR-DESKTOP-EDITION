@@ -1,0 +1,96 @@
+{
+  "baseline": {
+    "passed": 647,
+    "failed": 0,
+    "skipped": 0
+  },
+  "finalBuild": {
+    "configuration": "Release",
+    "log": "build-final-source.log",
+    "succeeded": true,
+    "warnings": 0,
+    "errors": 0
+  },
+  "runnerSettings": "final-verification.runsettings",
+  "runnerReason": "Unchanged 40ms cache test failed its initial lookup under default parallel load and passed alone; final unfiltered run bounds concurrency without modifying assertions.",
+  "suites": [
+    {
+      "suite": "desktop",
+      "rawTrxSha256": "47eec09668208b82f2ba9de7919d8d582150cf6fc8243dbb7dd33898448693da",
+      "counts": {
+        "total": "18",
+        "executed": "18",
+        "passed": "18",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      }
+    },
+    {
+      "suite": "application",
+      "rawTrxSha256": "3ba8b52331514bb4a9874f1f27f6e8861ebe2dd1295db63a9dadaeaed248f6d6",
+      "counts": {
+        "total": "637",
+        "executed": "637",
+        "passed": "637",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      }
+    },
+    {
+      "suite": "cloud",
+      "rawTrxSha256": "dfd97c32f9efc72db13e367102cbe19fefda36d0dbdef4f8674ef1d41d72c3ea",
+      "counts": {
+        "total": "34",
+        "executed": "34",
+        "passed": "34",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      }
+    }
+  ],
+  "totalCasesRecorded": 689,
+  "passed": 689,
+  "failed": 0,
+  "skipped": 0,
+  "manualAcceptance": "Paused",
+  "sourceVerification": "SourceVerification.json",
+  "modelCheck": "No pending model changes",
+  "modelCheckLog": "model-consistency-final-source.log",
+  "verifiedAtUtc": "2026-12-29T16:59:52.674887+00:00",
+  "sourceFilesVerified": 88,
+  "baselineCommit": "08e30a5fabf057320fae23de554127a04c6556c7",
+  "branch": "checkpoint/desktop-research-workflows-20261229"
+}

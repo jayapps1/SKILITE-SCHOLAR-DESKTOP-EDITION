@@ -16,7 +16,10 @@ public sealed record InstrumentPlan(string InstrumentType, string Population, st
     string Limitations, Guid? QuestionnaireId = null);
 public sealed record AlignmentSuggestion(AlignmentComponentKind Kind, string Text, string Explanation,
     AlignmentConfidence Confidence = AlignmentConfidence.Possible, Guid? SourceId = null, Guid? TargetId = null,
-    InstrumentPlan? Instrument = null, IReadOnlyList<Guid>? RelatedIds = null);
+    InstrumentPlan? Instrument = null, IReadOnlyList<Guid>? RelatedIds = null)
+{
+    public ObjectiveSupportReview? ObjectiveSupport { get; init; }
+}
 public sealed record AlignmentEntryDto(Guid Id, AlignmentSuggestion Suggestion, AlignmentReviewStatus Status,
     int Version, string InputFingerprint, string Method)
 {

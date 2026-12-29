@@ -1,0 +1,5 @@
+Scenario,Evidence,ScopeAndLimit
+Business/service satisfaction,PartB_QualityAudit; PartB_ApprovedStandaloneExports,Non-software question wording and instruments; no discipline-specific validity claim
+Independent populations,PartB_BatchGeneration,Several approved plans retain separate populations and repeated identifiers
+Technical/artefact objective,PartB_TechnicalObjective; PartB_ManagedNonQuestionnaireEvidence,Survey opinions cannot prove implementation; actual verified source asset path used
+Existing project-type taxonomy,ResearchAlignmentPlannerTests,Existing Part A project-type tests retained in final unfiltered suite

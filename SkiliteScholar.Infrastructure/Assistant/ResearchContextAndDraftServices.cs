@@ -161,6 +161,8 @@ public sealed class ResearchContextService(
             foreach (var q in qSummaries)
             {
                 sb.AppendLine($"  • {q.Title} (Rev {q.DatasetRevision}, {q.QuestionCount} questions, {q.RespondentCount} responses, {q.SourceType})");
+                sb.AppendLine(q.IsInstrumentApproved ? "    Instrument approved locally; administration and ethics approval require separate evidence."
+                    : "    Dataset metadata only; local instrument approval is not recorded.");
                 foreach (var v in q.Variables.Take(15))
                 {
                     var mapSummary = v.MappedObjectiveIds.Count > 0 || v.MappedResearchQuestionIds.Count > 0
@@ -231,7 +233,7 @@ public sealed class ResearchContextService(
             ? string.Empty
             : string.Join(';', c.StarterContext.IncludedCustomFields.Select(f => $"{f.FieldId:N}:{f.Name}:{f.Value}"));
         var qFingerprint = c.QuestionnaireContextSummaries is { Count: > 0 } qs
-            ? string.Join(';', qs.Select(q => $"{q.QuestionnaireId:N}:r{q.DatasetRevision}:n{q.RespondentCount}"))
+            ? System.Text.Json.JsonSerializer.Serialize(qs.OrderBy(q => q.QuestionnaireId).ToArray())
             : string.Empty;
         var raw = $"{c.WorkspaceId:N}|st:{c.StarterContext?.ContextRevision ?? 0}|cf:{customFieldFingerprint}|q:{qFingerprint}|tpl:{c.SectionContext?.ActiveTemplateId:N}:{c.SectionContext?.TemplateRevision ?? 0}|sec:{c.SectionContext?.SelectedSectionId:N}|ev:{string.Join(',', c.RetrievedAcademicEvidence.Select(e => e.EvidenceRefId.ToString("N")))}|notes:{notes.Count}";
         var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(raw + "|alignment:" + c.ApprovedAlignmentContext));

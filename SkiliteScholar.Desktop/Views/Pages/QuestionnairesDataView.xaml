@@ -5,9 +5,15 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:controls="clr-namespace:SkiliteScholar.Desktop.Controls"
              xmlns:pages="clr-namespace:SkiliteScholar.Desktop.ViewModels.Pages"
+             xmlns:converters="clr-namespace:SkiliteScholar.Desktop.Converters"
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance Type=pages:QuestionnairesDataViewModel}"
              d:DesignWidth="1120" d:DesignHeight="900">
+    <UserControl.Resources>
+        <converters:QuestionnaireTypeLabelConverter x:Key="QuestionnaireTypeLabel" />
+        <converters:QuestionnaireOriginLabelConverter x:Key="QuestionnaireOriginLabel" />
+        <DataTemplate x:Key="QuestionnaireTypeTemplate"><TextBlock Text="{Binding Converter={StaticResource QuestionnaireTypeLabel}}" /></DataTemplate>
+    </UserControl.Resources>
 
     <ScrollViewer Style="{StaticResource ScrollViewer.Page}">
         <StackPanel Margin="32,28,32,32" MaxWidth="1180">
@@ -75,6 +81,129 @@
                              Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
 
                 <!-- Workspace Summary KPI Strip -->
+                <Expander Header="Generate an editable questionnaire draft" Margin="0,0,0,14">
+                    <StackPanel Margin="0,10,0,0">
+                        <TextBlock Text="Review the research context and provider, configure the instrument, then generate. Generated content remains editable and requires separate creation and approval." TextWrapping="Wrap" Margin="0,0,0,8" />
+                        <Button Content="Refresh research context and provider" Command="{Binding RefreshQuestionnaireGenerationCommand}" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" />
+                        <TextBlock Text="{Binding GenerationContextPreview}" TextWrapping="Wrap" Margin="0,8,0,8" />
+                        <TextBlock Text="Generation scope" Style="{StaticResource Text.FieldLabel}" />
+                        <ComboBox ItemsSource="{Binding QuestionnaireGenerationOperations}" SelectedItem="{Binding SelectedQuestionnaireGenerationOperation}" DisplayMemberPath="Label" />
+                        <CheckBox Content="Use the active questionnaire as the instrument to extend" IsChecked="{Binding GenerateIntoActiveInstrument}" Margin="0,6,0,6" />
+                        <TextBlock Text="Selected question for a wording or response-options correction" Style="{StaticResource Text.FieldLabel}" />
+                        <ComboBox ItemsSource="{Binding Questions}" SelectedItem="{Binding SelectedGenerationQuestion}" DisplayMemberPath="VariableCode" />
+                        <TextBlock Text="{Binding SelectedGenerationQuestion.QuestionText}" TextWrapping="Wrap" Margin="0,4,0,4" />
+                        <TextBlock Text="Section heading (required for section generation)" Style="{StaticResource Text.FieldLabel}" />
+                        <TextBox Text="{Binding GenerationSectionTitle, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Section to generate" />
+                        <TextBlock Text="Instrument title" Style="{StaticResource Text.FieldLabel}" />
+                        <TextBox Text="{Binding GenerationTitle, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Generated instrument title" />
+                        <TextBlock Text="Respondent population" Style="{StaticResource Text.FieldLabel}" />
+                        <TextBox Text="{Binding GenerationPopulation, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Intended respondent population" />
+                        <TextBlock Text="Research purpose" Style="{StaticResource Text.FieldLabel}" />
+                        <TextBox Text="{Binding GenerationPurpose, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Instrument research purpose" />
+                        <TextBlock Text="Collection stage" Style="{StaticResource Text.FieldLabel}" />
+                        <TextBox Text="{Binding GenerationStage, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Intended collection stage" />
+                        <TextBlock Text="Preferred language" Style="{StaticResource Text.FieldLabel}" />
+                        <TextBox Text="{Binding GenerationLanguage, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Preferred questionnaire language" />
+                        <TextBlock Text="Question count" Style="{StaticResource Text.FieldLabel}" />
+                        <TextBox Text="{Binding GenerationQuestionCount, UpdateSourceTrigger=PropertyChanged, ValidatesOnExceptions=True}" AutomationProperties.Name="Number of questions to generate" />
+                        <TextBlock Text="Additional researcher instructions" Style="{StaticResource Text.FieldLabel}" />
+                        <TextBox Text="{Binding GenerationInstructions, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="55" AutomationProperties.Name="Additional questionnaire generation instructions" />
+                        <CheckBox Content="I approve sending this planning structure to the displayed provider" IsChecked="{Binding GenerationTransmissionApproved}" Margin="0,8,0,8" />
+                        <Expander Header="Generate multiple independent questionnaires from approved plans" Margin="0,0,0,10">
+                            <StackPanel Margin="0,8,0,0">
+                                <TextBlock Text="Select questionnaire or survey plans below. Each selected plan creates a separate editable draft with its own population and purpose. Successful drafts remain saved if another instrument fails." TextWrapping="Wrap" Margin="0,0,0,8" />
+                                <ItemsControl ItemsSource="{Binding QuestionnaireGenerationPlans}">
+                                    <ItemsControl.ItemTemplate><DataTemplate>
+                                        <StackPanel Margin="0,0,0,12">
+                                            <CheckBox Content="Select this instrument" IsChecked="{Binding IsSelected}" />
+                                            <TextBox Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Batch instrument title" />
+                                            <TextBox Text="{Binding Population, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Batch instrument population" />
+                                            <TextBox Text="{Binding Purpose, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Batch instrument purpose" />
+                                            <TextBox Text="{Binding Stage, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Batch instrument collection stage" />
+                                        </StackPanel>
+                                    </DataTemplate></ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <Button Content="Generate selected drafts / retry failed instruments" Command="{Binding GenerateSelectedQuestionnairesCommand}" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" />
+                                <TextBlock Text="{Binding QuestionnaireBatchStatus}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                            </StackPanel>
+                        </Expander>
+                        <WrapPanel>
+                            <Button Content="Generate editable draft" Command="{Binding GenerateQuestionnaireDraftCommand}" Style="{StaticResource Button.Primary}" Margin="0,0,8,8" />
+                            <Button Content="Cancel generation" Command="{Binding CancelQuestionnaireGenerationCommand}" Style="{StaticResource Button.Secondary}" Margin="0,0,0,8" />
+                        </WrapPanel>
+                        <TextBox Text="{Binding GenerationDraftText, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="150" AutomationProperties.Name="Editable generated questionnaire draft" />
+                        <TextBlock Text="{Binding GenerationRelationshipPreview}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                        <Button Content="Create questionnaire from reviewed draft" Command="{Binding CreateGeneratedQuestionnaireCommand}" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,8,0,0" />
+                        <TextBlock Text="For an existing instrument, preview the exact generated amendment, record its reason in the design editor and review collected-data impact before applying." TextWrapping="Wrap" Margin="0,8,0,8" />
+                        <WrapPanel>
+                            <Button Content="Preview generated amendment impact" Command="{Binding PreviewGeneratedAmendmentCommand}" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" />
+                            <Button Content="Apply reviewed amendment to active instrument" Command="{Binding ApplyGeneratedAmendmentCommand}" Style="{StaticResource Button.Secondary}" Margin="0,0,0,8" />
+                        </WrapPanel>
+                        <TextBlock Text="{Binding InstrumentImpactSummary}" TextWrapping="Wrap" />
+                        <CheckBox Content="I reviewed the impact of this exact collected-data amendment" IsChecked="{Binding InstrumentImpactReviewed}" Margin="0,6,0,0" />
+                    </StackPanel>
+                </Expander>
+                <Expander Header="Research alignment matrix" Margin="0,0,0,14">
+                    <StackPanel Margin="0,10,0,0">
+                        <TextBlock Text="{Binding AlignmentMatrixSummary}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                        <WrapPanel>
+                            <Button Content="Refresh saved relationships" Command="{Binding RefreshAlignmentMatrixCommand}" Style="{StaticResource Button.Secondary}" Margin="0,0,12,8" />
+                            <CheckBox Content="Missing collected evidence" IsChecked="{Binding AlignmentMatrixMissingOnly}" Margin="0,0,12,8" />
+                            <CheckBox Content="Requiring review" IsChecked="{Binding AlignmentMatrixReviewOnly}" Margin="0,0,0,8" />
+                        </WrapPanel>
+                        <TextBox Text="{Binding AlignmentMatrixSearch, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Search objectives, questions, instruments or populations" Margin="0,0,0,8" />
+                        <ComboBox ItemsSource="{Binding AlignmentMatrixViewChoices}" SelectedItem="{Binding SelectedAlignmentMatrixView}" DisplayMemberPath="Label" Margin="0,0,0,8" />
+                        <WrapPanel>
+                            <Button Content="Open Research Starter" Command="{Binding OpenMatrixResearchStarterCommand}" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" />
+                            <Button Content="Open Sources and Evidence" Command="{Binding OpenMatrixEvidenceLibraryCommand}" Style="{StaticResource Button.Secondary}" Margin="0,0,0,8" />
+                        </WrapPanel>
+                        <!-- Expandable objective rows avoid an unreadably wide matrix on laptop displays. -->
+                        <ItemsControl ItemsSource="{Binding AlignmentMatrixGroups}">
+                            <ItemsControl.ItemTemplate><DataTemplate>
+                                <Expander Header="{Binding Label}" Margin="0,0,0,8" IsExpanded="True">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                                        <Button Content="Open questionnaire" Command="{Binding DataContext.OpenMatrixQuestionnaireCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" IsEnabled="{Binding CanOpenQuestionnaire}" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,0,0,6" />
+                                        <ItemsControl ItemsSource="{Binding Rows}">
+                                            <ItemsControl.ItemTemplate><DataTemplate>
+                                                <Expander Header="{Binding Objective}" Margin="0,0,0,8">
+                                                    <StackPanel>
+                                                        <TextBlock Text="{Binding CoverageStatus}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                                                        <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                                    </StackPanel>
+                                                </Expander>
+                                            </DataTemplate></ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </Expander>
+                            </DataTemplate></ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Expander Header="Evidence lifecycle and researcher support decisions" Margin="0,8,0,0">
+                            <StackPanel Margin="0,8,0,0">
+                                <TextBlock Text="{Binding EvidenceLifecycleSummary}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                                <Button Content="Refresh actual linked evidence" Command="{Binding RefreshEvidenceLifecycleCommand}" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" />
+                                <ItemsControl ItemsSource="{Binding EvidenceLifecycleRows}">
+                                    <ItemsControl.ItemTemplate><DataTemplate>
+                                        <Expander Header="{Binding Objective}" Margin="0,6,0,0">
+                                            <TextBlock Text="{Binding LifecycleDescription}" TextWrapping="Wrap" />
+                                        </Expander>
+                                    </DataTemplate></ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Text="Objective to review" Style="{StaticResource Text.FieldLabel}" />
+                                <ComboBox ItemsSource="{Binding EvidenceLifecycleRows}" SelectedItem="{Binding SelectedSupportObjective}" DisplayMemberPath="Objective" />
+                                <TextBlock Text="Select the existing evidence actually reviewed. Plans, bare responses and simulated sources cannot establish genuine empirical achievement." TextWrapping="Wrap" Margin="0,6,0,8" />
+                                <ItemsControl ItemsSource="{Binding ObjectiveEvidenceChoices}">
+                                    <ItemsControl.ItemTemplate><DataTemplate><CheckBox IsChecked="{Binding IsSelected}" Margin="0,0,0,6"><TextBlock Text="{Binding Label}" TextWrapping="Wrap" /></CheckBox></DataTemplate></ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Text="Researcher support decision" Style="{StaticResource Text.FieldLabel}" />
+                                <ComboBox ItemsSource="{Binding ObjectiveSupportChoices}" SelectedItem="{Binding SelectedSupportDecision}" DisplayMemberPath="Label" />
+                                <TextBox Text="{Binding SupportJustification, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="65" AutomationProperties.Name="Objective support decision justification" Margin="0,6,0,6" />
+                                <CheckBox Content="I reviewed the selected evidence and the scope of this objective" IsChecked="{Binding SupportEvidenceReviewed}" Margin="0,0,0,8" />
+                                <Button Content="Record researcher support decision" Command="{Binding RecordObjectiveSupportCommand}" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" />
+                            </StackPanel>
+                        </Expander>
+                    </StackPanel>
+                </Expander>
                 <controls:ResponsiveUniformGrid MinItemWidth="200" MaxColumns="4" Spacing="12" Margin="0,0,0,16">
                     <Border Style="{StaticResource Card.Compact}">
                         <StackPanel>
@@ -181,7 +310,13 @@
                         <StackPanel Visibility="{Binding IsAddDataManualVisible, Converter={StaticResource BoolToVisibility}}">
                             <TextBlock Style="{StaticResource Text.BodyStrong}" Text="Create Questionnaire Manually" Margin="0,0,0,8" />
                             <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Questionnaire Title *" />
+                            <Expander Header="Create manually from an approved research instrument plan"><StackPanel>
+<Button Content="Load approved plans (no AI required)" Command="{Binding RefreshManualInstrumentPlansCommand}" Style="{StaticResource Button.Secondary}" />
+<ComboBox ItemsSource="{Binding QuestionnaireGenerationPlans}" SelectedItem="{Binding SelectedManualInstrumentPlan}" DisplayMemberPath="Title" />
+<Button Content="Create manual questionnaire from selected plan" Command="{Binding CreateManualFromPlanCommand}" Style="{StaticResource Button.Secondary}" />
+</StackPanel></Expander>
                             <TextBox Text="{Binding NewQuestionnaireTitle, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,10" />
+<Button Content="Duplicate selected questionnaire as independent draft" Command="{Binding DuplicateQuestionnaireCommand}" Style="{StaticResource Button.Secondary}" />
                             <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Description (optional)" />
                             <TextBox Text="{Binding NewQuestionnaireDescription, UpdateSourceTrigger=PropertyChanged}"
                                      AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" VerticalContentAlignment="Top" Margin="0,0,0,12" />
@@ -510,7 +645,7 @@
                                                         <Run Text="  ·  Responses: " FontWeight="SemiBold" />
                                                         <Run Text="{Binding RespondentCount, Mode=OneWay}" />
                                                         <Run Text="  ·  Status: " />
-                                                        <Run Text="{Binding Status, Mode=OneWay}" />
+                                                        <Run Text="{Binding InstrumentReviewLabel, Mode=OneWay}" />
                                                     </TextBlock>
                                                 </StackPanel>
                                                 <WrapPanel Grid.Column="1" VerticalAlignment="Center">
@@ -576,7 +711,7 @@
                                     </StackPanel>
                                     <StackPanel>
                                         <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Question Type" />
-                                        <ComboBox ItemsSource="{Binding QuestionTypes}" SelectedItem="{Binding NewQuestionType}" />
+                                        <ComboBox ItemsSource="{Binding QuestionTypes}" SelectedItem="{Binding NewQuestionType}" ItemTemplate="{StaticResource QuestionnaireTypeTemplate}" />
                                     </StackPanel>
                                     <StackPanel>
                                         <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Options (comma-separated)" />
@@ -589,11 +724,20 @@
                                     <CheckBox Content="Required" IsChecked="{Binding NewQuestionIsRequired}" VerticalAlignment="Center" Margin="0,0,12,0" />
                                     <Button Style="{StaticResource Button.Primary}" Content="Add Question" Command="{Binding AddSingleQuestionCommand}" />
                                 </WrapPanel>
-                                <Expander Header="Bulk Paste Questions (one per line)" IsExpanded="False">
+                                <Expander Header="Bulk question entry and parsing preview" IsExpanded="False">
                                     <StackPanel Margin="0,8,0,0">
                                         <TextBox Text="{Binding BulkQuestionsText, UpdateSourceTrigger=PropertyChanged}"
                                                  AcceptsReturn="True" TextWrapping="Wrap" MinHeight="90" VerticalContentAlignment="Top" Margin="0,0,0,8" />
-                                        <Button Style="{StaticResource Button.Secondary}" Content="Add Bulk Questions" Command="{Binding AddBulkQuestionsCommand}" HorizontalAlignment="Left" />
+                                        <TextBlock Text="Enter one question per line, or use SECTION:, Q01. wording, TYPE:, OPTIONS: A | B, REQUIRED: true. Spreadsheet rows: code, wording, type, options separated by tabs." TextWrapping="Wrap" Margin="0,0,0,8" />
+                                        <!-- Preview is read-only; append is a separate explicit researcher action. -->
+                                        <WrapPanel>
+                                            <Button Style="{StaticResource Button.Secondary}" Content="Preview parsing" Command="{Binding PreviewBulkQuestionsCommand}" Margin="0,0,8,8" />
+                                            <Button Style="{StaticResource Button.Secondary}" Content="Review append impact" Command="{Binding PreviewBulkAmendmentCommand}" Margin="0,0,8,8" />
+                                            <Button Style="{StaticResource Button.Secondary}" Content="Append questions" Command="{Binding BulkAddQuestionsCommand}" Margin="0,0,0,8" />
+                                        </WrapPanel>
+                                        <ItemsControl ItemsSource="{Binding BulkQuestionPreview}">
+                                            <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,0,0,4" /></DataTemplate></ItemsControl.ItemTemplate>
+                                        </ItemsControl>
                                     </StackPanel>
                                 </Expander>
                             </StackPanel>
@@ -601,28 +745,171 @@
 
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
+                                <Expander Header="Instrument design, amendment review, approval and history" Margin="0,0,0,12">
+                                    <StackPanel Margin="0,8,0,0">
+                                        <TextBlock Text="Load saved design before editing. Save questionnaire wording separately. Local approval does not establish ethics approval or data collection." TextWrapping="Wrap" Margin="0,0,0,8" />
+                                        <Button Content="Load saved design and history" Command="{Binding LoadInstrumentDesignCommand}" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,0,0,8" />
+                                        <TextBlock Text="{Binding InstrumentStateText}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                                        <TextBlock Text="Introduction" Style="{StaticResource Text.FieldLabel}" />
+                                        <TextBox Text="{Binding InstrumentIntroduction, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="55" AutomationProperties.Name="Questionnaire introduction" />
+                                        <TextBlock Text="Instructions" Style="{StaticResource Text.FieldLabel}" />
+                                        <TextBox Text="{Binding InstrumentInstructions, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="55" AutomationProperties.Name="Respondent instructions" />
+                                        <TextBlock Text="Consent wording" Style="{StaticResource Text.FieldLabel}" />
+                                        <TextBox Text="{Binding InstrumentConsent, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="55" AutomationProperties.Name="Consent wording" />
+                                        <TextBlock Text="Closing statement" Style="{StaticResource Text.FieldLabel}" />
+                                        <TextBox Text="{Binding InstrumentClosing, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AutomationProperties.Name="Closing statement" />
+<Expander Header="Item, section and bulk content review"><StackPanel>
+<TextBlock Text="Review justification" /><TextBox Text="{Binding ContentReviewReason, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AutomationProperties.Name="Content review justification" />
+<WrapPanel><Button Content="Approve checked items" Command="{Binding ApproveSelectedContentCommand}" Style="{StaticResource Button.Secondary}" /><Button Content="Reject checked items" Command="{Binding RejectSelectedContentCommand}" Style="{StaticResource Button.Secondary}" /></WrapPanel>
+<ComboBox ItemsSource="{Binding InstrumentSections}" SelectedItem="{Binding SelectedContentReviewSection}" DisplayMemberPath="Title" />
+<WrapPanel><Button Content="Approve selected section" Command="{Binding ApproveContentSectionCommand}" Style="{StaticResource Button.Secondary}" /><Button Content="Reject selected section" Command="{Binding RejectContentSectionCommand}" Style="{StaticResource Button.Secondary}" /></WrapPanel>
+<TextBlock Text="Reviewing content returns the whole instrument to Draft. Rejected items must be resolved before whole-instrument approval. Existing responses are preserved." TextWrapping="Wrap" />
+</StackPanel></Expander>
+<Expander Header="Sections, branching and local route preview" Margin="0,8,0,8"><StackPanel>
+<TextBox Text="{Binding NewInstrumentSectionTitle, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="New section heading" />
+<Button Content="Add draft section" Command="{Binding AddInstrumentSectionCommand}" Style="{StaticResource Button.Secondary}" />
+<TextBlock Text="Sections come from saved question headings. Rename headings in the question editor; edit section instructions and order here." TextWrapping="Wrap" />
+<ItemsControl ItemsSource="{Binding InstrumentSections}"><ItemsControl.ItemTemplate><DataTemplate><StackPanel Margin="0,4">
+<TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+<TextBox Text="{Binding Instructions, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Section instructions" />
+<TextBox Text="{Binding Order, ValidatesOnExceptions=True}" AutomationProperties.Name="Section order" />
+</StackPanel></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+<TextBlock Text="Branch source" /><ComboBox ItemsSource="{Binding Questions}" SelectedItem="{Binding BranchSource}" DisplayMemberPath="QuestionText" />
+<TextBlock Text="Exact answer option" /><TextBox Text="{Binding BranchAnswer, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Branch answer option" />
+<TextBlock Text="Later destination section" /><ComboBox ItemsSource="{Binding InstrumentSections}" SelectedItem="{Binding BranchDestination}" DisplayMemberPath="Title" />
+<CheckBox Content="End participation for this answer" IsChecked="{Binding BranchEndsParticipation}" />
+<Button Content="Add routing rule" Command="{Binding AddInstrumentBranchCommand}" Style="{StaticResource Button.Secondary}" />
+<ItemsControl ItemsSource="{Binding InstrumentBranches}"><ItemsControl.ItemTemplate><DataTemplate><StackPanel Margin="0,4">
+<TextBlock Text="{Binding Source}" TextWrapping="Wrap" /><TextBlock Text="{Binding Value.Answer}" /><TextBlock Text="{Binding Destination}" />
+<Button Content="Remove rule" Command="{Binding DataContext.RemoveInstrumentBranchCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{StaticResource Button.Secondary}" />
+</StackPanel></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+<TextBlock Text="Test the saved route locally. Preview answers are never saved as researcher data." TextWrapping="Wrap" />
+<ItemsControl ItemsSource="{Binding InstrumentRouteAnswers}"><ItemsControl.ItemTemplate><DataTemplate><StackPanel Margin="0,4">
+<TextBlock Text="{Binding Wording}" TextWrapping="Wrap" />
+<ComboBox ItemsSource="{Binding Options}" IsEditable="True" Text="{Binding Answer, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Local preview answer" />
+<TextBlock Text="{Binding Availability}" TextWrapping="Wrap" />
+</StackPanel></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+<Button Content="Evaluate saved route" Command="{Binding EvaluateInstrumentRouteCommand}" Style="{StaticResource Button.Secondary}" />
+<TextBlock Text="{Binding RoutingPreviewStatus}" TextWrapping="Wrap" />
+</StackPanel></Expander>
+                                        <TextBlock Text="Language" Style="{StaticResource Text.FieldLabel}" />
+                                        <TextBox Text="{Binding InstrumentLanguage, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Questionnaire language" />
+                                        <TextBlock Text="Collection stage" Style="{StaticResource Text.FieldLabel}" />
+                                        <TextBox Text="{Binding InstrumentCollectionStage, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Collection stage" />
+                                        <TextBlock Text="Revision reason" Style="{StaticResource Text.FieldLabel}" />
+                                        <TextBox Text="{Binding InstrumentAmendmentReason, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AutomationProperties.Name="Instrument revision reason" />
+                                        <CheckBox Content="I reviewed the impact on existing collected responses" IsChecked="{Binding InstrumentImpactReviewed}" Margin="0,8,0,8" />
+                                        <TextBlock Text="{Binding InstrumentImpactSummary}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                                        <Button Content="Preview staged question amendment impact" Command="{Binding PreviewInstrumentAmendmentCommand}" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,0,0,8" />
+                                        <WrapPanel>
+                                            <Button Content="Save design revision" Command="{Binding SaveInstrumentDesignCommand}" Style="{StaticResource Button.Primary}" Margin="0,0,8,8" />
+                                            <Button Content="Approve saved instrument locally" Command="{Binding ApproveInstrumentCommand}" Style="{StaticResource Button.Secondary}" Margin="0,0,0,8" />
+                                        </WrapPanel>
+                                        <ItemsControl ItemsSource="{Binding InstrumentHistory}">
+                                            <ItemsControl.ItemTemplate><DataTemplate>
+                                                <Expander Header="{Binding Reason}" Margin="0,0,0,6">
+                                                    <StackPanel>
+                                                        <TextBox Text="{Binding ReadableContent, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="220" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Saved instrument revision wording" />
+                                                        <Button Content="Restore as a new draft revision" Command="{Binding DataContext.RestoreInstrumentRevisionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,6,0,0" />
+                                                    </StackPanel>
+                                                </Expander>
+                                            </DataTemplate></ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <WrapPanel Margin="0,8,0,0">
+                                            <Button Content="Preview approved questionnaire" Command="{Binding PreviewApprovedInstrumentCommand}" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" />
+                                            <Button Content="Export DOCX" Command="{Binding ExportApprovedInstrumentCommand}" CommandParameter="docx" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" />
+                                            <Button Content="Export PDF" Command="{Binding ExportApprovedInstrumentCommand}" CommandParameter="pdf" Style="{StaticResource Button.Secondary}" Margin="0,0,0,8" />
+                                        </WrapPanel>
+                                        <CheckBox Content="Include research review notes in exported copy" IsChecked="{Binding ExportResearcherReviewCopy}" Margin="0,0,0,8" />
+<Expander Header="Export multiple independent questionnaires"><StackPanel>
+<Button Content="Load approved export choices" Command="{Binding RefreshQuestionnaireExportSelectionCommand}" Style="{StaticResource Button.Secondary}" />
+<ItemsControl ItemsSource="{Binding QuestionnaireExportSelections}"><ItemsControl.ItemTemplate><DataTemplate><CheckBox IsChecked="{Binding IsSelected}" Content="{Binding Label}" /></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+<WrapPanel><Button Content="Export checked instruments to DOCX" Command="{Binding ExportSelectedQuestionnairesCommand}" CommandParameter="docx" Style="{StaticResource Button.Secondary}" /><Button Content="Export checked instruments to PDF" Command="{Binding ExportSelectedQuestionnairesCommand}" CommandParameter="pdf" Style="{StaticResource Button.Secondary}" /></WrapPanel>
+</StackPanel></Expander>
+                                        <TextBox Text="{Binding ApprovedInstrumentPreview, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="80" AutomationProperties.Name="Approved respondent questionnaire preview" />
+                                    </StackPanel>
+                                </Expander>
                                 <DockPanel LastChildFill="True" Margin="0,0,0,10">
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource Button.Secondary}" Content="Review saved question quality" Command="{Binding ReviewQuestionnaireQualityCommand}" Margin="8,0,0,0" />
                                     <Button DockPanel.Dock="Right" Style="{StaticResource Button.Primary}" Content="Save Questionnaire Structure" Command="{Binding SaveQuestionsCommand}" />
                                     <TextBlock Style="{StaticResource Text.CardTitle}" Text="Questions" VerticalAlignment="Center" />
                                 </DockPanel>
+                                <ItemsControl ItemsSource="{Binding QuestionnaireQualityFindings}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Margin="0,0,0,10">
+                                                <TextBlock Text="{Binding SeverityLabel}" FontWeight="SemiBold" />
+                                                <TextBlock Text="{Binding Reason}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                                <TextBlock Text="{Binding CorrectiveAction}" TextWrapping="Wrap" />
+                                                <TextBlock Text="{Binding Section}" Style="{StaticResource Text.Caption}" />
+                                                <Button Content="Edit affected question" Command="{Binding DataContext.EditQualityQuestionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <StackPanel DataContext="{Binding SelectedQualityQuestion}" Margin="0,0,0,10">
+                                    <TextBlock Text="{Binding VariableCode}" FontWeight="SemiBold" />
+                                    <TextBox Text="{Binding QuestionText, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AutomationProperties.Name="Quality review selected question wording" />
+                                    <TextBox Text="{Binding OptionsCsv, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="Quality review selected response options, one per line" />
+                                </StackPanel>
+                                <TextBlock Text="{Binding SelectedQualityFinding.Reason}" TextWrapping="Wrap" />
+                                <TextBox Text="{Binding QualityDecisionJustification, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AutomationProperties.Name="Quality finding decision justification" />
+                                <WrapPanel Margin="0,6,0,8">
+                                    <Button Content="Accept for correction" Command="{Binding RecordQualityDecisionCommand}" CommandParameter="accept" Style="{StaticResource Button.Secondary}" Margin="0,0,8,0" />
+                                    <Button Content="Reject suggestion with justification" Command="{Binding RecordQualityDecisionCommand}" CommandParameter="reject" Style="{StaticResource Button.Secondary}" />
+                                </WrapPanel>
+                                <TextBlock Text="{Binding QualityDecisionStatus}" TextWrapping="Wrap" Margin="0,0,0,8" />
                                 <ItemsControl ItemsSource="{Binding Questions}" Focusable="False">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
                                             <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,8">
                                                 <Grid>
+                                                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="56" />
                                                         <ColumnDefinition Width="*" />
                                                         <ColumnDefinition Width="150" />
                                                         <ColumnDefinition Width="Auto" />
                                                     </Grid.ColumnDefinitions>
-                                                    <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding VariableCode}" VerticalAlignment="Center" />
+                                                    <TextBox Text="{Binding VariableCode, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Question display identifier" VerticalAlignment="Center" />
                                                     <TextBox Grid.Column="1" Text="{Binding QuestionText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0" />
                                                     <ComboBox Grid.Column="2" ItemsSource="{Binding DataContext.QuestionTypes, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                              SelectedItem="{Binding QuestionType}" Margin="0,0,8,0" />
+                                                              SelectedItem="{Binding QuestionType}" ItemTemplate="{StaticResource QuestionnaireTypeTemplate}" Margin="0,0,8,0" />
                                                     <Button Grid.Column="3" Style="{StaticResource Button.Secondary}" Content="Remove" Padding="8,3"
                                                             Command="{Binding DataContext.RemoveQuestionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                             CommandParameter="{Binding}" />
+                                                    <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3" Margin="0,8,0,0">
+                                                        <TextBlock Text="Response options: one complete option per line" Style="{StaticResource Text.Caption}" />
+                                                        <TextBox Text="{Binding OptionsCsv, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" AutomationProperties.Name="Response options, one per line" />
+                                                        <TextBox Text="{Binding SectionTitle, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Question section heading" Margin="0,4,0,0" />
+<Expander Header="Authorship, constructs and response rules (load saved design before editing)"><StackPanel>
+<TextBlock Text="Item authorship" /><ComboBox ItemsSource="{Binding ItemOrigins}" SelectedItem="{Binding Origin}"><ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Converter={StaticResource QuestionnaireOriginLabel}}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox>
+<TextBlock Text="Research construct" /><TextBox Text="{Binding Construct, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Research construct" />
+<TextBlock Text="Proposed analysis method (subject to analytical compatibility)" /><TextBox Text="{Binding AnalysisMethod, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Proposed analysis method" />
+<TextBlock Text="Actual source attribution for adapted instruments" /><TextBox Text="{Binding Attribution, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AutomationProperties.Name="Instrument source attribution" />
+<TextBlock Text="Use restrictions or permissions" /><TextBox Text="{Binding UseRestrictions, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AutomationProperties.Name="Instrument use restrictions" />
+<CheckBox Content="Consent question (configure refusal to end participation)" IsChecked="{Binding IsConsent}" />
+<CheckBox Content="Allow an Other response" IsChecked="{Binding AllowOtherOption}" /><TextBox Text="{Binding OtherOptionLabel, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Other response label" />
+<TextBlock Text="Grid rows, one label per line" /><TextBox Text="{Binding GridRowsText, UpdateSourceTrigger=PropertyChanged, ValidatesOnExceptions=True}" AutomationProperties.Name="Grid rows, one label per line" AcceptsReturn="True" TextWrapping="Wrap"/>
+<TextBlock Text="Grid columns, one label per line" /><TextBox Text="{Binding GridColumnsText, UpdateSourceTrigger=PropertyChanged, ValidatesOnExceptions=True}" AutomationProperties.Name="Grid columns, one label per line" AcceptsReturn="True" TextWrapping="Wrap"/>
+<TextBlock Text="Minimum selections" /><TextBox Text="{Binding MinimumSelections, UpdateSourceTrigger=PropertyChanged, ValidatesOnExceptions=True}" AutomationProperties.Name="Minimum selections"/>
+<TextBlock Text="Maximum selections" /><TextBox Text="{Binding MaximumSelections, UpdateSourceTrigger=PropertyChanged, ValidatesOnExceptions=True}" AutomationProperties.Name="Maximum selections"/>
+<TextBlock Text="Minimum text length" /><TextBox Text="{Binding MinimumTextLength, UpdateSourceTrigger=PropertyChanged, ValidatesOnExceptions=True}" AutomationProperties.Name="Minimum text length"/>
+<TextBlock Text="Maximum text length" /><TextBox Text="{Binding MaximumTextLength, UpdateSourceTrigger=PropertyChanged, ValidatesOnExceptions=True}" AutomationProperties.Name="Maximum text length"/>
+<TextBlock Text="Minimum numeric value" /><TextBox Text="{Binding MinimumNumericValue, UpdateSourceTrigger=PropertyChanged, ValidatesOnExceptions=True}" AutomationProperties.Name="Minimum numeric value"/>
+<TextBlock Text="Maximum numeric value" /><TextBox Text="{Binding MaximumNumericValue, UpdateSourceTrigger=PropertyChanged, ValidatesOnExceptions=True}" AutomationProperties.Name="Maximum numeric value"/>
+<TextBlock Text="Ranking and grid statistical analysis is unavailable. Review rules before collection." TextWrapping="Wrap" /></StackPanel></Expander>
+                                                    </StackPanel>
+                                                    <WrapPanel Grid.Row="2" Grid.ColumnSpan="4" Margin="0,8,0,0">
+                                                        <CheckBox Content="Required response" IsChecked="{Binding IsRequired}" Margin="0,0,12,0" />
+<CheckBox Content="Include in bulk content review" IsChecked="{Binding IsSelectedForReview}" />
+<TextBlock Text="{Binding ContentReviewLabel}" Margin="8,0" />
+<Button Content="Approve item" Command="{Binding DataContext.ApproveContentItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{StaticResource Button.Secondary}" />
+<Button Content="Reject item" Command="{Binding DataContext.RejectContentItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{StaticResource Button.Secondary}" />
+                                                        <Button Content="Move up" Command="{Binding DataContext.MoveQuestionUpCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{StaticResource Button.Secondary}" Margin="0,0,8,0" />
+                                                        <Button Content="Move down" Command="{Binding DataContext.MoveQuestionDownCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{StaticResource Button.Secondary}" Margin="0,0,8,0" />
+                                                        <Button Content="Duplicate as new item" Command="{Binding DataContext.DuplicateQuestionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{StaticResource Button.Secondary}" />
+                                                    </WrapPanel>
                                                 </Grid>
                                             </Border>
                                         </DataTemplate>
