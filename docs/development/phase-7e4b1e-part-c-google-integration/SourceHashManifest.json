@@ -1,0 +1,240 @@
+{
+  "algorithm": "SHA-256",
+  "scope": "All changed/new Part C source, tests, WPF and migration files; documentation excluded to avoid self-reference",
+  "startingHead": "4d48e6c8d01b83f21e596aff3cb3ced81fc5176f",
+  "files": [
+    {
+      "path": "SkiliteScholar.Application/Questionnaires/GoogleCollectionContracts.cs",
+      "sha256": "a82e91803622b7db4cb91f67fd4d81b6e6e12c88bda52b04523d7b2f6d990df3"
+    },
+    {
+      "path": "SkiliteScholar.Application/Questionnaires/GoogleDataContracts.cs",
+      "sha256": "173a9af9861ad0374a9b03c6bf043c93cdc5ffd58a463440c9dc723603e73e95"
+    },
+    {
+      "path": "SkiliteScholar.Application/Questionnaires/GoogleNativeLinkSetupScript.cs",
+      "sha256": "aa0a30c9b06d5d2ce30d9fd45c65f1a785f8d60957ac3ff61ef4dbf9657a3d23"
+    },
+    {
+      "path": "SkiliteScholar.Application/Questionnaires/GooglePublicationCompiler.cs",
+      "sha256": "295496258922d4b5afbff5187be1d3fd2ff14de09b6675803798b7ea91491c55"
+    },
+    {
+      "path": "SkiliteScholar.Application/Questionnaires/QuestionnaireClassification.cs",
+      "sha256": "7d6500d8a9b960b1da9e0ef190485efe3c54db18b48eb87797abce7eb9c2e9de"
+    },
+    {
+      "path": "SkiliteScholar.Application/Questionnaires/QuestionnaireContracts.cs",
+      "sha256": "89240f6f7a17173584dd8026278b0924b3c79032d237eec3c76ed30fd752faaa"
+    },
+    {
+      "path": "SkiliteScholar.Desktop.Tests/GoogleCollectionWorkflowTests.cs",
+      "sha256": "152bf9851630056d20cf207991465f92f324fd0a7fda070a70487f9f129f041f"
+    },
+    {
+      "path": "SkiliteScholar.Desktop.Tests/GoogleImportConfirmationTests.cs",
+      "sha256": "9849c32a44b34a24359c6039ea05f77b1ef4fe2a6b864c2297768406b3c339a8"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/ViewModels/Pages/QuestionnairesDataViewModel.GoogleBatches.cs",
+      "sha256": "f17205efeb06270ede8b69bccded39a543bfedb46ccc54d299c47293dcf8f9ce"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/ViewModels/Pages/QuestionnairesDataViewModel.GoogleCollection.cs",
+      "sha256": "4888e4378621f6cd873c5be7752cba573ea079ecba31e2dc09b10f02b82c8910"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/ViewModels/Pages/QuestionnairesDataViewModel.GoogleConflictReview.cs",
+      "sha256": "4967d7adfe72ddac75a20713f944b82b652b1ddab8c7a65c5e5a0578f88970fe"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/ViewModels/Pages/QuestionnairesDataViewModel.GooglePrivateReview.cs",
+      "sha256": "66fc30a026315415b1274ccd31f6d9b18a70d38c2eec5b8919535d1c6edeb345"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/ViewModels/Pages/QuestionnairesDataViewModel.SimplifiedWorkflow.cs",
+      "sha256": "9a6fe060fd3ed13253ddde1840f5655bdc33a46bdbd45e927396ca3ab4f3744c"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/ViewModels/Pages/QuestionnairesDataViewModel.cs",
+      "sha256": "5051ac36f5b06811d3e8fbdcc9a455d460ba155ab9348b69f167ad051a80f601"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/ViewModels/Pages/SettingsViewModel.Google.cs",
+      "sha256": "57f876abd1615e9e4dcd2007c6a6a64e6e9079abbb8c4982eeb66cc5c2a70ec1"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/Views/Pages/QuestionnairesDataView.xaml",
+      "sha256": "f5bf7c24312e117ebda4ccd757d8e834f103373178fc08e561e38f322730e53f"
+    },
+    {
+      "path": "SkiliteScholar.Domain/Questionnaires/GoogleCollectionEntities.cs",
+      "sha256": "e840bb1349cd89ce6f32e28e38c43e9b577137f29da377cf9f700c00974047e7"
+    },
+    {
+      "path": "SkiliteScholar.Domain/Questionnaires/QuestionnaireEntities.cs",
+      "sha256": "dec0655c4038c0254eea01618d37004f99a2ce4ee2c51a0a2b21a4871ceebe7b"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Assistant/ContextBudgetAndCitationServices.cs",
+      "sha256": "3832f4e36b628446833ee8684e4e0de5c8f13c850a5494964be9608af22bcbf6"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Assistant/ResearchContextAndDraftServices.cs",
+      "sha256": "f5ed52fdcd80cacf58d77d46893cf8013f04e8401af21eedbc28db1919eb892c"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/DependencyInjection.cs",
+      "sha256": "cf0c557880782aa310da4d0b684a51d7d5bbc0eb97bd0537ab96d13cf5aa7b19"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Persistence/Configurations/GoogleCollectionConfiguration.cs",
+      "sha256": "412735132fad35b543def02cd4921f756dda6bef3ba33015e7bf187ce6870a49"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Persistence/Configurations/QuestionnaireConfigurations.cs",
+      "sha256": "f01e909a74acbf95f36f67b432418624098f9770a5c201b16f366a85f400d256"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Persistence/Migrations/20261229210819_GoogleCollectionLifecycle.Designer.cs",
+      "sha256": "b856a29536d663753b7e3fcac1bd9ec8538e96a74a1df65226328603febdd56c"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Persistence/Migrations/20261229210819_GoogleCollectionLifecycle.cs",
+      "sha256": "31f20072d677f9b71f8523b17e300d9f872c76800cf33676a08bf669596053dc"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Persistence/Migrations/ScholarDbContextModelSnapshot.cs",
+      "sha256": "9f834fa7f4dc2f52e516fa1f692145fa50046ae96d417fd86a4b8b8fb7b1d60a"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Persistence/ScholarDbContext.cs",
+      "sha256": "ed1cc4eb162debb63e0c5ad522de1df57b262e6452d14e567c75a503c7b8f2b6"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Questionnaires/GoogleCollectionResponseReader.cs",
+      "sha256": "5be515426ec10e3d6af2d884d8049153cdf91cab8973500095f401668130d593"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Questionnaires/GoogleCollectionStructureComparison.cs",
+      "sha256": "14f80e48678a947820cbeabd584fb3337d1700eea026c57f3d7839dc1fc8e0b6"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Questionnaires/GoogleCollectionTransport.cs",
+      "sha256": "a12c7d5331918d9e69206b92567073756a46957b771a1aad64330530b07e935c"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Questionnaires/GoogleFormsAndSheetsService.CollectionConflicts.cs",
+      "sha256": "eed62bbcc2836bde864fdbc728480ca7c7a074cc09e508d26cdc2a152c7b6e98"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Questionnaires/GoogleFormsAndSheetsService.CollectionLifecycle.cs",
+      "sha256": "d36d938d1164f78efac9d96e1a7ea21baec1d60f298fd399824bab196e1d3535"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Questionnaires/GoogleFormsAndSheetsService.CollectionReadiness.cs",
+      "sha256": "f53a4327681ec333bb262879ae3ac49428f58808142c350a4c6d3ee1461c8a97"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Questionnaires/GoogleFormsAndSheetsService.CollectionSync.cs",
+      "sha256": "d6d78dd7311a899cbe98390f99e7f5b5571adf44b6fbf3c7a625ff9b9b4cffe2"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Questionnaires/GoogleFormsAndSheetsService.PublicationBatches.cs",
+      "sha256": "13d131db53dc1dbd1e068424bc0a14c438219dcfa66836beb9173d33e59abde1"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Questionnaires/GoogleFormsAndSheetsService.PublicationRecovery.cs",
+      "sha256": "67463ab9a983be796c0624cd4c8b7e28c9031bf54596fc20b426867d9e3dd58f"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Questionnaires/GoogleFormsAndSheetsService.Publishing.cs",
+      "sha256": "f685068425e57fbd0758fdfdea3c69ac17c918d179a39a13b60d2a6710ebe0a2"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Questionnaires/GoogleFormsAndSheetsService.ResponseReview.cs",
+      "sha256": "32885cde42a70afef2799af1e8e9e36ab1f5654dd9c13cf609dd327a6f5ee2ac"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Questionnaires/GoogleFormsAndSheetsService.Spreadsheets.cs",
+      "sha256": "d404a31ebf2c85abf8fabedd382eb816a12a19745144f26a7ce2429007bd737d"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Questionnaires/GoogleFormsAndSheetsService.cs",
+      "sha256": "10aa661c51b35db79d8e6428b3427f7d2adf97e534cedba8d7ee8836a12054b3"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Questionnaires/GoogleOAuthService.cs",
+      "sha256": "047d3b13c5d2e652e1a385fb9a8fa247a3de984b8c1760ec27c6345434c6f156"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Questionnaires/GooglePublicationDocument.cs",
+      "sha256": "288527230eab4f76daaf9d0cf7c1d9fbaf74da9e135d68d5e935acd615680ea3"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Questionnaires/QuestionnaireWorkbenchService.Authoring.cs",
+      "sha256": "bff9b1375c90845f6df7f5ac663d6c8e53b83fc1a213b6745cfeb80f6e5bb39c"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Questionnaires/QuestionnaireWorkbenchService.cs",
+      "sha256": "730a278ad0a2945d750205c89bcc0bd7a59828f480d4d78b7394bf0a825dab4f"
+    },
+    {
+      "path": "SkiliteScholar.Tests/Questionnaires/GoogleCollectionIntegrityTests.cs",
+      "sha256": "3e64885d5fdb6d7832d8b4f72935ab00e067d7475589205b1cc5a2e4a9225db6"
+    },
+    {
+      "path": "SkiliteScholar.Tests/Questionnaires/GoogleCollectionPermissionTests.cs",
+      "sha256": "bae13cd9e8f61295fce75060b1227d304c6e46e1e701ba4a0a6ee582d09353f0"
+    },
+    {
+      "path": "SkiliteScholar.Tests/Questionnaires/GoogleCollectionRecoveryAndOwnershipTests.cs",
+      "sha256": "d995c6444198cbd379ce81a21a9f54cfbaaa9b3d23060a86096ec37ddd1a9056"
+    },
+    {
+      "path": "SkiliteScholar.Tests/Questionnaires/GoogleCollectionResponseReaderTests.cs",
+      "sha256": "36f1f0df60c74effd4d4d408232e92aa43a0dbf557b798000f52c31a06b961cc"
+    },
+    {
+      "path": "SkiliteScholar.Tests/Questionnaires/GoogleCollectionSpreadsheetLifecycleTests.cs",
+      "sha256": "79deb1c6e94213ab541d433854623e965a97ae207e229b9914e91c869b5beb9e"
+    },
+    {
+      "path": "SkiliteScholar.Tests/Questionnaires/GoogleCollectionTransportTests.cs",
+      "sha256": "fdd2af7d348228d5d1302df6105093a5477126ea0ccf734decf4a63246830482"
+    },
+    {
+      "path": "SkiliteScholar.Tests/Questionnaires/GoogleFormsPublishingTests.cs",
+      "sha256": "334f775dc90b65bbcd832872936a75f31ed1b655e3c3006045e0edbe7e6d061a"
+    },
+    {
+      "path": "SkiliteScholar.Tests/Questionnaires/GoogleFormsSheetsAndTeamMergeTests.cs",
+      "sha256": "72f4a0a8bee3af142051dd24c9c2ebb0a468fcfdc3c894a1deb3c4b57d855baa"
+    },
+    {
+      "path": "SkiliteScholar.Tests/Questionnaires/GoogleOAuthRecoveryTests.cs",
+      "sha256": "e39c2a379f918be10a7f738fd23378f4db413dbd27a14f327e59601a3ff660d0"
+    },
+    {
+      "path": "SkiliteScholar.Tests/Questionnaires/GooglePublicationCompatibilityTests.cs",
+      "sha256": "81a1439a991a6913075c9cf532622df14d4b04f6e14ead85f0828cc95231ae96"
+    },
+    {
+      "path": "SkiliteScholar.Tests/Questionnaires/GooglePublicationCompilerTests.cs",
+      "sha256": "317aeed360e0ebb338355512dd2e7e52fa96da7d6b4a5f8c6b192ce8c223921b"
+    },
+    {
+      "path": "SkiliteScholar.Tests/Questionnaires/GooglePublicationConcurrencyAndHistoryTests.cs",
+      "sha256": "dbda50b0e75d04c01127a7f1eb7e4add08fd0e2dcddf82751274d2367da57ec7"
+    },
+    {
+      "path": "SkiliteScholar.Tests/Questionnaires/GooglePublishedCollectionSyncTests.cs",
+      "sha256": "ab4ea81b13593c5306f8803b71a242dbb44ce8806135f13ca7f8a5a28c32834a"
+    },
+    {
+      "path": "SkiliteScholar.Tests/ResearchStarter/ResearchAlignmentMigrationTests.cs",
+      "sha256": "3b491c323d4bfd10909826b1436ca552842d5aeda4e41a43e8f7563dceebadba"
+    }
+  ],
+  "verification": "Compare against pre-verification-source-hashes.json; source must remain identical throughout final verification."
+}

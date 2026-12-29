@@ -145,7 +145,8 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
         SkiliteScholar.Application.AI.IAiModelRoutingService? questionnaireRouting = null,
         IQuestionnaireInstrumentExportService? instrumentExport = null,
         IQuestionnaireBatchGenerationService? batchGeneration = null,
-        IResearchEvidenceLifecycleService? evidenceLifecycle = null)
+        IResearchEvidenceLifecycleService? evidenceLifecycle = null,
+        IGoogleQuestionnaireCollectionService? googleCollection = null)
         : base(AppRoutes.QuestionnairesData)
     {
         _analysisNavContext = analysisNavContext;
@@ -155,6 +156,7 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
         _instrumentExport = instrumentExport;
         _batchGeneration = batchGeneration;
         _evidenceLifecycle = evidenceLifecycle;
+        _googleCollection = googleCollection;
         _workbenchService = workbenchService;
         _importService = importService;
         _documentExtractor = documentExtractor;
@@ -854,7 +856,7 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
         {
             await _googleOAuth.DisconnectAndRevokeAsync();
             await RefreshGoogleStatusAsync();
-            _notifications.Show("Google disconnected", "Google tokens revoked and removed from local secure storage. Imported datasets remain available offline.");
+            _notifications.Show("Google disconnected", "Local Google tokens were removed and remote revocation was requested. If Google was unreachable, review app access in your Google account. Imported datasets remain available offline.");
         }, "Disconnecting Google…", "Could not disconnect Google account.", _logger);
     }
 
@@ -888,7 +890,7 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
         }, "Inspecting Google Form structure and responses…", "Could not inspect Google Form.", _logger);
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanConfirmGoogleFormImport))]
     private async Task CommitGoogleFormImportAsync()
     {
         if (!_loadedWorkspaceId.HasValue || PendingGoogleFormPreview is null || IsWorkspaceArchived) return;
@@ -1333,6 +1335,8 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
         _importCts?.Dispose();
         _questionnaireGenerationCancellation?.Cancel();
         _questionnaireGenerationCancellation?.Dispose();
+        _googleCollectionCancellation?.Cancel();
+        _googleCollectionCancellation?.Dispose();
         _workspaceContext.Changed -= OnWorkspaceContextChanged;
     }
 }

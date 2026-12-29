@@ -1,0 +1,17 @@
+Feature,Status,MeaningAndLimits
+Short/long text,Supported,paragraph flag; 4000-character canonical storage boundary disclosed; overflow quarantined privately
+Single choice,Supported,RADIO; exact ordered options/Other and supported forward routes
+Multiple selection,Supported,CHECKBOX; selection-count rules blocked if REST cannot preserve
+Dropdown,Supported with restrictions,DROP_DOWN; Other/routing conversions blocked
+Numeric,Blocked,Arbitrary numeric constraints cannot be faithfully enforced by this REST model
+Date,Supported,Year retained; no time invented
+Likert/rating,Supported with warning,Explicit labeled ordered choices; acknowledge presentation decision
+Single/multiple choice grid,Supported,"Row identities, ordered columns and per-row required preserved"
+Ranking,Blocked,No silent conversion to single-choice or scalar analysis
+Sections/consent/forward branches,Supported with validation,Google-assigned section identities resolved in guarded second pass
+Text/numeric/selection validation,Blocked when unrepresentable,No silent loss of measurement constraints
+Closing message,Explicit alternative only,Acknowledged final pre-submit instruction; not claimed as confirmation screen
+Email collection,Supported with privacy warning,Explicit collection setting; account/domain restrictions require live setup/review
+Native Sheets destination,Verify existing / optional setup,Forms linkedSheetId output-only; reviewed Apps Script text not executed
+Independent Sheets mirror,Supported,App-owned private sheet; append-only response-version events using RAW
+Existing spreadsheet,Read-only,Retained worksheet/header mapping wizard; no unrelated data overwrite

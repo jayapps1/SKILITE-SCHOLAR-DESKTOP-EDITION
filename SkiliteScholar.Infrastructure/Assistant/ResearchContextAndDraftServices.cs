@@ -160,6 +160,7 @@ public sealed class ResearchContextService(
             sb.AppendLine($"[Questionnaires & Datasets · {qSummaries.Count} instrument(s) · Metadata Only (Raw Responses Protected)]");
             foreach (var q in qSummaries)
             {
+                sb.AppendLine("    " + q.CollectionLifecycleSummary);
                 sb.AppendLine($"  • {q.Title} (Rev {q.DatasetRevision}, {q.QuestionCount} questions, {q.RespondentCount} responses, {q.SourceType})");
                 sb.AppendLine(q.IsInstrumentApproved ? "    Instrument approved locally; administration and ethics approval require separate evidence."
                     : "    Dataset metadata only; local instrument approval is not recorded.");

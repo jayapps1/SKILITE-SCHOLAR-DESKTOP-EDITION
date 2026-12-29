@@ -8,7 +8,9 @@ public enum GoogleScopeSelection
     None = 0,
     FormsReadOnly = 1,
     SheetsReadOnly = 2,
-    FormsAndSheets = FormsReadOnly | SheetsReadOnly
+    FormsAndSheets = FormsReadOnly | SheetsReadOnly,
+    /// <summary>Explicit opt-in for files created by or individually opened with this desktop client.</summary>
+    AppCreatedFiles = 4
 }
 
 public static class GoogleOAuthScopes
@@ -16,6 +18,7 @@ public static class GoogleOAuthScopes
     public const string FormsBodyReadOnly = "https://www.googleapis.com/auth/forms.body.readonly";
     public const string FormsResponsesReadOnly = "https://www.googleapis.com/auth/forms.responses.readonly";
     public const string SpreadsheetsReadOnly = "https://www.googleapis.com/auth/spreadsheets.readonly";
+    public const string DriveFile = "https://www.googleapis.com/auth/drive.file";
     public const string OpenId = "openid";
     public const string Email = "email";
 
@@ -31,7 +34,19 @@ public static class GoogleOAuthScopes
         {
             scopes.Add(SpreadsheetsReadOnly);
         }
+        if (selection.HasFlag(GoogleScopeSelection.AppCreatedFiles)) scopes.Add(DriveFile);
         return scopes;
+    }
+
+    /// <summary>
+    /// drive.file covers documented Forms/Sheets operations only on files authorised to this app.
+    /// The resource endpoint still decides access; this never grants account-wide file access.
+    /// </summary>
+    public static bool Covers(IEnumerable<string> grantedScopes, string requiredScope)
+    {
+        var granted = grantedScopes.ToHashSet(StringComparer.Ordinal);
+        if (granted.Contains(requiredScope)) return true;
+        return granted.Contains(DriveFile) && requiredScope is FormsBodyReadOnly or FormsResponsesReadOnly or SpreadsheetsReadOnly;
     }
 }
 
@@ -266,14 +281,11 @@ public sealed record GoogleConnectionStatusDto(
     GoogleConnectionDiagnosticsDto? Diagnostics = null)
 {
     public bool IsFormsAuthorized =>
-        IsConnected &&
-        GrantedScopes.Any(s =>
-            s.Equals(GoogleOAuthScopes.FormsBodyReadOnly, StringComparison.OrdinalIgnoreCase) ||
-            s.Equals(GoogleOAuthScopes.FormsResponsesReadOnly, StringComparison.OrdinalIgnoreCase));
+        IsConnected && GoogleOAuthScopes.Covers(GrantedScopes, GoogleOAuthScopes.FormsBodyReadOnly)
+        && GoogleOAuthScopes.Covers(GrantedScopes, GoogleOAuthScopes.FormsResponsesReadOnly);
 
     public bool IsSheetsAuthorized =>
-        IsConnected &&
-        GrantedScopes.Any(s => s.Equals(GoogleOAuthScopes.SpreadsheetsReadOnly, StringComparison.OrdinalIgnoreCase));
+        IsConnected && GoogleOAuthScopes.Covers(GrantedScopes, GoogleOAuthScopes.SpreadsheetsReadOnly);
 }
 
 public sealed record GoogleConnectionTestResult(

@@ -1,0 +1,23 @@
+{
+  "mockedGoogle": true,
+  "durableSqliteReceipts": true,
+  "verified": [
+    "one external create for double-click and distinct concurrent intents",
+    "lost create response remains uncertain without blind retry",
+    "exact app recovery marker locates the existing resource",
+    "known form ID retained before later failures",
+    "structure readback required before opening collection",
+    "explicitly rejected create supports reviewed retry",
+    "batch receipt reload after service recreation",
+    "completed instruments retained during failed-only corrected retry",
+    "mirror lost-append reconciliation prevents duplicate event rows",
+    "external conflict reviewed with original/local/external snapshots",
+    "separate verified form retains old closed source and historical responses"
+  ],
+  "notClaimed": [
+    "live crash/power-loss testing",
+    "automatic resolution of zero/multiple recovery-marker matches",
+    "automatic destructive external rollback",
+    "automatic adoption of incompatible Google edits"
+  ]
+}

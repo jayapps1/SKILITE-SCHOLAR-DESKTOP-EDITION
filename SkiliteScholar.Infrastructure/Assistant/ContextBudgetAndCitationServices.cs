@@ -232,6 +232,7 @@ public sealed class ResearchPromptBuilder(IContextBudgetService budgetService) :
             usr.AppendLine("Privacy Notice: Only aggregate metadata, variable definitions, response counts, and confirmed objective mappings are supplied. Raw respondent rows are withheld and no statistical results have been executed unless explicitly provided.");
             foreach (var q in qSummaries)
             {
+                usr.AppendLine(q.CollectionLifecycleSummary);
                 usr.AppendLine($"Population: {q.Population}; purpose: {q.Purpose}. " + (q.IsSimulated ? "SIMULATED TEST DATA - NOT FOR EMPIRICAL SUBMISSION" : "Dataset metadata does not establish completed analysis."));
                 usr.AppendLine(q.IsInstrumentApproved ? "Instrument approved locally; this does not constitute institutional ethics approval or establish that this revision was administered."
                     : "Imported response dataset metadata; local instrument approval is not recorded. Do not describe this as an approved or newly administered instrument.");

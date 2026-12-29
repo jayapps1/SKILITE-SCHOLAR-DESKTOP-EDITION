@@ -47,7 +47,10 @@ public sealed partial class QuestionnaireWorkbenchService(
                 q.Questions.Count(qn => qn.Mappings.Any()),
                 q.OriginalSourceFileName,
                 q.CreatedUtc,
-                q.UpdatedUtc) { TargetPopulation = q.TargetPopulation, ResearchPurpose = q.ResearchPurpose, IsSimulated = q.IsSimulated, InstrumentReviewState = q.InstrumentApprovalState })
+                q.UpdatedUtc) { TargetPopulation = q.TargetPopulation, ResearchPurpose = q.ResearchPurpose, IsSimulated = q.IsSimulated, InstrumentReviewState = q.InstrumentApprovalState,
+                    HasGoogleCollection = db.GoogleQuestionnairePublications.Any(p => p.QuestionnaireId == q.Id && p.ResearcherId == researcherId
+                        && p.WorkspaceId == workspaceId && p.PublicationState != GooglePublicationState.Disconnected
+                        && (p.PublicationState != GooglePublicationState.Failed || p.ExternalFormId != null)) })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
     }
@@ -406,6 +409,14 @@ public sealed partial class QuestionnaireWorkbenchService(
 
         var questionsById = entity.Questions.ToDictionary(q => q.Id);
         var existingById = entity.Respondents.ToDictionary(r => r.Id);
+        var publications = await db.GoogleQuestionnairePublications.AsNoTracking().Where(p => p.QuestionnaireId == entity.Id
+            && p.ResearcherId == researcherId && p.PublicationState != GooglePublicationState.Disconnected
+            && (p.PublicationState != GooglePublicationState.Failed || p.ExternalFormId != null)).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var externalCollection = publications.Count > 0 || entity.SourceType is DatasetSourceType.GoogleForms or DatasetSourceType.GoogleSheets
+            || entity.Respondents.Any(r => !string.IsNullOrWhiteSpace(r.ExternalResponseId));
+        var mixedApproved = publications.Any(p => p.MixedCollectionApproved && !string.IsNullOrWhiteSpace(p.MixedCollectionReason));
+        if (externalCollection && !mixedApproved && respondents.Any(r => !r.RespondentId.HasValue || !existingById.ContainsKey(r.RespondentId.Value)))
+            throw new InvalidOperationException("This is an external collection. Synchronize its source; new local respondents require explicit mixed-collection approval and a documented reason.");
         var usedCodes = entity.Respondents.Select(r => r.RespondentCode).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var nextSeq = entity.Respondents.Count + 1;
 
@@ -416,6 +427,9 @@ public sealed partial class QuestionnaireWorkbenchService(
             QuestionnaireRespondent respondent;
             if (req.RespondentId.HasValue && req.RespondentId.Value != Guid.Empty && existingById.TryGetValue(req.RespondentId.Value, out var existing))
             {
+                if (!string.IsNullOrWhiteSpace(existing.ExternalResponseId)
+                    && req.Answers.Any(a => a.RawValue != existing.Values.FirstOrDefault(v => v.QuestionId == a.QuestionId)?.RawValue))
+                    throw new InvalidOperationException("External raw answers are immutable through manual entry. Preserve them and edit the separate cleaned values for review.");
                 respondent = existing;
                 if (!string.IsNullOrWhiteSpace(req.RespondentCode))
                 {
@@ -546,6 +560,8 @@ public sealed partial class QuestionnaireWorkbenchService(
         var target = entity.Respondents.FirstOrDefault(r => r.Id == respondentId);
         if (target is not null)
         {
+            if (!string.IsNullOrWhiteSpace(target.ExternalResponseId) || !string.IsNullOrWhiteSpace(target.ExternalSourceResourceId))
+                throw new InvalidOperationException("External submissions are retained. Use the documented eligibility review action to exclude a response without deleting its raw data or source identity.");
             entity.Respondents.Remove(target);
             db.QuestionnaireRespondents.Remove(target);
             FlagPotentialDuplicateRespondents(entity);
@@ -670,6 +686,36 @@ public sealed partial class QuestionnaireWorkbenchService(
             .ToDictionaryAsync(x => x.QuestionnaireId, x => x.Count, cancellationToken)
             .ConfigureAwait(false);
 
+        var publicationMetadata = await db.GoogleQuestionnairePublications.AsNoTracking()
+            .Where(p => p.ResearcherId == researcherId && p.WorkspaceId == workspaceId && p.PublicationState == GooglePublicationState.Published)
+            .Select(p => new { p.QuestionnaireId, p.ExternalFormId, p.CollectionState, p.SynchronizationState, p.IsCurrent, p.PublishedUtc, p.LastReconciliationJson }).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var sourceCounts = await db.QuestionnaireRespondents.AsNoTracking().Where(r => r.Questionnaire!.WorkspaceId == workspaceId && r.Questionnaire.ResearcherId == researcherId)
+            .GroupBy(r => new { r.QuestionnaireId, r.ExternalSourceResourceId, HasExternalIdentity = r.ExternalResponseId != null })
+            .Select(g => new { g.Key.QuestionnaireId, g.Key.ExternalSourceResourceId, g.Key.HasExternalIdentity, Count = g.Count() })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        int? CurrentSourceCount(Guid questionnaireId)
+        {
+            var current = publicationMetadata.Where(p => p.QuestionnaireId == questionnaireId).OrderByDescending(p => p.IsCurrent).ThenByDescending(p => p.PublishedUtc).FirstOrDefault();
+            return current is null ? null : sourceCounts.Where(c => c.QuestionnaireId == questionnaireId && c.ExternalSourceResourceId == current.ExternalFormId).Sum(c => c.Count);
+        }
+        var analysisMetadata = await db.ResearchAnalysisRuns.AsNoTracking()
+            .Where(a => a.ResearcherId == researcherId && a.WorkspaceId == workspaceId)
+            .Select(a => new { a.QuestionnaireId, a.DatasetRevisionAtRun, a.Status }).ToListAsync(cancellationToken).ConfigureAwait(false);
+        int? ValidatedCount(ResearchQuestionnaire questionnaire)
+        {
+            var publication = publicationMetadata.Where(p => p.QuestionnaireId == questionnaire.Id).OrderByDescending(p => p.IsCurrent).ThenByDescending(p => p.PublishedUtc).FirstOrDefault();
+            var json = publication?.LastReconciliationJson;
+            if (publication?.SynchronizationState is not (GoogleSynchronizationState.UpToDate or GoogleSynchronizationState.ChangesDetected)) return null;
+            if (json is null) return null;
+            try
+            {
+                var summary = System.Text.Json.JsonSerializer.Deserialize<GoogleResponseReconciliation>(json,
+                    new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+                return summary?.DatasetRevision == questionnaire.DatasetRevision ? summary.AvailableForAnalysis : null;
+            }
+            catch (System.Text.Json.JsonException) { return null; }
+        }
+
         // A response-free unapproved draft is not authoritative Writer input. Legacy imported
         // datasets remain identifiable as dataset metadata, independently of instrument approval.
         return questionnaires.Where(q => q.Status != QuestionnaireStatus.Archived &&
@@ -693,7 +739,17 @@ public sealed partial class QuestionnaireWorkbenchService(
                     qn.MappingStatus is QuestionnaireMappingStatus.Approved or QuestionnaireMappingStatus.Manual ? qn.Mappings.FirstOrDefault(m => m.TemplateSectionId.HasValue)?.TemplateSectionId : null))
                 .ToList(),
             LastSyncedUtc: q.LastSyncedUtc,
-            SyncStatus: q.LastSyncStatus) { IsSimulated = QuestionnaireClassification.IsSimulated(q), Population = q.TargetPopulation, Purpose = q.ResearchPurpose, InstrumentReviewState = q.InstrumentApprovalState }).ToList();
+            SyncStatus: q.LastSyncStatus) { IsSimulated = QuestionnaireClassification.IsSimulated(q), Population = q.TargetPopulation, Purpose = q.ResearchPurpose, InstrumentReviewState = q.InstrumentApprovalState,
+                VerifiedPublicationCount = publicationMetadata.Count(p => p.QuestionnaireId == q.Id),
+                RecordedCollectionState = publicationMetadata.Where(p => p.QuestionnaireId == q.Id).OrderByDescending(p => p.IsCurrent).ThenByDescending(p => p.PublishedUtc).FirstOrDefault()?.CollectionState,
+                RecordedSynchronizationState = publicationMetadata.Where(p => p.QuestionnaireId == q.Id).OrderByDescending(p => p.IsCurrent).ThenByDescending(p => p.PublishedUtc).FirstOrDefault()?.SynchronizationState,
+                CurrentValidatedResponseCount = ValidatedCount(q),
+                CurrentPublicationResponseCount = CurrentSourceCount(q.Id),
+                OtherOrLocalSourceResponseCount = Math.Max(0, respCounts.GetValueOrDefault(q.Id) - (CurrentSourceCount(q.Id) ?? 0)),
+                UnverifiedLegacyProvenanceCount = sourceCounts.Where(c => c.QuestionnaireId == q.Id && c.ExternalSourceResourceId == null && c.HasExternalIdentity).Sum(c => c.Count),
+                CurrentAnalysisCount = analysisMetadata.Count(a => a.QuestionnaireId == q.Id && a.DatasetRevisionAtRun == q.DatasetRevision && a.Status != Domain.Analysis.AnalysisFindingStatus.Recommendation),
+                CurrentApprovedFindingCount = analysisMetadata.Count(a => a.QuestionnaireId == q.Id && a.DatasetRevisionAtRun == q.DatasetRevision && a.Status == Domain.Analysis.AnalysisFindingStatus.ApprovedFinding),
+                StaleAnalysisCount = analysisMetadata.Count(a => a.QuestionnaireId == q.Id && a.DatasetRevisionAtRun != q.DatasetRevision && a.Status != Domain.Analysis.AnalysisFindingStatus.Recommendation) }).ToList();
     }
 
     internal static (string? CleanedValue, bool IsMissing, string? Warning) ValidateAndCleanValue(
@@ -777,6 +833,13 @@ public sealed partial class QuestionnaireWorkbenchService(
 
         foreach (var r in entity.Respondents)
         {
+            if (!string.IsNullOrWhiteSpace(r.ExternalSourceResourceId) && !string.IsNullOrWhiteSpace(r.ExternalResponseId))
+            {
+                // Distinct authoritative source IDs are independent submissions even when all answers coincide.
+                // Identity duplicates are handled by the unique source/response key during synchronisation.
+                r.IsPotentialDuplicate = false;
+                continue;
+            }
             var valMap = r.Values.ToDictionary(v => v.QuestionId, v => (v.CleanedValue ?? v.RawValue ?? string.Empty).Trim());
             var nonEmpty = orderedQuestionIds.Count(id => valMap.TryGetValue(id, out var v) && !string.IsNullOrWhiteSpace(v));
             if (nonEmpty == 0)
@@ -901,7 +964,8 @@ public sealed partial class QuestionnaireWorkbenchService(
                         values.Add(new(Guid.Empty, item.Id, null, null, false, null) { Disposition = disposition });
                 }
                 return new QuestionnaireRespondentDto(r.Id, r.RespondentCode, r.SubmittedTimestampUtc, r.SourceRowNumber, r.IsPotentialDuplicate,
-                    values, r.CreatedUtc, r.UpdatedUtc, r.ExternalResponseId, r.ContributorLabel, r.IsRemoteDeletedPendingReview);
+                    values, r.CreatedUtc, r.UpdatedUtc, r.ExternalResponseId, r.ContributorLabel, r.IsRemoteDeletedPendingReview)
+                { ExternalSourceResourceId = r.ExternalSourceResourceId, ParticipationState = r.ParticipationState };
             }).ToList();
 
         var revisions = entity.Revisions

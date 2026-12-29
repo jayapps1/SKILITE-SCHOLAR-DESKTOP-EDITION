@@ -1,0 +1,14 @@
+Capability,Operation,Scope,ImplementationDecision,OfficialSource
+Create form,POST /v1/forms?unpublished=true,drive.file,Supported: title/document title first; explicit publication later,https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/create
+Edit structure,POST /v1/forms/{id}:batchUpdate,drive.file or forms.body,Use writeControl and verify complete structure,https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/batchUpdate
+Publish/close,POST /v1/forms/{id}:setPublishSettings,drive.file,Supported on forms with publishSettings; verify returned state,https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/setPublishSettings
+Response pages,GET /v1/forms/{id}/responses,drive.file or forms.responses.readonly,Page all results; timestamp >= cursor overlaps; total Google UI count unavailable,https://developers.google.com/workspace/forms/api/reference/rest/v1/forms.responses/list
+Native linked Sheet,GET form.linkedSheetId,read access,"Output-only; verify existing linkage, never claim REST assignment",https://developers.google.com/workspace/forms/api/reference/rest/v1/forms
+Text/choice/date/scale/grid/routing,Forms item model,drive.file,Schema-supported fields; preserve IDs/order and verify round trip,https://developers.google.com/workspace/forms/api/reference/rest/v1/forms
+Numeric/text/selection validation,Forms REST question model,N/A,General validation absent; block unverified conversions rather than weaken constraints,https://developers.google.com/workspace/forms/api/reference/rest/v1/forms
+Ranking,Forms REST question model,N/A,No faithful ordinary ranking representation; block silent single-choice conversion,https://developers.google.com/workspace/forms/api/reference/rest/v1/forms
+Confirmation text / sharing restrictions,Forms REST settings,N/A,Not exposed as general confirmation/sharing configuration; disclose limitations,https://developers.google.com/workspace/forms/api/reference/rest/v1/forms
+Create mirror Sheet,POST /v4/spreadsheets,drive.file or spreadsheets,"Independent mirror, not a native Forms destination",https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/create
+Installed OAuth,Authorization code / token refresh / revocation,openid email + selected resource scopes,PKCE and loopback; protect credentials per local researcher,https://developers.google.com/identity/protocols/oauth2/native-app
+Native destination via Apps Script,"Form.setDestination(SPREADSHEET,id)",Researcher-authorized Apps Script permissions,Optional reviewed setup; actual linkage must be read back; live acceptance pending,https://developers.google.com/apps-script/reference/forms/form
+Quota recovery,Bounded truncated exponential backoff,Existing resource permissions,Retry safe reads; writes require saved receipt reconciliation; never blindly retry resource creation,https://developers.google.com/workspace/sheets/api/limits

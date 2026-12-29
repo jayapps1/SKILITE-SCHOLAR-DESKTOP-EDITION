@@ -92,9 +92,11 @@ public sealed class QuestionnaireRespondentConfiguration : IEntityTypeConfigurat
         builder.Property(r => r.RespondentCode).HasMaxLength(QuestionnaireRespondent.MaxRespondentCodeLength).IsRequired();
         builder.Property(r => r.SourceMetadataJson).HasMaxLength(4000);
         builder.Property(r => r.ExternalResponseId).HasMaxLength(200);
+        builder.Property(r => r.ExternalSourceResourceId).HasMaxLength(256);
         builder.Property(r => r.ContributorLabel).HasMaxLength(160);
 
         builder.HasIndex(r => new { r.QuestionnaireId, r.RespondentCode }).IsUnique();
+        builder.HasIndex(r => new { r.QuestionnaireId, r.ExternalSourceResourceId, r.ExternalResponseId }).IsUnique();
         builder.HasOne(r => r.Questionnaire)
             .WithMany(q => q.Respondents)
             .HasForeignKey(r => r.QuestionnaireId)

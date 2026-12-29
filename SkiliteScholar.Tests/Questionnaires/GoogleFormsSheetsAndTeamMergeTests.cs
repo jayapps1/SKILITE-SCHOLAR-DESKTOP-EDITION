@@ -39,7 +39,7 @@ namespace SkiliteScholar.Tests.Questionnaires;
 /// - Separate questionnaire document extraction, column-to-question mapping suggestions, and multi-contributor team dataset merge
 /// - Offline access and PII-free AI Research Context integration.
 /// </summary>
-public sealed class GoogleFormsSheetsAndTeamMergeTests
+public sealed partial class GoogleFormsSheetsAndTeamMergeTests
 {
     private sealed class ControllableClock(DateTimeOffset initial) : TimeProvider
     {
@@ -197,7 +197,8 @@ public sealed class GoogleFormsSheetsAndTeamMergeTests
     [Fact]
     public async Task GoogleOAuth_StateValidation_EncryptedPersistence_Refresh_AndResearcherIsolation()
     {
-        // Tests 1 & 2: OAuth state validation, encrypted DPAPI persistence, token refresh, and isolation between local researchers.
+        // Protocol/store-boundary coverage uses the harness credential fake. Actual DPAPI
+        // persistence is verified separately by GoogleCredentialRefreshUsesRealDpapiPersistenceWithoutPlaintextOnDisk.
         Assert.True(GoogleOAuthService.ValidateOAuthState("abc123state", "abc123state"));
         Assert.False(GoogleOAuthService.ValidateOAuthState("abc123state", "tampered-state"));
         Assert.False(string.IsNullOrWhiteSpace(GoogleOAuthService.ComputeS256Challenge("test-verifier-1234567890")));
@@ -228,7 +229,7 @@ public sealed class GoogleFormsSheetsAndTeamMergeTests
         var oauthOpts = new GoogleOAuthOptions { ClientId = "test-desktop-client.apps.googleusercontent.com" };
         var oauth = new GoogleOAuthService(oauthOpts, h.CurrentUser, h.CredStore, oauthHttp, h.Clock, NullLogger<GoogleOAuthService>.Instance);
 
-        // Seed an expired access token with valid refresh token in encrypted DPAPI store for Researcher A.
+        // Seed an expired access token with valid refresh token in the harness store for Researcher A.
         var researcherAId = h.CurrentUser.ResearcherId!.Value;
         var expiredRecord = JsonSerializer.SerializeToUtf8Bytes(new
         {

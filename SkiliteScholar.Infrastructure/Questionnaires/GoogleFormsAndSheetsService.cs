@@ -31,7 +31,7 @@ public sealed partial class GoogleFormsAndSheetsService(
     TimeProvider timeProvider,
     ILogger<GoogleFormsAndSheetsService> logger,
     JavaIntegrationBackendOptions? javaBackendOptions = null,
-    GoogleOAuthOptions? directGoogleOptions = null) : IGoogleFormsAndSheetsService
+    GoogleOAuthOptions? directGoogleOptions = null) : IGoogleFormsAndSheetsService, IGoogleQuestionnaireCollectionService
 {
     private const string FormsApiBase = "https://forms.googleapis.com/v1/forms";
     private const string SheetsApiBase = "https://sheets.googleapis.com/v4/spreadsheets";
@@ -648,6 +648,24 @@ public sealed partial class GoogleFormsAndSheetsService(
         var questionnaire = await LoadQuestionnaireGraphAsync(db, workspaceId, researcherId, questionnaireId, cancellationToken).ConfigureAwait(false)
             ?? throw new UnauthorizedAccessException("Questionnaire not found or unauthorized.");
 
+        var publishedCollection = await db.GoogleQuestionnairePublications.AsNoTracking().Where(p => p.WorkspaceId == workspaceId
+            && p.ResearcherId == researcherId && p.QuestionnaireId == questionnaireId && p.IsCurrent && p.PublicationState == GooglePublicationState.Published)
+            .OrderByDescending(p => p.PublishedUtc).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        if (publishedCollection is not null)
+        {
+            var unavailableBefore = questionnaire.Respondents.Count(r => r.ExternalSourceResourceId == publishedCollection.ExternalFormId && r.IsRemoteDeletedPendingReview);
+            var result = await SynchronizeAsync(new(workspaceId, publishedCollection.Id, Guid.NewGuid(), forceFullReconciliation), cancellationToken).ConfigureAwait(false);
+            await using var current = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+            var revision = await current.ResearchQuestionnaires.Where(q => q.Id == questionnaireId && q.ResearcherId == researcherId && q.WorkspaceId == workspaceId)
+                .Select(q => new { q.DatasetRevision, Count = q.Respondents.Count }).SingleAsync(cancellationToken).ConfigureAwait(false);
+            var conflict = await current.GoogleQuestionnairePublications.AnyAsync(p => p.Id == publishedCollection.Id && p.ResearcherId == researcherId
+                && p.SynchronizationState == GoogleSynchronizationState.Conflict, cancellationToken).ConfigureAwait(false);
+            CheckCollectionActor(researcherId);
+            return new(result.Succeeded, questionnaireId, revision.DatasetRevision, result.Added, result.Updated, result.PreservedOverrides,
+                Math.Max(0, result.Reconciliation.UnavailableRemotely - unavailableBefore), revision.Count, conflict, result.Reconciliation.Explanations,
+                result.Succeeded ? null : result.Message, timeProvider.GetUtcNow().UtcDateTime);
+        }
+
         if (string.IsNullOrWhiteSpace(questionnaire.ExternalResourceId) ||
             questionnaire.SourceType is not (DatasetSourceType.GoogleForms or DatasetSourceType.GoogleSheets))
         {
@@ -672,8 +690,14 @@ public sealed partial class GoogleFormsAndSheetsService(
         catch (Exception ex)
         {
             var friendly = FormatFriendlyGoogleError(ex, questionnaire.SourceType == DatasetSourceType.GoogleForms ? "Google Forms" : "Google Sheets");
-            questionnaire.LastSyncStatus = "Error";
-            questionnaire.LastSyncError = Truncate(friendly, 600);
+            // A rolled-back transaction may still have pending tracked entities. Never save
+            // that failed batch while attempting to record its diagnostic status.
+            db.ChangeTracker.Clear();
+            CheckCollectionActor(researcherId);
+            var failed = await db.ResearchQuestionnaires.SingleAsync(q => q.Id == questionnaireId && q.ResearcherId == researcherId
+                && q.WorkspaceId == workspaceId, CancellationToken.None).ConfigureAwait(false);
+            failed.LastSyncStatus = "Error";
+            failed.LastSyncError = Truncate(friendly, 600);
             await db.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
 
             return new ResponseSyncOutcome(false, questionnaireId, questionnaire.DatasetRevision, 0, 0, 0, 0,
@@ -688,9 +712,17 @@ public sealed partial class GoogleFormsAndSheetsService(
         CancellationToken ct)
     {
         var token = await googleOAuth.GetValidAccessTokenAsync(GoogleScopeSelection.FormsReadOnly, ct).ConfigureAwait(false);
-        var remoteResponses = UseJavaBackendProxy
-            ? (await FetchFormPayloadAsync(questionnaire.ExternalResourceId!, token, ct).ConfigureAwait(false)).Responses
-            : await FetchAllFormResponsesAsync(questionnaire.ExternalResourceId!, token, ct).ConfigureAwait(false);
+        var payload = await FetchFormPayloadAsync(questionnaire.ExternalResourceId!, token, ct).ConfigureAwait(false);
+        var remoteResponses = payload.Responses;
+        foreach (var item in questionnaire.Questions.Where(q => !string.IsNullOrWhiteSpace(q.ExternalQuestionId)))
+        {
+            var remote = payload.Questions.SingleOrDefault(q => q.ExternalQuestionId == item.ExternalQuestionId);
+            if (remote is null || QuestionnaireClassification.Label(remote.QuestionText) != QuestionnaireClassification.Label(item.QuestionText)
+                || remote.MappedQuestionType != item.QuestionType
+                || !remote.OptionLabels.SequenceEqual(item.Options.OrderBy(o => o.DisplayOrder).Select(o => o.Label)))
+                throw new InvalidOperationException("The external definition differs from the connected question mapping. Review its structure before importing more responses.");
+        }
+        CheckCollectionActor(questionnaire.ResearcherId);
 
         var questionMap = questionnaire.Questions
             .Where(q => !string.IsNullOrWhiteSpace(q.ExternalQuestionId))
@@ -704,7 +736,8 @@ public sealed partial class GoogleFormsAndSheetsService(
         // Full reconciliation: flag locally stored Google responses that disappeared remotely (NEVER silently delete!).
         var remoteIdSet = remoteResponses.Select(r => r.ExternalResponseId).Where(id => !string.IsNullOrWhiteSpace(id)).ToHashSet(StringComparer.Ordinal);
         var flaggedDeleted = 0;
-        foreach (var local in questionnaire.Respondents.Where(r => !string.IsNullOrWhiteSpace(r.ExternalResponseId)))
+        foreach (var local in questionnaire.Respondents.Where(r => !string.IsNullOrWhiteSpace(r.ExternalResponseId)
+            && r.ExternalSourceResourceId == questionnaire.ExternalResourceId))
         {
             var missingRemotely = !remoteIdSet.Contains(local.ExternalResponseId!);
             if (missingRemotely && !local.IsRemoteDeletedPendingReview)
@@ -883,8 +916,14 @@ public sealed partial class GoogleFormsAndSheetsService(
         string? contributorLabel,
         DateTime utcNow)
     {
+        var sourceId = questionnaire.ExternalResourceId;
+        var imports = questionnaire.Revisions.Where(r => r.ImportedRowCount > 0).ToArray();
+        var legacySourceUnambiguous = imports.Length > 0 && imports.All(r => r.ExternalResourceId == sourceId && r.SourceType == questionnaire.SourceType);
+        if (legacySourceUnambiguous)
+            foreach (var legacy in questionnaire.Respondents.Where(r => r.ExternalSourceResourceId is null && r.ExternalResponseId is not null))
+                legacy.ExternalSourceResourceId = sourceId;
         var existingByExtId = questionnaire.Respondents
-            .Where(r => !string.IsNullOrWhiteSpace(r.ExternalResponseId))
+            .Where(r => !string.IsNullOrWhiteSpace(r.ExternalResponseId) && r.ExternalSourceResourceId == sourceId)
             .ToDictionary(r => r.ExternalResponseId!, StringComparer.Ordinal);
         var usedCodes = questionnaire.Respondents.Select(r => r.RespondentCode).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var nextSeq = questionnaire.Respondents.Count + 1;
@@ -896,6 +935,8 @@ public sealed partial class GoogleFormsAndSheetsService(
 
         foreach (var remote in remoteResponses)
         {
+            if (questionnaire.Respondents.Any(r => r.ExternalSourceResourceId is null && r.ExternalResponseId == remote.ExternalResponseId))
+                throw new InvalidOperationException("Legacy response provenance is ambiguous across imports. Review source identities before reconciliation; existing rows were retained.");
             QuestionnaireRespondent? respondent = null;
             var isUpdate = !string.IsNullOrWhiteSpace(remote.ExternalResponseId) &&
                            existingByExtId.TryGetValue(remote.ExternalResponseId!, out respondent);
@@ -911,6 +952,7 @@ public sealed partial class GoogleFormsAndSheetsService(
                     QuestionnaireId = questionnaire.Id,
                     RespondentCode = code,
                     ExternalResponseId = remote.ExternalResponseId,
+                    ExternalSourceResourceId = sourceId,
                     SubmittedTimestampUtc = remote.SubmittedUtc ?? utcNow,
                     ExternalLastSubmittedUtc = remote.SubmittedUtc,
                     ContributorLabel = Truncate(contributorLabel, 160),
@@ -919,6 +961,16 @@ public sealed partial class GoogleFormsAndSheetsService(
                 };
                 questionnaire.Respondents.Add(respondent);
                 db.QuestionnaireRespondents.Add(respondent);
+                var revisionNumber = questionnaire.DatasetRevision + 1;
+                var instrument = db.QuestionnaireInstrumentRevisions.Local.FirstOrDefault(r => r.QuestionnaireId == questionnaire.Id && r.RevisionNumber == revisionNumber)
+                    ?? db.QuestionnaireInstrumentRevisions.FirstOrDefault(r => r.QuestionnaireId == questionnaire.Id && r.RevisionNumber == revisionNumber);
+                if (instrument is null)
+                {
+                    instrument = QuestionnaireWorkbenchService.CaptureInstrument(questionnaire, questionnaire.ResearcherId,
+                        "Connected external collection structure for newly retrieved responses", utcNow, revisionNumber);
+                    db.QuestionnaireInstrumentRevisions.Add(instrument);
+                }
+                respondent.InstrumentRevisionId = instrument.Id;
                 if (!string.IsNullOrWhiteSpace(remote.ExternalResponseId))
                 {
                     existingByExtId[remote.ExternalResponseId!] = respondent;
@@ -927,12 +979,17 @@ public sealed partial class GoogleFormsAndSheetsService(
             }
 
             var existingValsByQ = respondent.Values.ToDictionary(v => v.QuestionId);
+            var priorValues = System.Text.Json.JsonSerializer.Serialize(new { respondent.Id, respondent.ExternalResponseId,
+                respondent.ExternalSourceResourceId, respondent.ExternalLastSubmittedUtc,
+                Values = respondent.Values.Select(v => new { v.QuestionId, v.RawValue, v.CleanedValue, v.HasUserCleanedOverride, v.SyncConflictNote }) });
             var anyCellChanged = false;
 
             foreach (var (extQKey, question) in questionMap)
             {
                 remote.AnswersByQuestionKey.TryGetValue(extQKey, out var rawAnswer);
-                var rawTrimmed = Truncate(rawAnswer, QuestionnaireResponseValue.MaxValueLength);
+                if (rawAnswer?.Length > QuestionnaireResponseValue.MaxValueLength)
+                    throw new InvalidOperationException("An external answer exceeds supported canonical storage. No partial batch or truncated value was accepted; review the source or use the publication collection's quarantine workflow.");
+                var rawTrimmed = rawAnswer;
                 var (cleaned, isMissing, warn) = QuestionnaireWorkbenchService.ValidateAndCleanValue(question, rawTrimmed, null);
                 if (!string.IsNullOrWhiteSpace(warn)) warningCount++;
 
@@ -949,7 +1006,7 @@ public sealed partial class GoogleFormsAndSheetsService(
                         if (existingVal.HasUserCleanedOverride)
                         {
                             // Protect researcher-cleaned value — never overwrite silently!
-                            existingVal.SyncConflictNote = $"Remote source changed to '{rawTrimmed ?? "(empty)"}' on {utcNow:yyyy-MM-dd}; researcher-cleaned value '{existingVal.CleanedValue}' was preserved.";
+                            existingVal.SyncConflictNote = $"Remote source changed on {utcNow:yyyy-MM-dd}; the separate researcher-cleaned value was preserved for review.";
                             protectedOverrides++;
                         }
                         else
@@ -982,6 +1039,12 @@ public sealed partial class GoogleFormsAndSheetsService(
                 respondent.UpdatedUtc = utcNow;
                 updated++;
             }
+            if (!isUpdate || anyCellChanged)
+                db.GoogleResponseRevisions.Add(new() { Id = Guid.NewGuid(), ResearcherId = questionnaire.ResearcherId, WorkspaceId = questionnaire.WorkspaceId,
+                    QuestionnaireId = questionnaire.Id, RespondentId = respondent.Id, ExternalResponseId = remote.ExternalResponseId, SourceResourceId = sourceId ?? "Legacy source unavailable",
+                    Reason = isUpdate ? "Prior connected-source response before update" : "Initial connected-source response", CreatedUtc = utcNow,
+                    SnapshotJson = System.Text.Json.JsonSerializer.Serialize(new { Previous = isUpdate ? priorValues : null,
+                        Incoming = questionMap.Keys.ToDictionary(key => key, key => remote.AnswersByQuestionKey.GetValueOrDefault(key)) }) });
         }
 
         return (added, updated, protectedOverrides, warningCount);
@@ -1301,6 +1364,7 @@ public sealed partial class GoogleFormsAndSheetsService(
         var all = new List<RemoteResponseRecord>();
         string? pageToken = null;
         var pageSafety = 0;
+        var seenPageTokens = new HashSet<string>(StringComparer.Ordinal);
 
         do
         {
@@ -1322,6 +1386,8 @@ public sealed partial class GoogleFormsAndSheetsService(
 
             pageToken = root.TryGetProperty("nextPageToken", out var npt) ? npt.GetString() : null;
             pageSafety++;
+            if (!string.IsNullOrWhiteSpace(pageToken) && (!seenPageTokens.Add(pageToken) || pageSafety >= 200))
+                throw new InvalidOperationException("Google response pagination did not complete safely. No partial response reconciliation was accepted.");
         }
         while (!string.IsNullOrWhiteSpace(pageToken) && pageSafety < 200);
 
@@ -1354,7 +1420,7 @@ public sealed partial class GoogleFormsAndSheetsService(
                     {
                         var vals = arr.EnumerateArray()
                             .Select(a => a.TryGetProperty("value", out var v) ? v.GetString() : null)
-                            .Where(s => !string.IsNullOrWhiteSpace(s))
+                            .Where(s => s is not null)
                             .ToList();
                         answers[qId] = vals.Count == 0 ? null : string.Join("; ", vals);
                     }
@@ -1440,7 +1506,8 @@ public sealed partial class GoogleFormsAndSheetsService(
 
         if (resp.IsSuccessStatusCode) return body;
 
-        var backendMsg = TryExtractBackendErrorMessage(body);
+        // Provider/back-end bodies can echo user data or credentials; diagnostics use status-specific fixed text.
+        string? backendMsg = null;
         throw resp.StatusCode switch
         {
             HttpStatusCode.Unauthorized => new UnauthorizedAccessException(backendMsg ?? "Google access token expired or was revoked. Please sign in with Google again."),

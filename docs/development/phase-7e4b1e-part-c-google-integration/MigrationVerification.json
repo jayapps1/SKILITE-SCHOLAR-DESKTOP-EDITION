@@ -1,0 +1,21 @@
+{
+  "migration": "20261229210819_GoogleCollectionLifecycle",
+  "additive": true,
+  "newTables": [
+    "GoogleQuestionnairePublications",
+    "GoogleCollectionOperations",
+    "GoogleResponseRevisions",
+    "GoogleCollectionConflicts",
+    "GooglePublicationBatchReceipts"
+  ],
+  "respondentAdditions": [
+    "ExternalSourceResourceId (nullable)",
+    "ParticipationState (default NotRecorded)"
+  ],
+  "regression": "T48_AdditiveUpgradePreservesPriorPlanMappingAndResponses_InFreshPreUpgradeFixture",
+  "historicalFixture": "Fresh isolated SQLite built with historical-shape raw SQL; original objectives, mappings and raw response values preserved; new tables empty and new columns default safely.",
+  "pendingModelChanges": false,
+  "modelCheckLogSha256": "388f8374f65a0fa9ed7c6cb381e8a97bd712a5db8219857e3c70ce4434ef5b88",
+  "researcherOrAcceptanceDatabasesMigrated": false,
+  "productionUpgradeAcceptance": "PENDING"
+}

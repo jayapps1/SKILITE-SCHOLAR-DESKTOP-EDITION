@@ -265,7 +265,7 @@ public static class DependencyInjection
             new HttpClient { Timeout = TimeSpan.FromSeconds(45) },
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<JavaBackedGoogleOAuthService>>()));
-        services.AddSingleton<IGoogleFormsAndSheetsService>(sp => new GoogleFormsAndSheetsService(
+        services.AddSingleton<GoogleFormsAndSheetsService>(sp => new GoogleFormsAndSheetsService(
             sp.GetRequiredService<IDbContextFactory<ScholarDbContext>>(),
             sp.GetRequiredService<ICurrentUserContext>(),
             sp.GetRequiredService<IWorkspaceService>(),
@@ -276,6 +276,9 @@ public static class DependencyInjection
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<GoogleFormsAndSheetsService>>(),
             sp.GetRequiredService<JavaIntegrationBackendOptions>(),
             sp.GetRequiredService<GoogleOAuthOptions>()));
+
+        services.AddSingleton<IGoogleFormsAndSheetsService>(sp => sp.GetRequiredService<GoogleFormsAndSheetsService>());
+        services.AddSingleton<IGoogleQuestionnaireCollectionService>(sp => sp.GetRequiredService<GoogleFormsAndSheetsService>());
 
         // Research Analysis Workspace (Deterministic Statistical Engine, Visualization & Report Integration)
         services.AddSingleton<IResearchAnalysisNavigationContext, ResearchAnalysisNavigationContext>();

@@ -652,7 +652,7 @@
                                                     <Button Style="{StaticResource Button.Secondary}" Content="View / Edit" Padding="8,4" Margin="6,0,0,0"
                                                             Command="{Binding DataContext.OpenQuestionnaireFromDashboardCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                             CommandParameter="{Binding}" />
-                                                    <Button Style="{StaticResource Button.Secondary}" Content="Enter Responses" Padding="8,4" Margin="6,0,0,0"
+                                                    <Button Style="{StaticResource Button.Secondary}" Content="{Binding ResponseActionLabel}" Padding="8,4" Margin="6,0,0,0"
                                                             Command="{Binding DataContext.EnterResponsesFromDashboardCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                             CommandParameter="{Binding}" />
                                                     <Button Style="{StaticResource Button.Secondary}" Content="Dataset" Padding="8,4" Margin="6,0,0,0"
@@ -677,13 +677,151 @@
                     <StackPanel Visibility="{Binding IsBuilderSubMode, Converter={StaticResource BoolToVisibility}}" IsEnabled="{Binding IsEditable}">
                         <WrapPanel Margin="0,0,0,12">
                             <Button Style="{StaticResource Button.Secondary}" Content="← Back to Questionnaires" Command="{Binding SelectQuestionnaireSubModeCommand}" CommandParameter="0" Margin="0,0,8,0" />
-                            <Button Style="{StaticResource Button.Secondary}" Content="Enter Responses" Command="{Binding SelectQuestionnaireSubModeCommand}" CommandParameter="2" Margin="0,0,8,0" />
+                            <Button Style="{StaticResource Button.Secondary}" Content="Responses" Command="{Binding SelectQuestionnaireSubModeCommand}" CommandParameter="2" Margin="0,0,8,0" />
                             <Button Style="{StaticResource Button.Primary}" Content="Refresh Responses" Command="{Binding RefreshConnectedResponsesCommand}"
                                     Visibility="{Binding CanRefreshConnectedResponses, Converter={StaticResource BoolToVisibility}}" Margin="0,0,8,0" />
                             <Button Style="{StaticResource Button.Secondary}" Content="Archive Questionnaire (retain data)" Command="{Binding DeleteQuestionnaireCommand}" ToolTip="Retains responses, mappings and findings. Archived questionnaire evidence is excluded from Writer retrieval." />
                             <Button Style="{StaticResource Button.Secondary}" Content="Restore Archived Questionnaire" Command="{Binding RestoreQuestionnaireCommand}" />
                         </WrapPanel>
 
+                        <Expander Header="Google publication and collection" Margin="0,0,0,16">
+                            <StackPanel Margin="12">
+                                <TextBlock Text="Publish the saved, locally approved instrument. Publication does not grant institutional ethics approval or certify Google sharing/access settings." TextWrapping="Wrap" Margin="0,0,0,8" />
+                                <CheckBox Content="I approve requesting Google access to app-created files for publishing and spreadsheet mirrors, alongside read-only imports."
+                                          IsChecked="{Binding GoogleCollectionPermissionConsent}" Margin="0,0,0,6" />
+                                <Button Content="Connect Google for publication" Command="{Binding AuthorizeGoogleCollectionPermissionsCommand}" HorizontalAlignment="Left" Margin="0,0,0,10" />
+                                <CheckBox Content="Require an explicit consent gate and refusal exit" IsChecked="{Binding GoogleRequireConsent}" />
+                                <TextBox Text="{Binding GoogleConsentExceptionReason, UpdateSourceTrigger=PropertyChanged}" ToolTip="Researcher justification if no explicit consent gate is required. This is not institutional approval." Margin="0,4,0,6" />
+                                <CheckBox Content="Collect respondent-entered email (requires privacy review)" IsChecked="{Binding GoogleCollectEmail}" />
+                                <CheckBox Content="Accept new responses after verified publication" IsChecked="{Binding GoogleAcceptResponses}" />
+                                <CheckBox Content="Place the closing statement before submission; it will not be Google's confirmation message" IsChecked="{Binding GoogleClosingBeforeSubmission}" />
+                                <CheckBox Content="Approve mixed local and external collection for this instrument" IsChecked="{Binding GoogleMixedCollectionApproved}" />
+                                <TextBox Text="{Binding GoogleMixedCollectionReason, UpdateSourceTrigger=PropertyChanged}" ToolTip="Document why mixed collection is appropriate. Sources and respondent identities remain separate." Margin="0,4,0,8" />
+                                <Button Content="Preview saved instrument and compatibility" Command="{Binding PreviewGooglePublicationCommand}" HorizontalAlignment="Left" Margin="0,0,0,8" />
+                                <TextBox Text="{Binding GooglePublicationPreview, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MaxHeight="280" VerticalScrollBarVisibility="Auto" />
+                                <ItemsControl ItemsSource="{Binding GooglePublicationWarnings}" Margin="0,8">
+                                    <ItemsControl.ItemTemplate><DataTemplate>
+                                        <CheckBox IsChecked="{Binding IsAcknowledged}" IsEnabled="{Binding RequiresAcknowledgement}" Margin="0,3">
+                                            <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+                                        </CheckBox>
+                                    </DataTemplate></ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBox Text="{Binding GooglePublicationJustification, UpdateSourceTrigger=PropertyChanged}" ToolTip="Researcher justification for the acknowledged publication warnings" Margin="0,0,0,6" />
+                                <CheckBox Content="I confirm this is an isolated simulated test publication, where applicable" IsChecked="{Binding SimulatedGooglePublicationConfirmed}" />
+                                <CheckBox Content="I authorize external Google changes for the selected reviewed action" IsChecked="{Binding ExternalGoogleActionsAuthorized}" Margin="0,6" />
+                                <WrapPanel Margin="0,0,0,8">
+                                    <Button Content="Publish reviewed questionnaire" Command="{Binding PublishReviewedGoogleQuestionnaireCommand}" Margin="0,0,8,0" />
+                                    <Button Content="Load local publication history" Command="{Binding LoadGoogleCollectionRecordsCommand}" Margin="0,0,8,0" />
+                                    <Button Content="Cancel current operation" Command="{Binding CancelGoogleCollectionOperationCommand}" />
+                                </WrapPanel>
+                                <ComboBox ItemsSource="{Binding GooglePublications}" SelectedItem="{Binding SelectedGooglePublication}" DisplayMemberPath="DisplayTitle" Margin="0,0,0,6" />
+                                <TextBlock Text="{Binding SelectedGooglePublication.DestinationAccount, StringFormat='Destination account: {0}'}" />
+                                <TextBlock Text="{Binding SelectedGooglePublication.PublicationLabel}" />
+                                <TextBlock Text="{Binding ActiveQuestionnaire.InstrumentApproval, StringFormat='Local instrument review: {0}'}" />
+                                <TextBlock Text="{Binding SelectedGooglePublication.CollectionLabel}" />
+                                <TextBlock Text="{Binding SelectedGooglePublication.SynchronizationLabel}" />
+                                <TextBlock Text="{Binding SelectedGooglePublication.SpreadsheetLabel}" />
+                                <TextBlock Text="{Binding GoogleCollectionAnalysisStage}" TextWrapping="Wrap" />
+                                <TextBox Text="{Binding SelectedGooglePublication.RespondentLink, Mode=OneWay}" IsReadOnly="True" ToolTip="Verified respondent link" Margin="0,6,0,3" />
+                                <TextBox Text="{Binding SelectedGooglePublication.EditorLink, Mode=OneWay}" IsReadOnly="True" ToolTip="Researcher editor link; do not distribute to respondents" Margin="0,0,0,6" />
+                                <TextBlock Text="{Binding GoogleCollectionCounts}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                                <CheckBox Content="Reconcile all response pages, including unavailable-response review flags" IsChecked="{Binding GoogleFullResponseReconciliation}" />
+                                <WrapPanel Margin="0,6,0,8">
+                                    <Button Content="Synchronize responses" Command="{Binding SyncSelectedGoogleCollectionCommand}" Margin="0,0,8,0" />
+                                    <Button Content="Refresh status / recover existing form" Command="{Binding ReconcileSelectedGooglePublicationCommand}" Margin="0,0,8,0" />
+                                    <Button Content="Open collection" Command="{Binding OpenSelectedGoogleCollectionCommand}" Margin="0,0,8,0" />
+                                    <Button Content="Close collection" Command="{Binding CloseSelectedGoogleCollectionCommand}" />
+                                </WrapPanel>
+                                <TextBlock Text="Native linked sheets are verified from Google Forms. Independent mirrors append response-version events to their own spreadsheet; their row counts can exceed distinct submissions. Existing sheets can also be verified read-only." TextWrapping="Wrap" Margin="0,0,0,6" />
+                                <ComboBox ItemsSource="{Binding GoogleSpreadsheetChoices}" SelectedItem="{Binding SelectedGoogleSpreadsheetMode}" />
+                                <TextBox Text="{Binding GoogleCollectionSpreadsheetId, UpdateSourceTrigger=PropertyChanged}" ToolTip="Authorised existing spreadsheet ID; leave blank to create or update this collection's dedicated independent mirror" Margin="0,6" />
+                                <Button Content="Verify connection / update independent mirror" Command="{Binding ConnectSelectedGoogleSpreadsheetCommand}" HorizontalAlignment="Left" Margin="0,0,0,8" />
+                                <Button Content="Prepare optional native-link setup script for review" Command="{Binding PrepareNativeGoogleSetupScriptCommand}" HorizontalAlignment="Left" Margin="0,0,0,6" />
+                                <TextBox Text="{Binding GoogleNativeSetupScript, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="200" VerticalScrollBarVisibility="Auto" Margin="0,0,0,8" />
+                                <Expander Header="Publish multiple independent questionnaires" Margin="0,0,0,8">
+                                    <StackPanel Margin="8">
+                                        <TextBlock Text="Use the publication options above, then review each instrument separately. Populations, purposes, response identities and forms remain independent. No respondent pooling is performed." TextWrapping="Wrap" Margin="0,0,0,6" />
+                                        <WrapPanel Margin="0,0,0,6">
+                                            <Button Content="Choose a new batch" Command="{Binding LoadGoogleBatchChoicesCommand}" Margin="0,0,8,0" />
+                                            <Button Content="Load saved batch progress" Command="{Binding LoadSavedGooglePublicationBatchesCommand}" />
+                                        </WrapPanel>
+                                        <ComboBox ItemsSource="{Binding SavedGooglePublicationBatches}" SelectedItem="{Binding SelectedGooglePublicationBatch}" DisplayMemberPath="DisplayLabel" Margin="0,0,0,6" />
+                                        <TextBlock Text="{Binding GoogleBatchSummary}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                                        <ItemsControl ItemsSource="{Binding GoogleBatchChoices}">
+                                            <ItemsControl.ItemTemplate><DataTemplate>
+                                                <Border Style="{StaticResource Card}" Margin="0,0,0,6">
+                                                    <StackPanel>
+                                                        <CheckBox IsChecked="{Binding IsSelected}"><TextBlock Text="{Binding Label}" TextWrapping="Wrap" /></CheckBox>
+                                                        <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Margin="0,4" />
+                                                        <TextBox Text="{Binding Preview, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="200" VerticalScrollBarVisibility="Auto" />
+                                                        <ItemsControl ItemsSource="{Binding Warnings}" Margin="0,4">
+                                                            <ItemsControl.ItemTemplate><DataTemplate>
+                                                                <CheckBox IsChecked="{Binding IsAcknowledged}" IsEnabled="{Binding RequiresAcknowledgement}"><TextBlock Text="{Binding Message}" TextWrapping="Wrap" /></CheckBox>
+                                                            </DataTemplate></ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate></ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <CheckBox Content="I authorize the selected, individually reviewed batch actions" IsChecked="{Binding ExternalGoogleActionsAuthorized}" Margin="0,6" />
+                                        <WrapPanel>
+                                            <Button Content="Preview selected instruments" Command="{Binding PreviewSelectedGoogleBatchCommand}" Margin="0,0,8,0" />
+                                            <Button Content="Publish reviewed new batch" Command="{Binding PublishReviewedGoogleBatchCommand}" Margin="0,0,8,0" />
+                                            <Button Content="Retry selected failed members" Command="{Binding ResumeFailedGoogleBatchCommand}" />
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </Expander>
+                                <TextBlock Text="{Binding GoogleCollectionMessage}" TextWrapping="Wrap" />
+                                <Expander Header="Private incoming-response review events" Margin="0,8">
+                                    <StackPanel Margin="8">
+                                        <TextBlock Text="Unidentified, conflicting or oversized payloads are retained locally for researcher review. Events can overlap retries and do not prove distinct respondents. Raw content is not sent to Writer, AI, logs or questionnaire exports. No replacement respondent is generated." TextWrapping="Wrap" Margin="0,0,0,6" />
+                                        <CheckBox Content="Include retained events subsequently matched to a canonical source response" IsChecked="{Binding IncludeHistoricalGoogleReviewEvents}" />
+                                        <WrapPanel Margin="0,6">
+                                            <Button Content="Load review-event metadata" Command="{Binding LoadGooglePrivateReviewRecordsCommand}" Margin="0,0,8,0" />
+                                            <Button Content="Previous page" Command="{Binding PreviousGooglePrivateReviewPageCommand}" Margin="0,0,8,0" />
+                                            <Button Content="Next page" Command="{Binding NextGooglePrivateReviewPageCommand}" />
+                                        </WrapPanel>
+                                        <ComboBox ItemsSource="{Binding GooglePrivateReviewRecords}" SelectedItem="{Binding SelectedGooglePrivateReview}" DisplayMemberPath="DisplayLabel" />
+                                        <Button Content="Read selected private payload locally" Command="{Binding ReadSelectedGooglePrivatePayloadCommand}" HorizontalAlignment="Left" Margin="0,6" />
+                                        <TextBox Text="{Binding GooglePrivateReviewPayload, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="280" VerticalScrollBarVisibility="Auto" />
+                                    </StackPanel>
+                                </Expander>
+                                <Expander Header="Review preserved local, published and external structures" Margin="0,8">
+                                    <StackPanel Margin="8">
+                                        <Button Content="Load preserved conflict comparisons" Command="{Binding LoadGoogleCollectionConflictsCommand}" HorizontalAlignment="Left" Margin="0,0,0,6" />
+                                        <ComboBox ItemsSource="{Binding GoogleCollectionConflicts}" SelectedItem="{Binding SelectedGoogleConflict}" DisplayMemberPath="DisplayLabel" />
+                                        <TextBlock Text="{Binding GoogleConflictImpact}" TextWrapping="Wrap" Margin="0,6" />
+                                        <controls:ResponsiveUniformGrid MinItemWidth="280" MaxColumns="3" Spacing="8">
+                                            <StackPanel><TextBlock Text="Local saved structure" /><TextBox Text="{Binding SelectedGoogleConflict.LocalPreview, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="260" VerticalScrollBarVisibility="Auto" /></StackPanel>
+                                            <StackPanel><TextBlock Text="Verified published structure" /><TextBox Text="{Binding SelectedGoogleConflict.PublishedPreview, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="260" VerticalScrollBarVisibility="Auto" /></StackPanel>
+                                            <StackPanel><TextBlock Text="Observed external structure" /><TextBox Text="{Binding SelectedGoogleConflict.ExternalPreview, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="260" VerticalScrollBarVisibility="Auto" /></StackPanel>
+                                        </controls:ResponsiveUniformGrid>
+                                        <ItemsControl ItemsSource="{Binding SelectedGoogleConflict.Changes}" Margin="0,6">
+                                            <ItemsControl.ItemTemplate><DataTemplate>
+                                                <StackPanel Margin="0,3">
+                                                    <TextBlock Text="{Binding Source}" /><TextBlock Text="{Binding Change}" />
+                                                    <TextBlock Text="{Binding Before}" TextWrapping="Wrap" /><TextBlock Text="{Binding After}" TextWrapping="Wrap" />
+                                                    <TextBlock Text="{Binding OptionsChanged, StringFormat=Options changed: {0}}" />
+                                                    <TextBlock Text="{Binding RoutingChanged, StringFormat=Routing/order changed: {0}}" />
+                                                    <TextBlock Text="{Binding ValidationChanged, StringFormat=Response rules changed: {0}}" />
+                                                </StackPanel>
+                                            </DataTemplate></ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <TextBlock Text="Restore and verify the original structure in Google, or publish a separate approved revision and explicitly close the old collection. Resolving a conflict never overwrites local wording or deletes historical responses." TextWrapping="Wrap" Margin="0,0,0,6" />
+                                        <ComboBox ItemsSource="{Binding GoogleConflictResolutionChoices}" DisplayMemberPath="Label" SelectedValuePath="Mode" SelectedValue="{Binding GoogleConflictResolutionMode}" />
+                                        <ComboBox ItemsSource="{Binding GooglePublications}" DisplayMemberPath="DisplayTitle" SelectedItem="{Binding SeparateGoogleConflictPublication}" ToolTip="Separate verified publication, used only for the historical-source resolution" Margin="0,6" />
+                                        <TextBox Text="{Binding GoogleConflictJustification, UpdateSourceTrigger=PropertyChanged}" ToolTip="Document the reviewed resolution and comparability decision" />
+                                        <CheckBox Content="I reviewed the exact local, published and external comparison and its historical response impact" IsChecked="{Binding GoogleConflictReviewConfirmed}" Margin="0,6" />
+                                        <Button Content="Verify and record reviewed resolution" Command="{Binding ResolveSelectedGoogleConflictCommand}" HorizontalAlignment="Left" />
+                                    </StackPanel>
+                                </Expander>
+                                <ItemsControl ItemsSource="{Binding GoogleCollectionHistory}" Margin="0,8,0,0">
+                                    <ItemsControl.ItemTemplate><DataTemplate>
+                                        <StackPanel Orientation="Horizontal"><TextBlock Text="{Binding Kind}" Margin="0,0,8,0" /><TextBlock Text="{Binding State}" Margin="0,0,8,0" /><TextBlock Text="{Binding SafeError}" TextWrapping="Wrap" /></StackPanel>
+                                    </DataTemplate></ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Expander>
                         <Border Style="{StaticResource Card}" Margin="0,0,0,16">
                             <StackPanel>
                                 <TextBlock Style="{StaticResource Text.CardTitle}" Text="Questionnaire Details" Margin="0,0,0,10" />
@@ -1010,6 +1148,8 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
 
+                            <TextBlock Text="External response eligibility review reason" Margin="0,6,0,3" />
+                            <TextBox Text="{Binding GoogleResponseEligibilityReason, UpdateSourceTrigger=PropertyChanged}" ToolTip="Explain an exclusion or request for revalidation. Original external raw answers are retained." Margin="0,0,0,8" />
                             <ItemsControl ItemsSource="{Binding Respondents}" Focusable="False">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
@@ -1022,6 +1162,7 @@
                                                 </Grid.ColumnDefinitions>
                                                 <StackPanel VerticalAlignment="Center">
                                                     <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding RespondentCode}" />
+                                                    <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding CollectionEligibilityLabel}" TextWrapping="Wrap" ToolTip="{Binding CollectionEligibilityLabel}" />
                                                     <TextBlock Style="{StaticResource Text.Caption}" Foreground="{DynamicResource Brush.Warning}"
                                                                Text="Potential duplicate" Visibility="{Binding IsPotentialDuplicate, Converter={StaticResource BoolToVisibility}}" />
                                                 </StackPanel>
@@ -1030,7 +1171,9 @@
                                                 <StackPanel Grid.Column="2" Orientation="Horizontal">
                                                     <Button Style="{StaticResource Button.Secondary}" Content="Edit" Padding="8,3" Margin="0,0,6,0"
                                                             Command="{Binding DataContext.EditRespondentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
-                                                    <Button Style="{StaticResource Button.Secondary}" Content="Delete" Padding="8,3"
+                                                    <Button Style="{StaticResource Button.Secondary}" Content="{Binding ExternalReviewActionLabel}" Padding="8,3" Visibility="{Binding IsExternalResponse, Converter={StaticResource BoolToVisibility}}"
+                                                            Command="{Binding DataContext.ReviewExternalRespondentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                                    <Button Style="{StaticResource Button.Secondary}" Content="Delete local row" Padding="8,3" Visibility="{Binding IsLocalResponse, Converter={StaticResource BoolToVisibility}}"
                                                             Command="{Binding DataContext.DeleteRespondentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
                                                 </StackPanel>
                                             </Grid>

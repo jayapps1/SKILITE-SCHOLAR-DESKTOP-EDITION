@@ -392,7 +392,7 @@ public sealed partial class SettingsViewModel
             GoogleTestResultDetail = null;
             await LoadGoogleIntegrationStateAsync();
             _notifications.Show("Google disconnected",
-                "Google access has been disconnected. Previously imported questionnaires and datasets remain safely stored offline.");
+                "Local Google tokens were removed and remote revocation was requested. If Google was unreachable, review app access in your Google account. Previously imported questionnaires and datasets remain available offline.");
         }
         finally
         {

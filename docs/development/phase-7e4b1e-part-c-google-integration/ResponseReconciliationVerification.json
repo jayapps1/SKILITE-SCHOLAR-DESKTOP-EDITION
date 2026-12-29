@@ -1,0 +1,55 @@
+{
+  "mockedGoogle": true,
+  "realIsolatedSqlitePersistence": true,
+  "scenarios": [
+    {
+      "case": "150 distinct identities with identical answers",
+      "retrieved": 150,
+      "distinctIds": 150,
+      "stored": 150,
+      "eligible": 150,
+      "repeatedSyncAdds": 0
+    },
+    {
+      "case": "150 retrieved records with 17 repeated IDs",
+      "retrieved": 150,
+      "distinctIds": 133,
+      "repeatedRecords": 17,
+      "scope": "reader aggregation, not a claim of 150 stored rows"
+    },
+    {
+      "case": "150 submissions including 17 consent refusals",
+      "stored": 150,
+      "refusals": 17,
+      "eligible": 133,
+      "invalid": 0,
+      "refusedResearchAnswers": "skipped, not missing"
+    }
+  ],
+  "additionalChecks": [
+    "inclusive UTC cursor overlap",
+    "complete pagination / repeated-token failure",
+    "raw edits retained in private revision history",
+    "cleaned overrides preserved",
+    "unavailability only after complete full retrieval",
+    "quarantine preserves full oversized payload",
+    "pre/post structure verification",
+    "transactional cancellation and concurrent lease rejection",
+    "historical source isolation"
+  ],
+  "performance": [
+    {
+      "scenario": "150 distinct synthetic response identities with identical answers",
+      "elapsedMilliseconds": 396.5711,
+      "Added": 150,
+      "Updated": 0,
+      "localRecords": 150,
+      "availableForAnalysis": 150,
+      "fixtureSetupExcluded": true,
+      "mockedGoogle": true,
+      "sqlitePersistence": true
+    }
+  ],
+  "googleUiReportedTotal": null,
+  "historical133Of150Incident": "UNRESOLVED: synthetic explanations do not diagnose private historical data; requires explicitly authorized source comparison."
+}

@@ -26,6 +26,9 @@ public sealed record QuestionnaireSummaryDto(
     public string? TargetPopulation { get; init; }
     public string? ResearchPurpose { get; init; }
     public bool IsSimulated { get; init; }
+    public bool HasGoogleCollection { get; init; }
+    public string ResponseActionLabel => RespondentCount > 0 || HasGoogleCollection
+        || SourceType is DatasetSourceType.GoogleForms or DatasetSourceType.GoogleSheets ? "View Responses" : "Enter Responses";
 }
 
 public sealed record QuestionnaireQuestionOptionDto(
@@ -97,7 +100,25 @@ public sealed record QuestionnaireRespondentDto(
     DateTime UpdatedUtc,
     string? ExternalResponseId = null,
     string? ContributorLabel = null,
-    bool IsRemoteDeletedPendingReview = false);
+    bool IsRemoteDeletedPendingReview = false)
+{
+    public string? ExternalSourceResourceId { get; init; }
+    public QuestionnaireParticipationState ParticipationState { get; init; }
+    public bool IsExternalResponse => !string.IsNullOrWhiteSpace(ExternalResponseId) || !string.IsNullOrWhiteSpace(ExternalSourceResourceId);
+    public bool IsLocalResponse => !IsExternalResponse;
+    public string ExternalReviewActionLabel => ParticipationState == QuestionnaireParticipationState.ExcludedByResearcher
+        ? "Request eligibility revalidation" : "Exclude; retain raw";
+    public string CollectionEligibilityLabel => ParticipationState switch
+    {
+        QuestionnaireParticipationState.Accepted => "Consent accepted",
+        QuestionnaireParticipationState.Refused => "Consent refused; excluded",
+        QuestionnaireParticipationState.AwaitingConsent => "Consent review required",
+        QuestionnaireParticipationState.AwaitingDataReview => "Response validation review required",
+        QuestionnaireParticipationState.HistoricalCollectionReviewRequired => "Historical collection; comparability review required",
+        QuestionnaireParticipationState.ExcludedByResearcher => "Excluded by researcher",
+        _ => "No managed consent decision recorded"
+    };
+}
 
 public sealed record DatasetRevisionDto(
     Guid Id,
@@ -281,6 +302,24 @@ public sealed record QuestionnaireContextSummaryDto(
 {
     public string InstrumentReviewState { get; init; } = "Draft";
     public bool IsInstrumentApproved => InstrumentReviewState is "Approved" or "ReadyForCollection";
+    public int VerifiedPublicationCount { get; init; }
+    public GoogleCollectionState? RecordedCollectionState { get; init; }
+    public GoogleSynchronizationState? RecordedSynchronizationState { get; init; }
+    public int? CurrentValidatedResponseCount { get; init; }
+    public int? CurrentPublicationResponseCount { get; init; }
+    public int OtherOrLocalSourceResponseCount { get; init; }
+    public int UnverifiedLegacyProvenanceCount { get; init; }
+    public int CurrentAnalysisCount { get; init; }
+    public int CurrentApprovedFindingCount { get; init; }
+    public int StaleAnalysisCount { get; init; }
+    public string CollectionLifecycleSummary => $"Instrument designed; locally approved: {IsInstrumentApproved}; "
+        + $"verified app publication versions: {VerifiedPublicationCount}; recorded collection state: {RecordedCollectionState?.ToString() ?? "not verified"}; "
+        + $"recorded source synchronization: {RecordedSynchronizationState?.ToString() ?? "not verified"}; "
+        + $"stored response rows: {RespondentCount}; validated analysis-eligible rows at this dataset revision: {CurrentValidatedResponseCount?.ToString() ?? "not verified"}; "
+        + $"rows identified to the current publication: {CurrentPublicationResponseCount?.ToString() ?? "not verified"}; "
+        + $"other/local/historical-source rows: {OtherOrLocalSourceResponseCount}; legacy rows with unverified external provenance: {UnverifiedLegacyProvenanceCount}; "
+        + $"current saved analyses: {CurrentAnalysisCount}; current approved findings: {CurrentApprovedFindingCount}; stale analyses/findings requiring review: {StaleAnalysisCount}. "
+        + "Recorded state is not a live completion certificate. Publication alone proves neither administration, respondent completion, technical implementation nor objective achievement.";
     public bool IsSimulated { get; init; }
     public string? Population { get; init; }
     public string? Purpose { get; init; }

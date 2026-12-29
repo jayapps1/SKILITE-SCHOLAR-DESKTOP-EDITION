@@ -183,6 +183,9 @@ public sealed class QuestionnaireRespondent
 
     // Phase 2: Stable external response identity, contributor provenance, and safe remote-delete review flag
     public string? ExternalResponseId { get; set; }
+    /// <summary>Source-scoped identity. Null preserves unknown legacy provenance without inventing a form association.</summary>
+    public string? ExternalSourceResourceId { get; set; }
+    public QuestionnaireParticipationState ParticipationState { get; set; }
     public DateTime? ExternalLastSubmittedUtc { get; set; }
     public string? ContributorLabel { get; set; }
     public bool IsRemoteDeletedPendingReview { get; set; }

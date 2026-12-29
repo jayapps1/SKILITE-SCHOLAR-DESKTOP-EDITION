@@ -1,0 +1,32 @@
+{
+  "candidateSuites": [
+    {
+      "trxSha256": "1e16bec5d2b6b3ca4d363e8295f092bda62422c07e311a3cb5574e8b6915ff0d",
+      "passed": 22,
+      "failed": 0,
+      "skipped": 0,
+      "failedTests": []
+    },
+    {
+      "trxSha256": "e80672d118a78a1b1c733e41ac9995012c7225b503711b76ccaee536e66ebefd",
+      "passed": 34,
+      "failed": 0,
+      "skipped": 0,
+      "failedTests": []
+    },
+    {
+      "trxSha256": "5a05f6d0a44725d8f07adc6aa21a1ab21459bcd7802dffc904599927edb72f84",
+      "passed": 702,
+      "failed": 3,
+      "skipped": 0,
+      "failedTests": [
+        "SkiliteScholar.Tests.Questionnaires.GoogleFormsSheetsAndTeamMergeTests.CompetingDifferentPublicationIntentsPassingPreflightStillProduceOnlyOneExternalForm",
+        "SkiliteScholar.Tests.Auth.ProfilePreferencesAndIsolationTests.ProfilePersistence_ExcludesPiiFromAcademicContextSnapshotAndValidatesAvatar",
+        "SkiliteScholar.Tests.Auth.ProfilePreferencesAndIsolationTests.ResearcherPreferencesCacheAndAiCredentials_AreStrictlyIsolatedPerResearcher"
+      ]
+    }
+  ],
+  "disposition": "Retained candidate: two existing DPAPI tests failed in restricted profile context; distinct-intent publication race genuinely reproduced. Fixed claim transaction and verified with unchanged concurrency assertion. Later current-source final suite is recorded separately.",
+  "dpapiDiagnostic": "Synthetic in-memory round trip succeeded with System.Security loaded under authorized normal user profile. Real protected-store tests remain required in the final suite.",
+  "earlierFocusedRuns": "Compiler, mapping, recovery, sync, spreadsheet and desktop runs were intermediate only; prior results do not certify later source changes."
+}

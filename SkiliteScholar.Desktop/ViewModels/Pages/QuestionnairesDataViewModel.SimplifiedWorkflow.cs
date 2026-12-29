@@ -47,6 +47,17 @@ public sealed partial class SelectableGoogleFormQuestionItem : ObservableObject
 /// </summary>
 public sealed partial class QuestionnairesDataViewModel
 {
+    protected override void OnPropertyChanged(System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (e.PropertyName is nameof(IsBusy) or nameof(IsWorkspaceArchived)
+            or nameof(PendingGoogleFormPreview) or nameof(SelectedGoogleQuestionCount))
+            OnPropertyChanged(nameof(CanConfirmGoogleFormImport));
+        if (e.PropertyName == nameof(CanConfirmGoogleFormImport))
+            CommitGoogleFormImportCommand.NotifyCanExecuteChanged();
+        HandleGoogleCollectionPropertyChange(e.PropertyName);
+    }
+
     public ObservableCollection<SelectableGoogleFormQuestionItem> SelectableGoogleFormQuestions { get; } = [];
 
     // Workspace Dashboard KPI Summaries
@@ -151,7 +162,12 @@ public sealed partial class QuestionnairesDataViewModel
     [RelayCommand]
     private void SelectQuestionnaireSubMode(string? indexStr)
     {
-        if (int.TryParse(indexStr, out var i)) QuestionnaireSubModeIndex = i;
+        if (!int.TryParse(indexStr, out var i)) return;
+        if (i == 2 && ActiveQuestionnaire is { } q && (q.Respondents.Count > 0
+            || q.SourceType is DatasetSourceType.GoogleForms or DatasetSourceType.GoogleSheets
+            || Questionnaires.Any(s => s.Id == q.Id && s.HasGoogleCollection)))
+        { PrimarySectionIndex = 1; ActiveTabIndex = 2; }
+        else QuestionnaireSubModeIndex = i;
     }
 
     [RelayCommand]
@@ -314,7 +330,10 @@ public sealed partial class QuestionnairesDataViewModel
         SelectedQuestionnaireSummary = summary;
         await LoadQuestionnaireDetailAsync(summary.Id);
         PrimarySectionIndex = 0;
-        QuestionnaireSubModeIndex = 2;
+        if (summary.RespondentCount > 0 || summary.HasGoogleCollection
+            || summary.SourceType is DatasetSourceType.GoogleForms or DatasetSourceType.GoogleSheets)
+        { PrimarySectionIndex = 1; ActiveTabIndex = 2; }
+        else QuestionnaireSubModeIndex = 2;
     }
 
     [RelayCommand]
@@ -349,7 +368,7 @@ public sealed partial class QuestionnairesDataViewModel
         SelectableGoogleFormQuestions.Clear();
         foreach (var q in preview.Questions)
         {
-            var initialSelect = !(GoogleExcludePii && q.IsPotentialPiiField);
+            var initialSelect = q.IncludeByDefault && !(GoogleExcludePii && q.IsPotentialPiiField);
             SelectableGoogleFormQuestions.Add(new SelectableGoogleFormQuestionItem(q, initialSelect, RecomputeGoogleSelectionSummary));
         }
         RecomputeGoogleSelectionSummary();

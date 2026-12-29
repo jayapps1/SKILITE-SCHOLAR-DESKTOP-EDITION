@@ -1,0 +1,111 @@
+{
+  "generatedUtc": "2026-12-29T22:35:07.203486+00:00",
+  "configuration": "Release",
+  "unfiltered": true,
+  "settings": {
+    "MaxCpuCount": 1,
+    "MaxParallelThreads": 2,
+    "ParallelizeTestCollections": true
+  },
+  "build": {
+    "succeeded": true,
+    "warnings": 0,
+    "errors": 0,
+    "logSha256": "fe6bd43c394b7fb3e46ad55aa3c6532527908d7f8c78488d4d91454349ab70f7"
+  },
+  "tests": {
+    "passed": 769,
+    "failed": 0,
+    "skipped": 0,
+    "total": 769
+  },
+  "baselinePassed": 689,
+  "baselineCaseNamesPreserved": true,
+  "removedBaselineCases": [],
+  "netAdditionalExecutedCases": 80,
+  "suites": [
+    {
+      "suite": "desktop",
+      "passed": 22,
+      "failed": 0,
+      "skipped": 0,
+      "total": 22,
+      "startedUtc": "2026-12-29T22:26:11.9974070+00:00",
+      "finishedUtc": "2026-12-29T22:26:18.0665972+00:00",
+      "trxSha256": "23c9cd659c937878f67bb564592390c3933e48398c8e653655e4843e90c36a7e"
+    },
+    {
+      "suite": "cloud",
+      "passed": 34,
+      "failed": 0,
+      "skipped": 0,
+      "total": 34,
+      "startedUtc": "2026-12-29T22:26:10.6707764+00:00",
+      "finishedUtc": "2026-12-29T22:26:30.6287982+00:00",
+      "trxSha256": "f4f16bbd12997abe9d88ebd1573f3fcbb57efc091028bcef2da5a47450f57ef2"
+    },
+    {
+      "suite": "application",
+      "passed": 713,
+      "failed": 0,
+      "skipped": 0,
+      "total": 713,
+      "startedUtc": "2026-12-29T22:26:11.5054331+00:00",
+      "finishedUtc": "2026-12-29T22:35:00.9852910+00:00",
+      "trxSha256": "6064deea0c4a1ea76387d59444bf469408a8b247a252630e7d9f42f5cda64e47"
+    }
+  ],
+  "runsettingsSha256": "1c0e3a58139e7bca877119d01a73f4da4b7f062b087c789a1af21f302cb5ba2f",
+  "performance": [
+    {
+      "scenario": "150 distinct synthetic response identities with identical answers",
+      "elapsedMilliseconds": 396.5711,
+      "Added": 150,
+      "Updated": 0,
+      "localRecords": 150,
+      "availableForAnalysis": 150,
+      "fixtureSetupExcluded": true,
+      "mockedGoogle": true,
+      "sqlitePersistence": true
+    }
+  ],
+  "selectedCaseDurations": [
+    {
+      "name": "SkiliteScholar.Tests.Questionnaires.GoogleCollectionResponseReaderTests.PaginatedDistinctIdentitiesWithIdenticalAnswersRemainDistinct(count: 1)",
+      "outcome": "Passed",
+      "duration": "00:00:00.0009506"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Questionnaires.GoogleCollectionResponseReaderTests.PaginatedDistinctIdentitiesWithIdenticalAnswersRemainDistinct(count: 0)",
+      "outcome": "Passed",
+      "duration": "00:00:00.0015690"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Questionnaires.GoogleCollectionResponseReaderTests.PaginatedDistinctIdentitiesWithIdenticalAnswersRemainDistinct(count: 150)",
+      "outcome": "Passed",
+      "duration": "00:00:00.0101502"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Questionnaires.GoogleCollectionResponseReaderTests.PaginatedDistinctIdentitiesWithIdenticalAnswersRemainDistinct(count: 1500)",
+      "outcome": "Passed",
+      "duration": "00:00:00.0793452"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Questionnaires.GoogleFormsSheetsAndTeamMergeTests.PublishedCollectionStoresAllOneHundredFiftyIndependentIdenticalResponsesAndIsIdempotent",
+      "outcome": "Passed",
+      "duration": "00:00:05.0546301"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Questionnaires.GoogleFormsSheetsAndTeamMergeTests.CompetingDifferentPublicationIntentsPassingPreflightStillProduceOnlyOneExternalForm",
+      "outcome": "Passed",
+      "duration": "00:00:36.0536517"
+    }
+  ],
+  "liveGoogleRequests": 0,
+  "paidAiRequests": 0,
+  "manualAcceptance": "PAUSED / PENDING",
+  "limits": [
+    "Mocked Google endpoints do not establish live API, account, domain or browser compatibility.",
+    "An intermediate restricted runner emitted a user-private temporary-directory fallback notice; retained evidence distinguishes that candidate from the final run."
+  ]
+}

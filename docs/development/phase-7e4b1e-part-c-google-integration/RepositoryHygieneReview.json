@@ -1,0 +1,9 @@
+{
+  "reviewedChangedFiles": 74,
+  "sourceFiles": 58,
+  "trackedFilesScanned": 762,
+  "highConfidenceCredentialFindings": [],
+  "privateGeneratedChangedPaths": [],
+  "trackedIgnoredFiles": [],
+  "limits": "Pattern scan supports manual source/configuration review; not a universal secret-detection guarantee. Synthetic fixture credential strings are intentional test data."
+}

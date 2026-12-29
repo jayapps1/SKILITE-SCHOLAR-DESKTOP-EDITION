@@ -37,6 +37,10 @@ public static class QuestionnaireClassification
     public static bool Eligible(ResearchQuestionnaire questionnaire, QuestionnaireRespondent respondent, bool excludeDuplicates)
     {
         if (respondent.IsRemoteDeletedPendingReview || (excludeDuplicates && respondent.IsPotentialDuplicate)) return false;
+        if (respondent.ParticipationState is QuestionnaireParticipationState.Refused
+            or QuestionnaireParticipationState.AwaitingConsent or QuestionnaireParticipationState.ExcludedByResearcher
+            or QuestionnaireParticipationState.AwaitingDataReview or QuestionnaireParticipationState.HistoricalCollectionReviewRequired) return false;
+        if (respondent.ParticipationState == QuestionnaireParticipationState.Accepted) return true;
         // Only explicit participation-consent fields act as gates. Other screening items require researcher review.
         foreach (var q in questionnaire.Questions.Where(q => Label(q.OriginalColumnHeader ?? q.QuestionText) is "consent" or "consent acknowledgement" or "i consent to participate" or "do you consent to participate?"))
         {

@@ -1,0 +1,93 @@
+{
+  "root": "D:/SkiliteScholarDesktop",
+  "branch": "checkpoint/desktop-research-workflows-20261229",
+  "head": "4d48e6c8d01b83f21e596aff3cb3ced81fc5176f",
+  "partBCommittedAndPushed": true,
+  "remoteHead": "4d48e6c8d01b83f21e596aff3cb3ced81fc5176f",
+  "ahead": 0,
+  "behind": 0,
+  "initialWorkingTree": "Clean",
+  "partBSourceHashesMatch": true,
+  "build": {
+    "configuration": "Release",
+    "warnings": 0,
+    "errors": 0,
+    "succeeded": true
+  },
+  "tests": {
+    "passed": 689,
+    "failed": 0,
+    "skipped": 0,
+    "suites": [
+      {
+        "suite": "cloud",
+        "counts": {
+          "total": "34",
+          "executed": "34",
+          "passed": "34",
+          "failed": "0",
+          "error": "0",
+          "timeout": "0",
+          "aborted": "0",
+          "inconclusive": "0",
+          "passedButRunAborted": "0",
+          "notRunnable": "0",
+          "notExecuted": "0",
+          "disconnected": "0",
+          "warning": "0",
+          "completed": "0",
+          "inProgress": "0",
+          "pending": "0"
+        },
+        "sha256": "232dbefe072011f2b7f85718522c2c656d9de0d644e96a3ab37bdf082f38715c"
+      },
+      {
+        "suite": "desktop",
+        "counts": {
+          "total": "18",
+          "executed": "18",
+          "passed": "18",
+          "failed": "0",
+          "error": "0",
+          "timeout": "0",
+          "aborted": "0",
+          "inconclusive": "0",
+          "passedButRunAborted": "0",
+          "notRunnable": "0",
+          "notExecuted": "0",
+          "disconnected": "0",
+          "warning": "0",
+          "completed": "0",
+          "inProgress": "0",
+          "pending": "0"
+        },
+        "sha256": "668dd614d472adce5129d7ac444c7ede49303260a5ba155d462cfb6c0c967ba9"
+      },
+      {
+        "suite": "application",
+        "counts": {
+          "total": "637",
+          "executed": "637",
+          "passed": "637",
+          "failed": "0",
+          "error": "0",
+          "timeout": "0",
+          "aborted": "0",
+          "inconclusive": "0",
+          "passedButRunAborted": "0",
+          "notRunnable": "0",
+          "notExecuted": "0",
+          "disconnected": "0",
+          "warning": "0",
+          "completed": "0",
+          "inProgress": "0",
+          "pending": "0"
+        },
+        "sha256": "1780d4d5db85d7a4962751bb4a04cd2e56eb72de53d599b8ecaa2ab54d7e81d4"
+      }
+    ]
+  },
+  "efModel": "No pending changes",
+  "runnerSettings": "Part B documented bounded concurrency, unfiltered",
+  "applicationCodeUnchangedDuringBaseline": true
+}

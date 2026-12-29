@@ -19,7 +19,7 @@ namespace SkiliteScholar.Infrastructure.Questionnaires;
 /// - Access and refresh tokens are encrypted per local researcher profile via Windows DPAPI
 ///   (<see cref="ISecureCredentialStore"/>), completely isolated between local researchers and independent
 ///   of the local phone-number + TOTP authentication system.
-/// - Requests only minimal read-only Google Forms and Google Sheets scopes.
+/// - Requests read-only Forms/Sheets access by default; app-file writes require explicit opt-in.
 /// - Never logs access tokens, refresh tokens, client secrets, or personal respondent details.
 /// - Gracefully falls back to offline operation when centrally managed configuration is absent or offline.
 /// </summary>
@@ -66,6 +66,7 @@ public sealed class GoogleOAuthService(
         }
 
         var stored = await ReadStoredTokenAsync(researcherId, cancellationToken).ConfigureAwait(false);
+        EnsureSameResearcher(researcherId);
         if (stored is null)
         {
             return new GoogleConnectionStatusDto(
@@ -148,7 +149,7 @@ public sealed class GoogleOAuthService(
             if (!string.IsNullOrWhiteSpace(callback.Error))
             {
                 return new GoogleSignInResult(false, null, [],
-                    $"Google authorization was not completed: {callback.Error}.");
+                    "Google authorization was not completed. Please retry or review consent in the system browser.");
             }
 
             if (!ValidateOAuthState(expectedState, callback.State))
@@ -165,10 +166,12 @@ public sealed class GoogleOAuthService(
             }
 
             var tokenRecord = await ExchangeAuthorizationCodeAsync(
-                callback.Code, codeVerifier, redirectUri, scopeList.ToList(), existing?.RefreshToken, cancellationToken).ConfigureAwait(false);
+                callback.Code, codeVerifier, redirectUri, scopeList.ToList(), existing?.RefreshToken, existing?.ConnectedEmail, cancellationToken).ConfigureAwait(false);
 
+            EnsureSameResearcher(researcherId);
             await SaveStoredTokenAsync(researcherId, tokenRecord, cancellationToken).ConfigureAwait(false);
-            logger.LogInformation("Connected Google account for researcher {ResearcherId} with {ScopeCount} read-only scope(s)",
+            EnsureSameResearcher(researcherId);
+            logger.LogInformation("Connected Google account for researcher {ResearcherId} with {ScopeCount} scope(s)",
                 researcherId, tokenRecord.GrantedScopes.Count);
 
             return new GoogleSignInResult(true, tokenRecord.ConnectedEmail, tokenRecord.GrantedScopes, null);
@@ -183,8 +186,8 @@ public sealed class GoogleOAuthService(
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Google OAuth sign-in failed for researcher {ResearcherId}", researcherId);
-            return new GoogleSignInResult(false, null, [], $"Could not complete Google sign-in: {ex.Message}");
+            logger.LogWarning("Google OAuth sign-in failed for researcher {ResearcherId}; category {ErrorCategory}", researcherId, ex.GetType().Name);
+            return new GoogleSignInResult(false, null, [], "Could not complete Google sign-in. Reconnect using the system browser.");
         }
         finally
         {
@@ -209,15 +212,16 @@ public sealed class GoogleOAuthService(
             .Where(s => s.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             .ToList();
 
-        if (required.Any(r => !stored.GrantedScopes.Contains(r, StringComparer.OrdinalIgnoreCase)))
+        if (required.Any(r => !GoogleOAuthScopes.Covers(stored.GrantedScopes, r)))
         {
             throw new UnauthorizedAccessException(
-                "Additional read-only Google permission is required for this resource. Click 'Sign in with Google' to authorize it.");
+                "Additional Google permission is required for this operation. Reconnect and explicitly authorize the requested access.");
         }
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
         if (stored.ExpiresUtc > now.AddMinutes(2))
         {
+            EnsureSameResearcher(researcherId);
             return stored.AccessToken;
         }
 
@@ -227,7 +231,11 @@ public sealed class GoogleOAuthService(
         }
 
         var refreshed = await RefreshAccessTokenAsync(stored, cancellationToken).ConfigureAwait(false);
+        EnsureSameResearcher(researcherId);
         await SaveStoredTokenAsync(researcherId, refreshed, cancellationToken).ConfigureAwait(false);
+        EnsureSameResearcher(researcherId);
+        if (required.Any(r => !GoogleOAuthScopes.Covers(refreshed.GrantedScopes, r)))
+            throw new UnauthorizedAccessException("Google no longer grants the permissions required for this operation. Reconnect and review consent.");
         return refreshed.AccessToken;
     }
 
@@ -242,16 +250,16 @@ public sealed class GoogleOAuthService(
             try
             {
                 using var content = new FormUrlEncodedContent([new KeyValuePair<string, string>("token", tokenToRevoke)]);
-                await httpClient.PostAsync(options.RevocationEndpoint, content, cancellationToken).ConfigureAwait(false);
+                using var response = await httpClient.PostAsync(options.RevocationEndpoint, content, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
             {
                 // Still delete local DPAPI credentials even if offline during revoke!
-                logger.LogDebug(ex, "Best-effort Google token revocation did not reach Google endpoint; clearing local DPAPI credentials.");
+                logger.LogDebug("Google remote revocation was not confirmed; clearing the captured researcher's local protected credentials. Category {Category}", ex.GetType().Name);
             }
         }
 
-        await credentialStore.DeleteSecretAsync(researcherId, CredentialKey, cancellationToken).ConfigureAwait(false);
+        await credentialStore.DeleteSecretAsync(researcherId, CredentialKey, CancellationToken.None).ConfigureAwait(false);
         logger.LogInformation("Disconnected Google credentials for researcher {ResearcherId}", researcherId);
     }
 
@@ -264,6 +272,15 @@ public sealed class GoogleOAuthService(
         string? optionalFormUrlOrId = null,
         string? optionalSpreadsheetUrlOrId = null,
         CancellationToken cancellationToken = default)
+    {
+        var wasAuthorized = TryGetAuthorizedResearcherId(out var actor);
+        var result = await TestConnectionCoreAsync(optionalFormUrlOrId, optionalSpreadsheetUrlOrId, cancellationToken).ConfigureAwait(false);
+        if (wasAuthorized) EnsureSameResearcher(actor);
+        return result;
+    }
+
+    private async Task<GoogleConnectionTestResult> TestConnectionCoreAsync(
+        string? optionalFormUrlOrId, string? optionalSpreadsheetUrlOrId, CancellationToken cancellationToken)
     {
         var utcNow = timeProvider.GetUtcNow().UtcDateTime;
         if (!options.IsConfigured)
@@ -375,9 +392,9 @@ public sealed class GoogleOAuthService(
         }
 
         // 3. Check granted read-only permissions.
-        var hasForms = stored.GrantedScopes.Contains(GoogleOAuthScopes.FormsBodyReadOnly, StringComparer.OrdinalIgnoreCase) &&
-                       stored.GrantedScopes.Contains(GoogleOAuthScopes.FormsResponsesReadOnly, StringComparer.OrdinalIgnoreCase);
-        var hasSheets = stored.GrantedScopes.Contains(GoogleOAuthScopes.SpreadsheetsReadOnly, StringComparer.OrdinalIgnoreCase);
+        var hasForms = GoogleOAuthScopes.Covers(stored.GrantedScopes, GoogleOAuthScopes.FormsBodyReadOnly) &&
+                       GoogleOAuthScopes.Covers(stored.GrantedScopes, GoogleOAuthScopes.FormsResponsesReadOnly);
+        var hasSheets = GoogleOAuthScopes.Covers(stored.GrantedScopes, GoogleOAuthScopes.SpreadsheetsReadOnly);
         if (!hasForms && !hasSheets)
         {
             return new GoogleConnectionTestResult(
@@ -506,6 +523,7 @@ public sealed class GoogleOAuthService(
         string redirectUri,
         List<string> requestedScopes,
         string? fallbackRefreshToken,
+        string? fallbackAccountEmail,
         CancellationToken ct)
     {
         var form = new List<KeyValuePair<string, string>>
@@ -541,6 +559,9 @@ public sealed class GoogleOAuthService(
             : requestedScopes;
 
         var email = await TryFetchUserEmailAsync(accessToken, ct).ConfigureAwait(false);
+        if (!root.TryGetProperty("refresh_token", out var returnedRefresh) || string.IsNullOrWhiteSpace(returnedRefresh.GetString()))
+            refreshToken = !string.IsNullOrWhiteSpace(email) && string.Equals(email, fallbackAccountEmail, StringComparison.OrdinalIgnoreCase)
+                ? fallbackRefreshToken : null;
         return new StoredGoogleTokenRecord(
             accessToken,
             refreshToken,
@@ -633,6 +654,12 @@ public sealed class GoogleOAuthService(
         }
         researcherId = Guid.Empty;
         return false;
+    }
+
+    private void EnsureSameResearcher(Guid expected)
+    {
+        if (RequireAuthorizedResearcherId() != expected)
+            throw new UnauthorizedAccessException("The active researcher changed. Reconnect Google in the intended researcher profile.");
     }
 
     private Guid RequireAuthorizedResearcherId()

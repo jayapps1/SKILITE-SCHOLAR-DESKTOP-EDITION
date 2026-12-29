@@ -98,6 +98,11 @@ public sealed class ScholarDbContext(DbContextOptions<ScholarDbContext> options)
     public DbSet<ResearchQuestionnaire> ResearchQuestionnaires => Set<ResearchQuestionnaire>();
     public DbSet<QuestionnaireInstrumentRevision> QuestionnaireInstrumentRevisions => Set<QuestionnaireInstrumentRevision>();
     public DbSet<QuestionnaireGenerationReceipt> QuestionnaireGenerationReceipts => Set<QuestionnaireGenerationReceipt>();
+    public DbSet<GoogleQuestionnairePublication> GoogleQuestionnairePublications => Set<GoogleQuestionnairePublication>();
+    public DbSet<GoogleCollectionOperation> GoogleCollectionOperations => Set<GoogleCollectionOperation>();
+    public DbSet<GoogleResponseRevision> GoogleResponseRevisions => Set<GoogleResponseRevision>();
+    public DbSet<GoogleCollectionConflict> GoogleCollectionConflicts => Set<GoogleCollectionConflict>();
+    public DbSet<GooglePublicationBatchReceipt> GooglePublicationBatchReceipts => Set<GooglePublicationBatchReceipt>();
     public DbSet<QuestionnaireQuestion> QuestionnaireQuestions => Set<QuestionnaireQuestion>();
     public DbSet<QuestionnaireQuestionOption> QuestionnaireQuestionOptions => Set<QuestionnaireQuestionOption>();
     public DbSet<QuestionnaireRespondent> QuestionnaireRespondents => Set<QuestionnaireRespondent>();

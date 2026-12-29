@@ -115,7 +115,7 @@ public sealed partial class QuestionnaireWorkbenchService
             throw new UnauthorizedAccessException("Suggested research relationships must refer to this workspace's current objectives and questions.");
     }
 
-    private static QuestionnaireInstrumentDesign ReadDesign(ResearchQuestionnaire q) =>
+    internal static QuestionnaireInstrumentDesign ReadDesign(ResearchQuestionnaire q) =>
         q.InstrumentDesignJson is null ? QuestionnaireInstrumentDesign.Empty : JsonSerializer.Deserialize<QuestionnaireInstrumentDesign>(q.InstrumentDesignJson)
             ?? throw new InvalidOperationException("Saved instrument design could not be read. Preserve its history before repairing it.");
 
@@ -265,13 +265,25 @@ public sealed partial class QuestionnaireWorkbenchService
     /// <summary>Pins legacy responses once, so later amendments never reassign their original instrument structure.</summary>
     private void PreserveInstrument(ScholarDbContext db, ResearchQuestionnaire q, Guid actor, string reason)
     {
-        var revision = new QuestionnaireInstrumentRevision
+        var revision = db.QuestionnaireInstrumentRevisions.Local.FirstOrDefault(r => r.QuestionnaireId == q.Id && r.RevisionNumber == q.DatasetRevision)
+            ?? db.QuestionnaireInstrumentRevisions.FirstOrDefault(r => r.QuestionnaireId == q.Id && r.RevisionNumber == q.DatasetRevision);
+        if (revision is null)
         {
-            Id = Guid.NewGuid(), QuestionnaireId = q.Id, ResearcherId = actor, RevisionNumber = q.DatasetRevision,
-            Reason = reason, CreatedUtc = timeProvider.GetUtcNow().UtcDateTime,
+            revision = CaptureInstrument(q, actor, reason, timeProvider.GetUtcNow().UtcDateTime);
+            db.QuestionnaireInstrumentRevisions.Add(revision);
+        }
+        foreach (var respondent in q.Respondents.Where(r => !r.InstrumentRevisionId.HasValue)) respondent.InstrumentRevisionId = revision.Id;
+    }
+
+    /// <summary>Captures structure only; publishing must never rebind existing response rows.</summary>
+    internal static QuestionnaireInstrumentRevision CaptureInstrument(ResearchQuestionnaire q, Guid actor, string reason, DateTime utcNow, int? revisionNumber = null)
+        => new()
+        {
+            Id = Guid.NewGuid(), QuestionnaireId = q.Id, ResearcherId = actor, RevisionNumber = revisionNumber ?? q.DatasetRevision,
+            Reason = reason, CreatedUtc = utcNow,
             SnapshotJson = JsonSerializer.Serialize(new
             {
-                q.Id, q.Title, q.Description, q.TargetPopulation, q.ResearchPurpose, q.IsSimulated, q.DatasetRevision,
+                q.Id, q.Title, q.Description, q.TargetPopulation, q.ResearchPurpose, q.IsSimulated, DatasetRevision = revisionNumber ?? q.DatasetRevision,
                 q.InstrumentApprovalState, Design = ReadDesign(q),
                 Questions = q.Questions.OrderBy(i => i.DisplayOrder).Select(i => new
                 {
@@ -284,7 +296,4 @@ public sealed partial class QuestionnaireWorkbenchService
                 })
             })
         };
-        db.QuestionnaireInstrumentRevisions.Add(revision);
-        foreach (var respondent in q.Respondents.Where(r => !r.InstrumentRevisionId.HasValue)) respondent.InstrumentRevisionId = revision.Id;
-    }
 }

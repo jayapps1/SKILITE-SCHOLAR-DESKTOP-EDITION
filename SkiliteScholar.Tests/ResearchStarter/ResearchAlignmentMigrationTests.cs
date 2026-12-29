@@ -48,6 +48,15 @@ public sealed class ResearchAlignmentMigrationTests
             Assert.Equal(3, (await db.ResearchQuestionnaires.SingleAsync()).DatasetRevision);
             Assert.Empty(await db.ResearchAlignmentEntries.ToListAsync());
             Assert.Contains((await db.Database.GetAppliedMigrationsAsync()), m => m.EndsWith("AddResearchAlignmentPlanning"));
+            var legacy = await db.QuestionnaireRespondents.SingleAsync();
+            Assert.Null(legacy.ExternalSourceResourceId);
+            Assert.Equal(QuestionnaireParticipationState.NotRecorded, legacy.ParticipationState);
+            Assert.Empty(await db.GoogleQuestionnairePublications.ToListAsync());
+            Assert.Empty(await db.GoogleCollectionOperations.ToListAsync());
+            Assert.Empty(await db.GoogleResponseRevisions.ToListAsync());
+            Assert.Empty(await db.GooglePublicationBatchReceipts.ToListAsync());
+            Assert.Contains(await db.Database.GetAppliedMigrationsAsync(), m => m.EndsWith("GoogleCollectionLifecycle"));
+            Assert.False(db.Database.HasPendingModelChanges());
         }
     }
 }
