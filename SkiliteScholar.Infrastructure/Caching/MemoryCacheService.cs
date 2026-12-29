@@ -25,6 +25,8 @@ public sealed class MemoryCacheService : IMemoryCacheService, IDisposable
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _keyLocks = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _workspaceTokens = new();
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _researcherTokens = new();
+    private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _metadataTokens = new();
+    private readonly ConcurrentDictionary<(Guid WorkspaceId, Guid ReferenceId), CancellationTokenSource> _referenceTokens = new();
     private CancellationTokenSource _globalResetToken = new();
     private readonly object _resetGate = new();
 
@@ -108,8 +110,9 @@ public sealed class MemoryCacheService : IMemoryCacheService, IDisposable
             }
 
             Interlocked.Increment(ref _missCount);
-            var created = await factory(cancellationToken).ConfigureAwait(false);
             var entryOptions = CreateEntryOptions(options);
+            // Capture dependencies before population: an edit during the awaited read must expire that snapshot.
+            var created = await factory(cancellationToken).ConfigureAwait(false);
             _cache.Set(compositeKey, created, entryOptions);
             return created;
         }
@@ -170,6 +173,20 @@ public sealed class MemoryCacheService : IMemoryCacheService, IDisposable
 
             _logger.LogInformation("Invalidated in-memory cache entries for workspace {WorkspaceId}", workspaceId);
         }
+    }
+
+    public void InvalidateReferenceMetadata(Guid workspaceId, Guid? referenceId = null)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_metadataTokens.TryRemove(workspaceId, out var token))
+        {
+            token.Cancel();
+            token.Dispose();
+        }
+        foreach (var key in _referenceTokens.Keys.Where(key => key.WorkspaceId == workspaceId
+            && (!referenceId.HasValue || key.ReferenceId == referenceId.Value)))
+            if (_referenceTokens.TryRemove(key, out var referenceToken))
+            { referenceToken.Cancel(); referenceToken.Dispose(); }
     }
 
     public void Clear()
@@ -253,6 +270,11 @@ public sealed class MemoryCacheService : IMemoryCacheService, IDisposable
 
         _researcherTokens.Clear();
 
+        foreach (var token in _metadataTokens.Values) token.Dispose();
+        _metadataTokens.Clear();
+        foreach (var token in _referenceTokens.Values) token.Dispose();
+        _referenceTokens.Clear();
+
         foreach (var sem in _keyLocks.Values)
         {
             sem.Dispose();
@@ -298,6 +320,13 @@ public sealed class MemoryCacheService : IMemoryCacheService, IDisposable
         {
             var workspaceCts = _workspaceTokens.GetOrAdd(workspaceId, static _ => new CancellationTokenSource());
             entryOptions.AddExpirationToken(new CancellationChangeToken(workspaceCts.Token));
+            if (options.DependsOnReferenceMetadata)
+            {
+                var metadataToken = options.ReferenceId is { } referenceId
+                    ? _referenceTokens.GetOrAdd((workspaceId, referenceId), static _ => new CancellationTokenSource())
+                    : _metadataTokens.GetOrAdd(workspaceId, static _ => new CancellationTokenSource());
+                entryOptions.AddExpirationToken(new CancellationChangeToken(metadataToken.Token));
+            }
         }
 
         if (options?.ResearcherId is { } researcherId && researcherId != Guid.Empty)

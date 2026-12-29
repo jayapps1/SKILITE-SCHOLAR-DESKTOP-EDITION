@@ -62,10 +62,16 @@ public sealed class NavigationStateTests
     }
 
     [Fact]
-    public void Catalog_ContainsAllThirteenRequiredDestinations()
+    public void Catalog_ContainsAllSeventeenIntentionalDestinations_WithUniqueValidRoutes()
     {
-        // Phase 6F-A added dedicated AI Providers and Plans & Billing destinations (13 -> 15).
-        Assert.Equal(16, NavigationCatalog.All.Count);
+        // Current sidebar catalog spans 5 groups and 17 intentional destinations (including ResearchAnalysis, AI Providers, Plans & Billing).
+        Assert.Equal(17, NavigationCatalog.All.Count);
         Assert.Equal(5, NavigationCatalog.Grouped().Count());
+        Assert.Equal(NavigationCatalog.All.Count, NavigationCatalog.All.Select(d => d.Key).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        foreach (var dest in NavigationCatalog.All)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(dest.Key));
+            Assert.Equal(dest.Key, NavigationCatalog.Get(dest.Key).Key);
+        }
     }
 }

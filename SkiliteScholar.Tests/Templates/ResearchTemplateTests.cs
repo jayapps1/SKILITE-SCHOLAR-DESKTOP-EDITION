@@ -273,7 +273,8 @@ public sealed class ResearchTemplateTests
         var ch1 = preview.DetectedHeadings[0];
         Assert.Equal("CHAPTER ONE: INTRODUCTION", ch1.Title);
         Assert.False(string.IsNullOrWhiteSpace(ch1.CandidateInstruction));
-        Assert.False(ch1.IncludeInstruction); // Must be opt-in
+        // Institutional writing guidance is preserved by default into section Guidance (never into manuscript prose) and remains toggleable
+        Assert.True(ch1.IncludeInstruction);
 
         // Opt-in to keeping the institutional instruction on ch1
         var approved = preview.DetectedHeadings
@@ -314,7 +315,10 @@ public sealed class ResearchTemplateTests
         Assert.True(preview.Succeeded);
         Assert.Contains(preview.DetectedHeadings, x => x.Title.Contains("CHAPTER ONE"));
         Assert.Contains(preview.DetectedHeadings, x => x.Title == "LITERATURE REVIEW");
-        Assert.Contains(preview.DetectedHeadings, x => x.Title == "1.1 Research Context");
+        Assert.Contains(preview.DetectedHeadings, x =>
+            x.Title == "Research Context" &&
+            x.OriginalExtractedText == "1.1 Research Context" &&
+            !string.IsNullOrWhiteSpace(x.PreviewNumber));
     }
 
     [Fact]

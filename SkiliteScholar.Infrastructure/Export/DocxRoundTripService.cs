@@ -1,4 +1,4 @@
-using System.IO.Compression;
+﻿using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -243,10 +243,9 @@ public sealed partial class DocxRoundTripService(
             .FirstOrDefaultAsync(d => d.WorkspaceId == workspaceId, ct)
             .ConfigureAwait(false);
 
-        var activeSections = doc?.Sections
-            .Where(s => !s.IsArchivedByTemplateSync)
-            .OrderBy(s => s.DisplayOrder)
-            .ToList() ?? [];
+        var activeSections = doc is null
+            ? []
+            : DocumentHierarchyHelper.OrderHierarchically(doc.Sections.Where(s => !s.IsArchivedByTemplateSync));
 
         var prevImport = (await db.DocumentRoundTripImportRecords
             .AsNoTracking()
@@ -322,6 +321,31 @@ public sealed partial class DocxRoundTripService(
         var snapFigures = matchedSnapshot is not null
             ? (JsonSerializer.Deserialize<List<DocxManifestFigureEntry>>(matchedSnapshot.FiguresSnapshotJson, JsonOpts) ?? [])
             : (trustedManifest?.Figures.ToList() ?? []);
+
+        var authorizedCitations = await db.DocumentCitationAnchors.AsNoTracking()
+            .Where(a => a.WorkspaceId == workspaceId && a.ResearchDocumentId == (doc != null ? doc.Id : Guid.Empty))
+            .ToDictionaryAsync(a => a.Id, ct).ConfigureAwait(false);
+        var citationBookmarkMap = snapCitations.Where(c => authorizedCitations.TryGetValue(c.AnchorId, out var anchor)
+                && anchor.ReferenceId == c.ReferenceId)
+            .GroupBy(c => AcademicDocxExporter.BuildBookmarkName("sk_cit", c.AnchorId), StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.Single(), StringComparer.OrdinalIgnoreCase);
+        var currentTableAnchors = await db.DocumentTableAnchors.AsNoTracking()
+            .Where(t => t.WorkspaceId == workspaceId && t.ResearchDocumentId == (doc != null ? doc.Id : Guid.Empty))
+            .ToListAsync(ct).ConfigureAwait(false);
+        var validTables = currentTableAnchors.Select(t => (t.ResearchDocumentSectionId, t.Id)).ToHashSet();
+        foreach (var section in activeSections)
+        {
+            try
+            {
+                var content = JsonSerializer.Deserialize<StructuredSectionContent>(section.StructuredContentJson, JsonOpts);
+                foreach (var block in content?.Blocks ?? [])
+                    if (block.BlockType == "table" && block.TableAnchorId is Guid id) validTables.Add((section.Id, id));
+            }
+            catch (JsonException) { }
+        }
+        var tableBookmarkMap = snapTables.Where(t => validTables.Contains((t.SectionId, t.TableAnchorId)))
+            .GroupBy(t => AcademicDocxExporter.BuildBookmarkName("sk_tbl", t.TableAnchorId), StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.Single(), StringComparer.OrdinalIgnoreCase);
 
         var sectionById = activeSections.ToDictionary(s => s.Id);
         var sectionByBookmark = activeSections.ToDictionary(
@@ -422,14 +446,59 @@ public sealed partial class DocxRoundTripService(
                 claimedTargetIds.Add(matchedTarget.Id);
             }
 
-            var hasContentChanges = matchedTarget is null
-                || !string.Equals(NormalizeWhitespace(matchedTarget.PlainTextSnapshot), NormalizeWhitespace(pSec.PlainText), StringComparison.Ordinal);
+            var hasContentChanges = true;
+            if (matchedTarget is not null)
+            {
+                StructuredSectionContent? currentContent = null;
+                try { currentContent = JsonSerializer.Deserialize<StructuredSectionContent>(matchedTarget.StructuredContentJson, JsonOpts); }
+                catch (JsonException) { }
+                var baselineBlocks = AcademicTableCaptionNormalizer.Normalize(currentContent?.Blocks ?? []);
+                var baselineProse = baselineBlocks.Count > 0
+                    ? StructuredContentTraversal.ExtractPlainText(baselineBlocks.Where(b => b.BlockType != "table"))
+                    : matchedTarget.PlainTextSnapshot;
+                var importedProse = StructuredContentTraversal.ExtractPlainText(pSec.Blocks.Where(b => b.BlockType != "table"));
+                var baselineTables = baselineBlocks.Where(b => b.BlockType == "table").ToList();
+                foreach (var table in currentTableAnchors.Where(t => t.ResearchDocumentSectionId == matchedTarget.Id).OrderBy(t => t.PositionOrder))
+                {
+                    if (baselineTables.Any(b => b.TableAnchorId == table.Id)) continue;
+                    var headers = JsonSerializer.Deserialize<List<string>>(table.HeadersJson, JsonOpts) ?? [];
+                    var rows = JsonSerializer.Deserialize<List<List<string>>>(table.RowsJson, JsonOpts) ?? [];
+                    baselineTables.Add(new StructuredBlock("table", TableAnchorId: table.Id, TableCaption: table.Caption,
+                        TableRows: new[] { new StructuredTableRow(headers) }.Concat(rows.Select(row => new StructuredTableRow(row))).ToArray()));
+                }
+                string TableSignature(StructuredBlock table) => NormalizeWhitespace(AcademicTableCaptionNormalizer.NormalizeTitle(table.TableCaption))
+                    + "|" + NormalizeWhitespace(StructuredContentTraversal.ExtractPlainText([table]));
+                hasContentChanges = NormalizeWhitespace(baselineProse) != NormalizeWhitespace(importedProse)
+                    || !baselineTables.Select(TableSignature).SequenceEqual(pSec.Blocks.Where(b => b.BlockType == "table").Select(TableSignature));
+            }
 
             if (!hasSkiliteMeta && matchedTarget is not null && confidence == ImportConfidenceLevel.ReliableStructuralMatch)
             {
                 // Still reliable structural match, note missing metadata at document level
             }
 
+            IReadOnlyList<StructuredInlineRun> RestoreRuns(IReadOnlyList<StructuredInlineRun> runs) => runs.Select(run =>
+            {
+                Guid? id = null;
+                if (!hasCrossWorkspace && matchedTarget is not null && run.ImportedCitationBookmark is { } key
+                    && citationBookmarkMap.TryGetValue(key, out var citation)
+                    && authorizedCitations[citation.AnchorId].ResearchDocumentSectionId == matchedTarget.Id) id = citation.AnchorId;
+                return run with { CitationAnchorId = id, ImportedCitationBookmark = null };
+            }).ToArray();
+            var recoveredBlocks = pSec.Blocks.Select(block =>
+            {
+                Guid? tableId = null;
+                if (!hasCrossWorkspace && matchedTarget is not null && block.ImportedTableBookmark is { } key
+                    && tableBookmarkMap.TryGetValue(key, out var table) && table.SectionId == matchedTarget.Id) tableId = table.TableAnchorId;
+                var rows = block.TableRows?.Select(row =>
+                {
+                    var rich = Enumerable.Range(0, row.Cells.Count).Select(i => RestoreRuns(row.GetCellRuns(i))).ToArray();
+                    return new StructuredTableRow(rich.Select(cell => string.Concat(cell.Select(r => r.Text))).ToArray(), rich);
+                }).ToArray();
+                return block with { Runs = block.Runs is null ? null : RestoreRuns(block.Runs),
+                    ListItems = block.ListItems?.Select(RestoreRuns).ToArray(), TableRows = rows,
+                    TableAnchorId = tableId, ImportedTableBookmark = null };
+            }).ToArray();
             recovered.Add(new DocxRecoveredSectionDto(
                 RecoveredIndex: i,
                 ImportedHeading: pSec.Heading,
@@ -443,7 +512,7 @@ public sealed partial class DocxRoundTripService(
                 IsNewSection: matchedTarget is null,
                 HasContentChanges: hasContentChanges,
                 WordCount: CountWords(pSec.PlainText),
-                Blocks: pSec.Blocks,
+                Blocks: recoveredBlocks,
                 PlainText: pSec.PlainText,
                 Warnings: secWarnings));
         }
@@ -582,6 +651,23 @@ public sealed partial class DocxRoundTripService(
         var overrideMap = (request.SectionOverrides ?? [])
             .ToDictionary(o => o.RecoveredIndex);
 
+        var importAnchorSections = await db.DocumentCitationAnchors.AsNoTracking()
+            .Where(a => a.WorkspaceId == request.WorkspaceId && a.ResearchDocumentId == doc.Id)
+            .ToDictionaryAsync(a => a.Id, a => a.ResearchDocumentSectionId, ct).ConfigureAwait(false);
+        var importTableSections = (await db.DocumentTableAnchors.AsNoTracking()
+            .Where(t => t.WorkspaceId == request.WorkspaceId && t.ResearchDocumentId == doc.Id)
+            .Select(t => new { t.Id, t.ResearchDocumentSectionId }).ToListAsync(ct).ConfigureAwait(false))
+            .Select(t => (t.ResearchDocumentSectionId, t.Id)).ToHashSet();
+        foreach (var section in doc.Sections)
+        {
+            try
+            {
+                var content = JsonSerializer.Deserialize<StructuredSectionContent>(section.StructuredContentJson, JsonOpts);
+                foreach (var block in content?.Blocks ?? [])
+                    if (block.TableAnchorId is Guid id) importTableSections.Add((section.Id, id));
+            }
+            catch (JsonException) { }
+        }
         var updatedSectionIds = new HashSet<Guid>();
         var updatedCount = 0;
         var addedCount = 0;
@@ -602,7 +688,16 @@ public sealed partial class DocxRoundTripService(
 
             if (!include) continue;
 
-            var structured = new StructuredSectionContent(1, recSec.Blocks);
+            var citedIds = StructuredContentTraversal.EnumerateRuns(recSec.Blocks)
+                .Where(r => r.CitationAnchorId.HasValue).Select(r => r.CitationAnchorId!.Value).Distinct();
+            var invalidCitation = citedIds.Any(id => createNew || !targetId.HasValue
+                || !importAnchorSections.TryGetValue(id, out var ownerSection) || ownerSection != targetId.Value);
+            var invalidTable = recSec.Blocks.Where(b => b.TableAnchorId.HasValue).Any(b => createNew || !targetId.HasValue
+                || !importTableSections.Contains((targetId.Value, b.TableAnchorId!.Value)));
+            if (invalidCitation || invalidTable)
+                return new CommitDocxReimportResult(false, null, preCheckpoint.Id, null, null, 0, 0, 0,
+                    preview.Warnings, "Linked citations or tables belong to a different section. Review the section mapping and reconnect moved objects before importing.");
+            var structured = StructuredContentTraversal.EnsureTableIdentities(new StructuredSectionContent(1, recSec.Blocks));
             var structJson = JsonSerializer.Serialize(structured, JsonOpts);
             var plain = recSec.PlainText ?? string.Empty;
             var wc = CountWords(plain);
@@ -1066,18 +1161,30 @@ public sealed partial class DocxRoundTripService(
             }
             else if (child is Table tbl)
             {
-                var headers = new List<string>();
-                var rows = new List<List<string>>();
-                var tblRows = tbl.Elements<TableRow>().ToList();
-                for (var r = 0; r < tblRows.Count; r++)
+                var structuredRows = new List<StructuredTableRow>();
+                foreach (var row in tbl.Elements<TableRow>())
                 {
-                    var cells = tblRows[r].Elements<TableCell>()
-                        .Select(c => ExtractTableCellText(c, trackedMode))
-                        .ToList();
-                    if (r == 0) headers = cells;
-                    else rows.Add(cells);
+                    var richCells = new List<IReadOnlyList<StructuredInlineRun>>();
+                    foreach (var cell in row.Elements<TableCell>())
+                    {
+                        var cellRuns = new List<StructuredInlineRun>();
+                        foreach (var paragraph in cell.Elements<Paragraph>())
+                        {
+                            if (cellRuns.Count > 0) cellRuns.Add(new("\n"));
+                            var (_, runs, fields) = ExtractParagraphContent(paragraph, trackedMode, currentSection?.Heading ?? "Document", trackedChanges);
+                            cellRuns.AddRange(runs);
+                            currentSection?.FieldCitations.AddRange(fields);
+                            currentSection?.CitationBookmarks.AddRange(paragraph.Descendants<BookmarkStart>()
+                                .Select(b => b.Name?.Value ?? string.Empty).Where(name => name.StartsWith("sk_cit_", StringComparison.OrdinalIgnoreCase)));
+                        }
+                        richCells.Add(cellRuns);
+                    }
+                    structuredRows.Add(new(richCells.Select(cell => string.Concat(cell.Select(run => run.Text))).ToArray(), richCells));
                 }
-
+                var headers = structuredRows.FirstOrDefault()?.VisibleCells.ToList() ?? [];
+                var rows = structuredRows.Skip(1).Select(row => row.VisibleCells.ToList()).ToList();
+                currentSection?.Blocks.Add(new StructuredBlock("table", TableRows: structuredRows,
+                    TableCaption: pendingTableCaption, ImportedTableBookmark: pendingTableBookmark));
                 tables.Add(new ParsedTable(
                     currentSection?.Heading ?? "Document Preamble",
                     pendingTableCaption,
@@ -1119,16 +1226,7 @@ public sealed partial class DocxRoundTripService(
         // Finalize PlainText for each parsed section
         var finalized = sections.Select(s =>
         {
-            var sb = new StringBuilder();
-            foreach (var b in s.Blocks)
-            {
-                if (b.Runs is { Count: > 0 })
-                {
-                    if (sb.Length > 0) sb.AppendLine();
-                    sb.Append(string.Concat(b.Runs.Select(r => r.Text)));
-                }
-            }
-            return s with { PlainText = sb.ToString().Trim() };
+            return s with { PlainText = StructuredContentTraversal.ExtractPlainText(s.Blocks).Trim() };
         }).ToList();
 
         return new ParsedWordPackage(
@@ -1146,6 +1244,8 @@ public sealed partial class DocxRoundTripService(
         var runs = new List<StructuredInlineRun>();
         var fieldCits = new List<(string Text, DocxCitationKind Kind)>();
         var sb = new StringBuilder();
+        string? activeCitationBookmark = null;
+        string? activeCitationBookmarkId = null;
         var inFieldCode = false;
         var currentFieldInstr = new StringBuilder();
         var inFieldResult = false;
@@ -1201,13 +1301,19 @@ public sealed partial class DocxRoundTripService(
                         txt,
                         Bold: rPr?.Bold is not null && (rPr.Bold.Val is null || rPr.Bold.Val.Value),
                         Italic: rPr?.Italic is not null && (rPr.Italic.Val is null || rPr.Italic.Val.Value),
-                        Underline: rPr?.Underline is not null && rPr.Underline.Val?.Value != UnderlineValues.None));
+                        Underline: rPr?.Underline is not null && rPr.Underline.Val?.Value != UnderlineValues.None,
+                        ImportedCitationBookmark: activeCitationBookmark));
                 }
                 else if (c is DeletedText dt && !inFieldCode)
                 {
                     var txt = dt.Text ?? string.Empty;
                     sb.Append(txt);
                     runs.Add(new StructuredInlineRun(txt));
+                }
+                else if (c is Break)
+                {
+                    sb.Append('\n');
+                    runs.Add(new StructuredInlineRun("\n", ImportedCitationBookmark: activeCitationBookmark));
                 }
                 else if (c is TabChar)
                 {
@@ -1219,7 +1325,17 @@ public sealed partial class DocxRoundTripService(
 
         foreach (var child in para.ChildElements)
         {
-            if (child is Run run)
+            if (child is BookmarkStart bookmark && bookmark.Name?.Value is { } name && name.StartsWith("sk_cit_", StringComparison.OrdinalIgnoreCase))
+            {
+                activeCitationBookmark = name;
+                activeCitationBookmarkId = bookmark.Id?.Value;
+            }
+            else if (child is BookmarkEnd end && end.Id?.Value == activeCitationBookmarkId)
+            {
+                activeCitationBookmark = null;
+                activeCitationBookmarkId = null;
+            }
+            else if (child is Run run)
             {
                 ProcessRun(run);
             }
@@ -1349,6 +1465,15 @@ public sealed partial class DocxRoundTripService(
                         "Plain-text author-year citation detected without a Skilite anchor; requires manual verification."));
                 }
             }
+        }
+
+        var retainedGroups = snapCitations.Where(c => seenAnchorIds.Contains(c.AnchorId) && !string.IsNullOrWhiteSpace(c.CitationGroupKey))
+            .Select(c => (c.SectionId, c.CitationGroupKey)).ToHashSet();
+        foreach (var sibling in snapCitations.Where(c => !seenAnchorIds.Contains(c.AnchorId) && retainedGroups.Contains((c.SectionId, c.CitationGroupKey))))
+        {
+            seenAnchorIds.Add(sibling.AnchorId);
+            results.Add(new(sibling.AnchorId, sibling.ReferenceId, sibling.FormattedLabel, DocxCitationKind.SkiliteAnchor,
+                "Citation group", "Preserved", "A linked work remains represented by its visible citation group."));
         }
 
         // 4. Citations present in original snapshot but removed in Word

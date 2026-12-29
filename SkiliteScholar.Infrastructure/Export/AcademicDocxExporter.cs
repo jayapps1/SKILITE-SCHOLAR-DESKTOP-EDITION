@@ -66,27 +66,29 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
                 mainPart.Document = new Document();
                 var body = mainPart.Document.AppendChild(new Body());
 
-                AddAcademicStyles(mainPart, snapshot.Profile);
+                // Phase 7B.7 (GAP-07): Normalize PDF/URW/PostScript font names (e.g., NimbusRomNo9L-Regu -> Times New Roman)
+                // so DOCX logical font properties always preserve the intended academic typeface.
+                var p = snapshot.Profile with { FontFamily = AcademicFontNormalizer.Normalize(snapshot.Profile.FontFamily) };
+
+                AddAcademicStyles(mainPart, p);
                 var numbering = AddAcademicNumbering(mainPart);
                 AddDocumentSettings(mainPart);
                 int nextOrderedNumId = 2;
 
                 var footerPart = mainPart.AddNewPart<FooterPart>();
-                footerPart.Footer = BuildPageNumberFooter(snapshot.Profile.FooterText);
+                footerPart.Footer = BuildPageNumberFooter(p.FooterText, p.FontFamily);
                 footerPart.Footer.Save();
                 var footerRelId = mainPart.GetIdOfPart(footerPart);
 
                 HeaderPart? headerPart = null;
                 string? headerRelId = null;
-                if (!string.IsNullOrWhiteSpace(snapshot.Profile.HeaderText))
+                if (!string.IsNullOrWhiteSpace(p.HeaderText))
                 {
                     headerPart = mainPart.AddNewPart<HeaderPart>();
-                    headerPart.Header = BuildHeader(snapshot.Profile.HeaderText);
+                    headerPart.Header = BuildHeader(p.HeaderText, p.FontFamily);
                     headerPart.Header.Save();
                     headerRelId = mainPart.GetIdOfPart(headerPart);
                 }
-
-                var p = snapshot.Profile;
                 var includeCover = snapshot.Request.IncludeCoverPage ?? (snapshot.Request.Scope == ExportScopeKind.CompleteProject && p.IncludeCoverPage);
                 var includeToc = snapshot.Request.IncludeTableOfContents ?? (snapshot.Request.Scope == ExportScopeKind.CompleteProject && p.IncludeTableOfContents);
                 var includeLof = snapshot.Request.IncludeListOfFigures ?? (snapshot.Request.Scope == ExportScopeKind.CompleteProject && p.IncludeListOfFigures);
@@ -113,6 +115,16 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
                 var hasPrelim = false;
                 if (snapshot.Request.Scope == ExportScopeKind.CompleteProject)
                 {
+                    if (p.IncludeTitlePage)
+                    {
+                        var titleLines = new List<string> { !string.IsNullOrWhiteSpace(p.ResearchTitle) ? p.ResearchTitle : snapshot.DocumentTitle };
+                        if (!string.IsNullOrWhiteSpace(p.StudentName)) titleLines.Add($"By {p.StudentName}");
+                        if (!string.IsNullOrWhiteSpace(p.InstitutionName)) titleLines.Add(p.InstitutionName);
+                        if (!string.IsNullOrWhiteSpace(p.Department)) titleLines.Add(p.Department);
+                        if (!string.IsNullOrWhiteSpace(p.SubmissionDate)) titleLines.Add(p.SubmissionDate);
+                        AppendPrelimSection(body, "TITLE PAGE", string.Join("\n\n", titleLines), p);
+                        hasPrelim = true;
+                    }
                     if (p.IncludeDeclaration && !string.IsNullOrWhiteSpace(p.DeclarationText))
                     {
                         AppendPrelimSection(body, "DECLARATION", p.DeclarationText, p);
@@ -138,19 +150,23 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
                         AppendPrelimSection(body, "ABSTRACT", p.AbstractText, p);
                         hasPrelim = true;
                     }
+                    if (p.IncludeListOfAbbreviations && p.Abbreviations is { Count: > 0 })
+                    {
+                        var abbrText = string.Join("\n", p.Abbreviations.Select(a => $"{a.Acronym} — {a.FullForm}"));
+                        AppendPrelimSection(body, "LIST OF ABBREVIATIONS", abbrText, p);
+                        hasPrelim = true;
+                    }
                 }
 
                 if (includeToc)
                 {
                     ct.ThrowIfCancellationRequested();
                     body.AppendChild(CreateStyledParagraph("TABLE OF CONTENTS", "Heading1", JustificationValues.Center, p));
-                    // Updatable Word TOC field + compiled fallback entries
-                    body.AppendChild(CreateWordFieldParagraph($"TOC \\o \"1-{p.HeadingDepthForToc}\" \\h \\z \\u", "Update Table of Contents in Microsoft Word (Right-click -> Update Field) for Word-specific pagination."));
-                    foreach (var entry in snapshot.TocEntries)
-                    {
-                        var indent = new string(' ', entry.Level * 4);
-                        body.AppendChild(CreateBodyParagraph($"{indent}{entry.Label}  .....  {entry.FormattedPageNumber}", p, JustificationValues.Left, bold: entry.Level == 0));
-                    }
+                    // Updatable native Word TOC field (omits duplicate static fallback paragraphs so updating fields in Word never duplicates entries)
+                    var tocPlaceholder = snapshot.TocEntries.Count > 0
+                        ? $"Right-click and choose Update Field in Microsoft Word to refresh Table of Contents ({snapshot.TocEntries.Count} entries)."
+                        : "Update Table of Contents in Microsoft Word (Right-click -> Update Field) for Word-specific pagination.";
+                    body.AppendChild(CreateWordFieldParagraph($"TOC \\o \"1-{p.HeadingDepthForToc}\" \\h \\z \\u", tocPlaceholder));
                     body.AppendChild(CreatePageBreakParagraph());
                     hasPrelim = true;
                 }
@@ -211,9 +227,88 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
                     }
                     body.AppendChild(headingPara);
 
+                    var emittedAnchoredTableIds = new HashSet<Guid>();
+                    var secAnchoredList = tblBySec.TryGetValue(sec.SectionId, out var aList) ? aList : [];
+
                     foreach (var blk in sec.Blocks)
                     {
-                        if (blk.BlockType is "image" or "table") continue;
+                        if (blk.BlockType == "image") continue;
+
+                        // Phase 7B.6C + 7B.7: Export inline structured tables as native editable Word <w:tbl> elements.
+                        // Deduplicate by stable TableAnchorId first so two independently owned tables with identical
+                        // visible text are never falsely dropped.
+                        if (blk.BlockType == "table")
+                        {
+                            if (blk.TableRows is { Count: >= 1 })
+                            {
+                                if (blk.TableAnchorId.HasValue)
+                                {
+                                    var matchedAnchor = secAnchoredList.FirstOrDefault(a => a.TableAnchorId == blk.TableAnchorId.Value);
+                                    if (matchedAnchor is not null && emittedAnchoredTableIds.Add(matchedAnchor.TableAnchorId))
+                                    {
+                                        var tblCaptionPara = CreateBodyParagraph($"{matchedAnchor.FormattedLabel}: {matchedAnchor.Caption}", p, JustificationValues.Left, bold: true, keepNext: true);
+                                        if (embedRoundTrip) WrapParagraphWithBookmark(tblCaptionPara, BuildBookmarkName("sk_tbl", matchedAnchor.TableAnchorId), ref bookmarkId);
+                                        body.AppendChild(tblCaptionPara);
+                                        body.AppendChild(BuildNativeWordTable(matchedAnchor, p, embedRoundTrip, ref bookmarkId));
+                                        if (!string.IsNullOrWhiteSpace(matchedAnchor.SourceAttribution))
+                                        {
+                                            body.AppendChild(CreateBodyParagraph(matchedAnchor.SourceAttribution, p, JustificationValues.Left, italic: true, fontSizeOverridePt: p.BodyFontSizePt - 1.5));
+                                        }
+                                    }
+                                    continue;
+                                }
+
+                                var inlineHeaders = blk.TableRows[0].VisibleCells;
+                                var alreadyAnchored = secAnchoredList.Any(a =>
+                                    !emittedAnchoredTableIds.Contains(a.TableAnchorId)
+                                    && a.Headers.SequenceEqual(inlineHeaders, StringComparer.OrdinalIgnoreCase));
+                                if (!alreadyAnchored)
+                                {
+                                    var inlineRows = blk.TableRows.Skip(1).Select(r => r.VisibleCells).ToList();
+                                    var inlineTbl = new CompiledTableItem(
+                                        TableAnchorId: Guid.Empty,
+                                        SectionId: sec.SectionId,
+                                        FormattedLabel: string.Empty,
+                                        Caption: blk.TableCaption ?? string.Empty,
+                                        SourceAttribution: blk.TableSourceAttribution ?? string.Empty,
+                                        Headers: inlineHeaders,
+                                        Rows: inlineRows,
+                                        IsOutdated: false,
+                                        IsLandscapeRecommended: inlineHeaders.Count >= 7,
+                                        PageNumber: 0);
+                                    if (!string.IsNullOrWhiteSpace(inlineTbl.Caption))
+                                    {
+                                        body.AppendChild(CreateBodyParagraph(inlineTbl.Caption, p, JustificationValues.Left, bold: true, keepNext: true));
+                                    }
+                                    body.AppendChild(BuildNativeWordTable(inlineTbl, p, embedRoundTrip, ref bookmarkId));
+                                    if (!string.IsNullOrWhiteSpace(inlineTbl.SourceAttribution))
+                                    {
+                                        body.AppendChild(CreateBodyParagraph(inlineTbl.SourceAttribution, p, JustificationValues.Left, italic: true, fontSizeOverridePt: p.BodyFontSizePt - 1.5));
+                                    }
+                                }
+                            }
+                            continue;
+                        }
+
+                        // Phase 7B.7 (GAP-08): Emit internal academic subheadings (e.g. 3.2.1-3.2.4) using real Word
+                        // Heading2/Heading3/Heading4 styles with OutlineLevel + KeepNext so Word Navigation Pane and TOC recognize them.
+                        if (blk.BlockType is "heading1" or "heading2" or "heading3")
+                        {
+                            var subHeadingText = blk.Runs is { Count: > 0 } ? string.Concat(blk.Runs.Select(r => r.Text)).Trim() : string.Empty;
+                            if (!string.IsNullOrWhiteSpace(subHeadingText))
+                            {
+                                var blockLevel = blk.BlockType switch { "heading1" => 1, "heading2" => 2, _ => 3 };
+                                var effectiveLevel = Math.Clamp(Math.Max(sec.NestingLevel + 1, blockLevel), 1, 3);
+                                var wordStyleId = effectiveLevel switch
+                                {
+                                    1 => "Heading2",
+                                    2 => "Heading3",
+                                    _ => "Heading4"
+                                };
+                                body.AppendChild(CreateStyledParagraph(subHeadingText, wordStyleId, JustificationValues.Left, p, keepNext: true));
+                            }
+                            continue;
+                        }
 
                         if (blk.BlockType is "bullet_list" or "numbered_list" && blk.ListItems is { Count: > 0 })
                         {
@@ -281,37 +376,38 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
                         }
                     }
 
-                    // Native Editable Word Tables with Repeated Header Rows
-                    if (tblBySec.TryGetValue(sec.SectionId, out var secTbls))
+                    // Native Editable Word Tables with Repeated Header Rows (skip any already emitted inline by TableAnchorId)
+                    foreach (var tbl in secAnchoredList)
                     {
-                        foreach (var tbl in secTbls)
+                        if (!emittedAnchoredTableIds.Add(tbl.TableAnchorId)) continue;
+                        var tblCaptionPara = CreateBodyParagraph($"{tbl.FormattedLabel}: {tbl.Caption}", p, JustificationValues.Left, bold: true, keepNext: true);
+                        if (embedRoundTrip)
                         {
-                            var tblCaptionPara = CreateBodyParagraph($"{tbl.FormattedLabel}: {tbl.Caption}", p, JustificationValues.Left, bold: true, keepNext: true);
-                            if (embedRoundTrip)
-                            {
-                                WrapParagraphWithBookmark(tblCaptionPara, BuildBookmarkName("sk_tbl", tbl.TableAnchorId), ref bookmarkId);
-                            }
-                            body.AppendChild(tblCaptionPara);
-                            body.AppendChild(BuildNativeWordTable(tbl, p));
-                            if (!string.IsNullOrWhiteSpace(tbl.SourceAttribution))
-                            {
-                                var tblSrcPara = CreateBodyParagraph(tbl.SourceAttribution, p, JustificationValues.Left, italic: true, fontSizeOverridePt: p.BodyFontSizePt - 1.5);
-                                if (embedRoundTrip) WrapParagraphWithBookmark(tblSrcPara, BuildBookmarkName("sk_src", tbl.TableAnchorId), ref bookmarkId);
-                                body.AppendChild(tblSrcPara);
-                            }
+                            WrapParagraphWithBookmark(tblCaptionPara, BuildBookmarkName("sk_tbl", tbl.TableAnchorId), ref bookmarkId);
+                        }
+                        body.AppendChild(tblCaptionPara);
+                        body.AppendChild(BuildNativeWordTable(tbl, p, embedRoundTrip, ref bookmarkId));
+                        if (!string.IsNullOrWhiteSpace(tbl.SourceAttribution))
+                        {
+                            var tblSrcPara = CreateBodyParagraph(tbl.SourceAttribution, p, JustificationValues.Left, italic: true, fontSizeOverridePt: p.BodyFontSizePt - 1.5);
+                            if (embedRoundTrip) WrapParagraphWithBookmark(tblSrcPara, BuildBookmarkName("sk_src", tbl.TableAnchorId), ref bookmarkId);
+                            body.AppendChild(tblSrcPara);
                         }
                     }
                 }
 
-                // 4. References / Bibliography
+                // 4. References / Bibliography (structured runs with italics, hanging indent, and clickable DOI/URL hyperlinks)
                 if (includeRefs && snapshot.Bibliography.Count > 0)
                 {
                     ct.ThrowIfCancellationRequested();
-                    body.AppendChild(CreatePageBreakParagraph());
+                    if (snapshot.Sections.Count > 0 || includeCover || hasPrelim)
+                    {
+                        body.AppendChild(CreatePageBreakParagraph());
+                    }
                     body.AppendChild(CreateStyledParagraph("REFERENCES", "Heading1", JustificationValues.Left, p, keepNext: true));
                     foreach (var entry in snapshot.Bibliography)
                     {
-                        body.AppendChild(CreateBodyParagraph(entry.FormattedReference, p, JustificationValues.Left, hangingIndent: true));
+                        body.AppendChild(CreateBibliographyParagraph(mainPart, entry, p));
                     }
                 }
 
@@ -349,11 +445,19 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
         var styles = new Styles();
         var bodyHalfPt = ((int)Math.Round(p.BodyFontSizePt * 2)).ToString();
 
+        styles.Append(new DocDefaults(
+            new RunPropertiesDefault(
+                new RunPropertiesBaseStyle(
+                    new RunFonts { Ascii = p.FontFamily, HighAnsi = p.FontFamily, ComplexScript = p.FontFamily, EastAsia = p.FontFamily },
+                    new FontSize { Val = bodyHalfPt },
+                    new FontSizeComplexScript { Val = bodyHalfPt }))));
+
         styles.Append(
             CreateStyle("Normal", "Normal", p.FontFamily, bodyHalfPt, bold: false, "0F172A", outlineLevel: null),
             CreateStyle("Heading1", "heading 1", p.FontFamily, ((int)Math.Round((p.BodyFontSizePt + 3) * 2)).ToString(), bold: true, "142238", outlineLevel: 0),
             CreateStyle("Heading2", "heading 2", p.FontFamily, ((int)Math.Round((p.BodyFontSizePt + 1.5) * 2)).ToString(), bold: true, "1E3A5F", outlineLevel: 1),
-            CreateStyle("Heading3", "heading 3", p.FontFamily, ((int)Math.Round((p.BodyFontSizePt + 0.5) * 2)).ToString(), bold: true, "334155", outlineLevel: 2));
+            CreateStyle("Heading3", "heading 3", p.FontFamily, ((int)Math.Round((p.BodyFontSizePt + 0.5) * 2)).ToString(), bold: true, "334155", outlineLevel: 2),
+            CreateStyle("Heading4", "heading 4", p.FontFamily, bodyHalfPt, bold: true, "475569", outlineLevel: 3));
 
         stylesPart.Styles = styles;
         stylesPart.Styles.Save();
@@ -362,7 +466,7 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
     private static Style CreateStyle(string id, string name, string fontFamily, string halfPt, bool bold, string colorHex, int? outlineLevel)
     {
         var rPr = new StyleRunProperties(
-            new RunFonts { Ascii = fontFamily, HighAnsi = fontFamily },
+            new RunFonts { Ascii = fontFamily, HighAnsi = fontFamily, ComplexScript = fontFamily, EastAsia = fontFamily },
             new FontSize { Val = halfPt },
             new Color { Val = colorHex });
         if (bold) rPr.Append(new Bold());
@@ -517,6 +621,106 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
         return new Paragraph(pPr, new Run(rPr, new Text(text) { Space = SpaceProcessingModeValues.Preserve }));
     }
 
+    /// <summary>
+    /// Renders a structured bibliography entry with hanging indentation (720 dxa = 0.5 in),
+    /// preserved style-specific italics (journal/book titles, volumes), and clickable OpenXML hyperlinks
+    /// for DOI and URL tokens.
+    /// </summary>
+    private static Paragraph CreateBibliographyParagraph(MainDocumentPart mainPart, CompiledBibliographyEntry entry, DocumentExportProfileDto p)
+    {
+        var lineVal = ((int)Math.Round(p.LineSpacing * 240)).ToString();
+        var afterVal = ((int)Math.Round(Math.Max(4.0, p.ParagraphSpacingAfterPt) * 20)).ToString();
+        var pPr = new ParagraphProperties(
+            new Justification { Val = JustificationValues.Left },
+            new SpacingBetweenLines { After = afterVal, Line = lineVal, LineRule = LineSpacingRuleValues.Auto },
+            new Indentation { Left = "720", Hanging = "720" },
+            new WidowControl());
+
+        var para = new Paragraph(pPr);
+        var fontHalfPt = ((int)Math.Round(p.BodyFontSizePt * 2)).ToString();
+
+        var sourceRuns = entry.Runs is { Count: > 0 }
+            ? entry.Runs
+            : [new StructuredInlineRun(entry.FormattedReference)];
+
+        foreach (var r in sourceRuns)
+        {
+            if (string.IsNullOrEmpty(r.Text)) continue;
+            AppendTextWithHyperlinks(mainPart, para, r.Text, p.FontFamily, fontHalfPt, r.Bold, r.Italic);
+        }
+
+        return para;
+    }
+
+    private static void AppendTextWithHyperlinks(
+        MainDocumentPart mainPart, Paragraph para, string text,
+        string fontFamily, string fontHalfPt, bool bold, bool italic)
+    {
+        var matches = System.Text.RegularExpressions.Regex.Matches(text, @"https?://[^\s<>""]+|\b10\.\d{4,9}/[^\s<>""]+");
+        if (matches.Count == 0)
+        {
+            para.Append(BuildFormattedRun(text, fontFamily, fontHalfPt, bold, italic, isHyperlink: false));
+            return;
+        }
+
+        var cursor = 0;
+        foreach (System.Text.RegularExpressions.Match m in matches)
+        {
+            if (m.Index > cursor)
+            {
+                para.Append(BuildFormattedRun(text[cursor..m.Index], fontFamily, fontHalfPt, bold, italic, isHyperlink: false));
+            }
+
+            var rawUrl = m.Value.TrimEnd('.', ',', ';');
+            foreach (var pair in new[] { (Open: '(', Close: ')'), (Open: '[', Close: ']') })
+                while (rawUrl.EndsWith(pair.Close) && rawUrl.Count(c => c == pair.Close) > rawUrl.Count(c => c == pair.Open))
+                    rawUrl = rawUrl[..^1];
+            var trailing = m.Value[rawUrl.Length..];
+
+            // Numeric styles display bare DOI text. Its target is still the same authoritative identifier.
+            var targetUrl = rawUrl.StartsWith("10.", StringComparison.Ordinal) ? "https://doi.org/" + rawUrl : rawUrl;
+            if (Uri.TryCreate(targetUrl, UriKind.Absolute, out var uri))
+            {
+                var rel = mainPart.AddHyperlinkRelationship(uri, isExternal: true);
+                para.Append(new Hyperlink(BuildFormattedRun(rawUrl, fontFamily, fontHalfPt, bold, italic, isHyperlink: true))
+                {
+                    Id = rel.Id
+                });
+            }
+            else
+            {
+                para.Append(BuildFormattedRun(rawUrl, fontFamily, fontHalfPt, bold, italic, isHyperlink: false));
+            }
+
+            if (!string.IsNullOrEmpty(trailing))
+            {
+                para.Append(BuildFormattedRun(trailing, fontFamily, fontHalfPt, bold, italic, isHyperlink: false));
+            }
+
+            cursor = m.Index + m.Length;
+        }
+
+        if (cursor < text.Length)
+        {
+            para.Append(BuildFormattedRun(text[cursor..], fontFamily, fontHalfPt, bold, italic, isHyperlink: false));
+        }
+    }
+
+    private static Run BuildFormattedRun(string text, string fontFamily, string fontHalfPt, bool bold, bool italic, bool isHyperlink)
+    {
+        var rPr = new RunProperties(
+            new RunFonts { Ascii = fontFamily, HighAnsi = fontFamily, ComplexScript = fontFamily, EastAsia = fontFamily },
+            new FontSize { Val = fontHalfPt });
+        if (bold) rPr.Append(new Bold());
+        if (italic) rPr.Append(new Italic());
+        if (isHyperlink)
+        {
+            rPr.Append(new Color { Val = "1D4ED8" });
+            rPr.Append(new Underline { Val = UnderlineValues.Single });
+        }
+        return new Run(rPr, new Text(text) { Space = SpaceProcessingModeValues.Preserve });
+    }
+
     private static Paragraph CreatePageBreakParagraph() =>
         new(new Run(new Break { Type = BreakValues.Page }));
 
@@ -528,7 +732,7 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
             new Run(new Text(cachedText) { Space = SpaceProcessingModeValues.Preserve }),
             new Run(new FieldChar { FieldCharType = FieldCharValues.End }));
 
-    private static Table BuildNativeWordTable(CompiledTableItem tbl, DocumentExportProfileDto p)
+    private static Table BuildNativeWordTable(CompiledTableItem tbl, DocumentExportProfileDto p, bool embedCitations, ref int bookmarkId)
     {
         var table = new Table();
         var borders = new TableBorders(
@@ -545,15 +749,16 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
 
         // Repeated Header Row
         var headerRow = new TableRow(new TableRowProperties(new TableHeader(), new CantSplit()));
-        foreach (var h in tbl.Headers)
+        for (var c = 0; c < tbl.Headers.Count; c++)
         {
-            var cell = new TableCell(
-                new TableCellProperties(
-                    new Shading { Val = ShadingPatternValues.Clear, Fill = "142238" },
-                    new TableCellMargin(new TopMargin { Width = "80", Type = TableWidthUnitValues.Dxa }, new BottomMargin { Width = "80", Type = TableWidthUnitValues.Dxa }, new LeftMargin { Width = "100", Type = TableWidthUnitValues.Dxa }, new RightMargin { Width = "100", Type = TableWidthUnitValues.Dxa })),
-                new Paragraph(new Run(
-                    new RunProperties(new Bold(), new Color { Val = "FFFFFF" }, new FontSize { Val = "20" }, new RunFonts { Ascii = p.FontFamily, HighAnsi = p.FontFamily }),
-                    new Text(h ?? string.Empty) { Space = SpaceProcessingModeValues.Preserve })));
+            var sourceRuns = tbl.StructuredRows is { Count: > 0 } && c < tbl.StructuredRows[0].Cells.Count
+                ? tbl.StructuredRows[0].GetCellRuns(c) : [new StructuredInlineRun(tbl.Headers[c])];
+            var runs = sourceRuns.Select(run => run with { Bold = true, FontSizePt = run.FontSizePt ?? 10.0 }).ToArray();
+            var paragraph = CreateRichBodyParagraph(runs, p, JustificationValues.Left, null, embedCitations, ref bookmarkId) ?? new Paragraph();
+            foreach (var run in paragraph.Elements<Run>()) run.RunProperties?.Append(new Color { Val = "FFFFFF" });
+            var cell = new TableCell(new TableCellProperties(
+                new Shading { Val = ShadingPatternValues.Clear, Fill = "142238" },
+                new TableCellMargin(new TopMargin { Width = "80", Type = TableWidthUnitValues.Dxa }, new BottomMargin { Width = "80", Type = TableWidthUnitValues.Dxa }, new LeftMargin { Width = "100", Type = TableWidthUnitValues.Dxa }, new RightMargin { Width = "100", Type = TableWidthUnitValues.Dxa })), paragraph);
             headerRow.Append(cell);
         }
         table.Append(headerRow);
@@ -567,13 +772,13 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
             for (var c = 0; c < tbl.Headers.Count; c++)
             {
                 var val = c < rowCells.Count ? rowCells[c] : string.Empty;
-                var cell = new TableCell(
-                    new TableCellProperties(
-                        new Shading { Val = ShadingPatternValues.Clear, Fill = fill },
-                        new TableCellMargin(new TopMargin { Width = "70", Type = TableWidthUnitValues.Dxa }, new BottomMargin { Width = "70", Type = TableWidthUnitValues.Dxa }, new LeftMargin { Width = "100", Type = TableWidthUnitValues.Dxa }, new RightMargin { Width = "100", Type = TableWidthUnitValues.Dxa })),
-                    new Paragraph(new Run(
-                        new RunProperties(new FontSize { Val = "19" }, new RunFonts { Ascii = p.FontFamily, HighAnsi = p.FontFamily }),
-                        new Text(val ?? string.Empty) { Space = SpaceProcessingModeValues.Preserve })));
+                var sourceRuns = tbl.StructuredRows is { } rich && r + 1 < rich.Count && c < rich[r + 1].Cells.Count
+                    ? rich[r + 1].GetCellRuns(c) : [new StructuredInlineRun(val ?? string.Empty)];
+                var runs = sourceRuns.Select(run => run with { FontSizePt = run.FontSizePt ?? 9.5 }).ToArray();
+                var paragraph = CreateRichBodyParagraph(runs, p, JustificationValues.Left, null, embedCitations, ref bookmarkId) ?? new Paragraph();
+                var cell = new TableCell(new TableCellProperties(
+                    new Shading { Val = ShadingPatternValues.Clear, Fill = fill },
+                    new TableCellMargin(new TopMargin { Width = "70", Type = TableWidthUnitValues.Dxa }, new BottomMargin { Width = "70", Type = TableWidthUnitValues.Dxa }, new LeftMargin { Width = "100", Type = TableWidthUnitValues.Dxa }, new RightMargin { Width = "100", Type = TableWidthUnitValues.Dxa })), paragraph);
                 dataRow.Append(cell);
             }
             table.Append(dataRow);
@@ -630,26 +835,26 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
             new Run(drawing)));
     }
 
-    private static Header BuildHeader(string headerText) =>
+    private static Header BuildHeader(string headerText, string fontFamily) =>
         new(new Paragraph(
             new ParagraphProperties(new Justification { Val = JustificationValues.Right }),
-            new Run(new RunProperties(new FontSize { Val = "18" }, new Color { Val = "64748B" }),
+            new Run(new RunProperties(new FontSize { Val = "18" }, new Color { Val = "64748B" }, new RunFonts { Ascii = fontFamily, HighAnsi = fontFamily, ComplexScript = fontFamily, EastAsia = fontFamily }),
                 new Text(headerText) { Space = SpaceProcessingModeValues.Preserve })));
 
-    private static Footer BuildPageNumberFooter(string footerText)
+    private static Footer BuildPageNumberFooter(string footerText, string fontFamily)
     {
         var p = new Paragraph(new ParagraphProperties(new Justification { Val = JustificationValues.Center }));
         if (!string.IsNullOrWhiteSpace(footerText))
         {
-            p.Append(new Run(new RunProperties(new FontSize { Val = "18" }, new Color { Val = "64748B" }),
+            p.Append(new Run(new RunProperties(new FontSize { Val = "18" }, new Color { Val = "64748B" }, new RunFonts { Ascii = fontFamily, HighAnsi = fontFamily, ComplexScript = fontFamily, EastAsia = fontFamily }),
                 new Text($"{footerText}   |   ") { Space = SpaceProcessingModeValues.Preserve }));
         }
         p.Append(
-            new Run(new FieldChar { FieldCharType = FieldCharValues.Begin }),
-            new Run(new FieldCode(" PAGE ") { Space = SpaceProcessingModeValues.Preserve }),
-            new Run(new FieldChar { FieldCharType = FieldCharValues.Separate }),
-            new Run(new Text("1")),
-            new Run(new FieldChar { FieldCharType = FieldCharValues.End }));
+            new Run(new RunProperties(new RunFonts { Ascii = fontFamily, HighAnsi = fontFamily, ComplexScript = fontFamily, EastAsia = fontFamily }), new FieldChar { FieldCharType = FieldCharValues.Begin }),
+            new Run(new RunProperties(new RunFonts { Ascii = fontFamily, HighAnsi = fontFamily, ComplexScript = fontFamily, EastAsia = fontFamily }), new FieldCode(" PAGE ") { Space = SpaceProcessingModeValues.Preserve }),
+            new Run(new RunProperties(new RunFonts { Ascii = fontFamily, HighAnsi = fontFamily, ComplexScript = fontFamily, EastAsia = fontFamily }), new FieldChar { FieldCharType = FieldCharValues.Separate }),
+            new Run(new RunProperties(new RunFonts { Ascii = fontFamily, HighAnsi = fontFamily, ComplexScript = fontFamily, EastAsia = fontFamily }), new Text("1")),
+            new Run(new RunProperties(new RunFonts { Ascii = fontFamily, HighAnsi = fontFamily, ComplexScript = fontFamily, EastAsia = fontFamily }), new FieldChar { FieldCharType = FieldCharValues.End }));
         return new Footer(p);
     }
 
@@ -763,7 +968,7 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
         foreach (var r in runs)
         {
             if (string.IsNullOrEmpty(r.Text)) continue;
-            var fontFamily = string.IsNullOrWhiteSpace(r.FontFamily) ? p.FontFamily : r.FontFamily;
+            var fontFamily = string.IsNullOrWhiteSpace(r.FontFamily) ? p.FontFamily : AcademicFontNormalizer.Normalize(r.FontFamily, p.FontFamily);
             var fontPt = r.FontSizePt ?? p.BodyFontSizePt;
             var rPr = new RunProperties(
                 new RunFonts { Ascii = fontFamily, HighAnsi = fontFamily, ComplexScript = fontFamily, EastAsia = fontFamily },
@@ -775,7 +980,13 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
             if (r.Superscript) rPr.Append(new VerticalTextAlignment { Val = VerticalPositionValues.Superscript });
             else if (r.Subscript) rPr.Append(new VerticalTextAlignment { Val = VerticalPositionValues.Subscript });
 
-            var run = new Run(rPr, new Text(r.Text) { Space = SpaceProcessingModeValues.Preserve });
+            var run = new Run(rPr);
+            var lines = r.Text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+            for (var line = 0; line < lines.Length; line++)
+            {
+                if (line > 0) run.Append(new Break());
+                run.Append(new Text(lines[line]) { Space = SpaceProcessingModeValues.Preserve });
+            }
             if (embedCitationBookmarks && r.CitationAnchorId.HasValue)
             {
                 var bmIdStr = (bookmarkId++).ToString();

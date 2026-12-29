@@ -152,7 +152,7 @@ public sealed class DiagramStudioService(
         entity.DefinitionJson = defJson;
         entity.SourceSyntax = sourceSyntax;
         entity.RenderedSvgRelativePath = svgRel;
-        entity.RenderedPngRelativePath = pngRel;
+        entity.RenderedPngRelativePath = rendered.PngBytes is { Length: > 0 } ? pngRel : null;
         entity.RendererVersion = renderer.RendererVersion;
         entity.UpdatedUtc = utcNow;
 

@@ -171,14 +171,23 @@ public sealed class ResearchContextService(
             }
         }
 
+        if (!string.IsNullOrWhiteSpace(c.ApprovedAlignmentContext))
+        {
+            sb.AppendLine("APPROVED RESEARCH EVIDENCE PLANS (not completed findings)");
+            sb.AppendLine(c.ApprovedAlignmentContext);
+        }
+
         if (c.StatisticalFindingSummaries is { Count: > 0 } statSummaries)
         {
             sb.AppendLine();
             sb.AppendLine($"[Validated Deterministic Statistical Findings · {statSummaries.Count} run(s) · Preserve Exact Values & Never Emit Internal Status Strings]");
             foreach (var s in statSummaries)
             {
+                if (s.IsPotentiallyStale || s.Status != SkiliteScholar.Domain.Analysis.AnalysisFindingStatus.ApprovedFinding) continue;
                 var staleNote = s.IsPotentiallyStale ? " [Outdated — dataset updated]" : string.Empty;
                 sb.AppendLine($"  • {s.Title} ({s.QuestionnaireTitle}, valid n={s.ValidSampleSize}, missing={s.MissingCount}): {s.KeyMetricSummary}{staleNote}");
+                sb.AppendLine($"    Questionnaire {s.QuestionnaireId}; population: {s.Population}; purpose: {s.Purpose}; {s.EvidenceSummary}");
+                if (s.IsSimulated) sb.AppendLine("    SIMULATED TEST DATA - NOT FOR EMPIRICAL SUBMISSION. Keep separate from genuine empirical evidence; never describe as actual participation or successful evaluation.");
                 if (!string.IsNullOrWhiteSpace(s.ApprovedInterpretationExcerpt))
                 {
                     sb.AppendLine($"    Reviewed note: {s.ApprovedInterpretationExcerpt}");
@@ -225,7 +234,7 @@ public sealed class ResearchContextService(
             ? string.Join(';', qs.Select(q => $"{q.QuestionnaireId:N}:r{q.DatasetRevision}:n{q.RespondentCount}"))
             : string.Empty;
         var raw = $"{c.WorkspaceId:N}|st:{c.StarterContext?.ContextRevision ?? 0}|cf:{customFieldFingerprint}|q:{qFingerprint}|tpl:{c.SectionContext?.ActiveTemplateId:N}:{c.SectionContext?.TemplateRevision ?? 0}|sec:{c.SectionContext?.SelectedSectionId:N}|ev:{string.Join(',', c.RetrievedAcademicEvidence.Select(e => e.EvidenceRefId.ToString("N")))}|notes:{notes.Count}";
-        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(raw));
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(raw + "|alignment:" + c.ApprovedAlignmentContext));
         return Convert.ToHexString(bytes.AsSpan(0, 6)).ToLowerInvariant();
     }
 }

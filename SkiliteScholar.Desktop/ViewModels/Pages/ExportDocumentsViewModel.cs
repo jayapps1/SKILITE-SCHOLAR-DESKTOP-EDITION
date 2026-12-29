@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
@@ -8,6 +8,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
+using SkiliteScholar.Application.Abstractions.Storage;
 using SkiliteScholar.Application.Auth;
 using SkiliteScholar.Application.Citations;
 using SkiliteScholar.Application.Export;
@@ -66,9 +67,12 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
     private readonly IManuscriptCitationRepairService? _citationRepairService;
     private readonly IUnifiedReferenceLibraryService? _referenceLibrary;
     private readonly IDocumentCitationService? _citationService;
+    private readonly IWorkspaceStorageService? _workspaceStorage;
     private CancellationTokenSource? _exportCts;
     private bool _disposed;
     private bool _suppressCitationStyleSync;
+    private readonly Dictionary<Guid, HashSet<Guid>> _retainedChapterSelectionByWorkspace = new();
+    private Guid? _lastLoadedWorkspaceId;
 
     public ExportDocumentsViewModel(
         IWorkspaceContext workspaceContext,
@@ -84,7 +88,9 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
         ILogger<ExportDocumentsViewModel> logger,
         IManuscriptCitationRepairService? citationRepairService = null,
         IUnifiedReferenceLibraryService? referenceLibrary = null,
-        IDocumentCitationService? citationService = null)
+        IDocumentCitationService? citationService = null,
+        IWorkspaceStorageService? workspaceStorage = null,
+        ReferenceMetadataChanges? metadataChanges = null)
         : base(AppRoutes.ExportDocuments)
     {
         _workspaceContext = workspaceContext;
@@ -101,10 +107,23 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
         _citationRepairService = citationRepairService;
         _referenceLibrary = referenceLibrary;
         _citationService = citationService;
+        _workspaceStorage = workspaceStorage;
+        _metadataChanges = metadataChanges;
+        if (_metadataChanges is not null) _metadataChanges.Changed += OnReferenceMetadataChanged;
 
         InstitutionalPresets = _profileService.GetInstitutionalPresets();
         _workspaceContext.Changed += OnWorkspaceChanged;
         _currentUser.Changed += OnCurrentUserChanged;
+    }
+
+    public string? ActiveWorkspaceRootPath
+    {
+        get
+        {
+            var ws = _workspaceContext.Current;
+            if (ws is null || _workspaceStorage is null) return null;
+            return _workspaceStorage.GetWorkspaceRootPath(ws.OwnerResearcherId, ws.Id);
+        }
     }
 
     public IReadOnlyList<InstitutionalFormattingPresetDto> InstitutionalPresets { get; }
@@ -115,6 +134,8 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
     public IReadOnlyList<DocxImportActionMode> ImportActionModes { get; } = Enum.GetValues<DocxImportActionMode>();
     public IReadOnlyList<CitationStyleOption> CitationStyles { get; } = Enum.GetValues<CitationStyleOption>();
     public IReadOnlyList<PartialExportCitationPolicy> CitationPolicies { get; } = Enum.GetValues<PartialExportCitationPolicy>();
+    public IReadOnlyList<BibliographyInclusionPolicy> BibliographyPolicies { get; } = Enum.GetValues<BibliographyInclusionPolicy>();
+    [ObservableProperty] public partial BibliographyInclusionPolicy SelectedBibliographyPolicy { get; set; } = BibliographyInclusionPolicy.CitedInSelectedScope;
     public IReadOnlyList<PaperSizeKind> PaperSizes { get; } = Enum.GetValues<PaperSizeKind>();
     public IReadOnlyList<PageOrientationKind> PageOrientations { get; } = Enum.GetValues<PageOrientationKind>();
     public IReadOnlyList<FigureNumberingMode> FigureNumberingModes { get; } = Enum.GetValues<FigureNumberingMode>();
@@ -224,12 +245,16 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
         {
             if (b.Kind == "table" && b.Table is not null)
             {
-                sb.AppendLine(b.Text);
+                if (!string.IsNullOrWhiteSpace(b.Text)) sb.AppendLine(b.Text);
                 sb.AppendLine(string.Join(" | ", b.Table.Headers));
                 sb.AppendLine(new string('-', 60));
                 foreach (var r in b.Table.Rows.Skip(b.TableStartRowIndex).Take(b.TableRowCount))
                 {
                     sb.AppendLine(string.Join(" | ", r));
+                }
+                if (!string.IsNullOrWhiteSpace(b.Table.SourceAttribution))
+                {
+                    sb.AppendLine(b.Table.SourceAttribution);
                 }
                 sb.AppendLine();
             }
@@ -250,6 +275,58 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
         }
 
         return sb.ToString().TrimEnd();
+    }
+
+    private static IReadOnlyList<A4PreviewBlockViewItem> BuildVisualPreviewBlocks(CompiledDocumentPage page, string fontFamily)
+    {
+        var items = new List<A4PreviewBlockViewItem>();
+        if (page.ShowDraftWatermark)
+        {
+            items.Add(new A4PreviewBlockViewItem(
+                "watermark", "DRAFT — WORKING COPY", fontFamily, 11.0, true, true, "Center",
+                false, false, null, null, null, null, null));
+        }
+
+        foreach (var b in page.Blocks)
+        {
+            if (b.Kind == "table" && b.Table is not null)
+            {
+                var sliceRows = b.Table.Rows.Skip(b.TableStartRowIndex).Take(b.TableRowCount).ToList();
+                var isLastSlice = b.TableStartRowIndex + b.TableRowCount >= b.Table.Rows.Count;
+                items.Add(new A4PreviewBlockViewItem(
+                    "table", string.Empty, fontFamily, b.FontSizePt, true, false, "Left",
+                    IsTable: true, IsFigure: false,
+                    Caption: b.Text,
+                    SourceAttribution: isLastSlice ? b.Table.SourceAttribution : null,
+                    TableHeaders: b.Table.Headers,
+                    TableRows: sliceRows,
+                    FigurePngBytes: null));
+            }
+            else if (b.Kind == "figure")
+            {
+                items.Add(new A4PreviewBlockViewItem(
+                    "figure", string.Empty, fontFamily, b.FontSizePt, true, false, "Center",
+                    IsTable: false, IsFigure: true,
+                    Caption: b.Text,
+                    SourceAttribution: b.Figure?.SourceAttribution,
+                    TableHeaders: null, TableRows: null,
+                    FigurePngBytes: b.Figure?.PngBytes));
+            }
+            else if (b.Kind is "toc_row" or "lof_row" or "lot_row")
+            {
+                items.Add(new A4PreviewBlockViewItem(
+                    b.Kind, $"{b.Text}  .....  {b.RightLabel}", fontFamily, Math.Max(11.0, b.FontSizePt),
+                    b.Bold, b.Italic, "Left", false, false, null, null, null, null, null, b.RightLabel, b.IndentLevel));
+            }
+            else
+            {
+                items.Add(new A4PreviewBlockViewItem(
+                    b.Kind, b.Text, fontFamily, Math.Max(11.0, b.FontSizePt),
+                    b.Bold, b.Italic, b.Alignment, false, false, null, null, null, null, null, null, b.IndentLevel));
+            }
+        }
+
+        return items;
     }
 
     partial void OnSelectedPreviewPageChanged(CompiledDocumentPage? value)
@@ -304,21 +381,12 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
             }
 
             var doc = await _documentService.GetOrInitializeForWorkspaceAsync(ws.Id, ct);
-            AllSections.Clear();
-            TopChapters.Clear();
-            foreach (var sec in doc.Sections.Where(s => !s.IsArchivedByTemplateSync))
-            {
-                AllSections.Add(sec);
-                if (!sec.ParentSectionId.HasValue)
-                {
-                    TopChapters.Add(new SelectableChapterItem(sec));
-                }
-            }
+            RebuildSectionCollectionsPreservingSelection(ws.Id, doc.Sections);
             SelectedTargetSection ??= AllSections.FirstOrDefault();
 
-            await LoadEditableFinalSectionsAsync(ws.Id, ct);
             await RefreshHistoryAsync(ws.Id, ct);
             await CompilePreviewAsync();
+            await LoadEditableFinalSectionsAsync(ws.Id, ct);
         }
         catch (Exception ex)
         {
@@ -452,16 +520,57 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
         finally { IsBusy = false; }
     }
 
+    private void RebuildSectionCollectionsPreservingSelection(Guid workspaceId, IEnumerable<ResearchDocumentSectionSummaryDto> sections)
+    {
+        // Capture current workspace's checked chapter IDs before clearing so style/refresh/save never wipes user selections
+        if (_lastLoadedWorkspaceId == workspaceId && TopChapters.Count > 0)
+        {
+            _retainedChapterSelectionByWorkspace[workspaceId] = TopChapters
+                .Where(c => c.IsSelected)
+                .Select(c => c.Section.Id)
+                .ToHashSet();
+        }
+
+        var hasRetained = _retainedChapterSelectionByWorkspace.TryGetValue(workspaceId, out var retainedSet);
+        var activeList = sections.Where(s => !s.IsArchivedByTemplateSync).ToList();
+        var validIds = activeList.Select(s => s.Id).ToHashSet();
+        if (hasRetained && retainedSet is not null)
+        {
+            retainedSet.RemoveWhere(id => !validIds.Contains(id));
+        }
+
+        AllSections.Clear();
+        TopChapters.Clear();
+        foreach (var sec in activeList)
+        {
+            AllSections.Add(sec);
+            if (!sec.ParentSectionId.HasValue)
+            {
+                var item = new SelectableChapterItem(sec)
+                {
+                    IsSelected = !hasRetained || (retainedSet?.Contains(sec.Id) ?? true)
+                };
+                TopChapters.Add(item);
+            }
+        }
+        _lastLoadedWorkspaceId = workspaceId;
+    }
+
     [RelayCommand]
     private async Task CompilePreviewAsync()
     {
         if (_workspaceContext.Current is null) return;
+        if (!await FlushPendingEditorChangesAsync())
+        {
+            PreviewPageStatusBarText = "Preview paused: save or resolve pending editor edits first.";
+            return;
+        }
 
-        if (SelectedScope == ExportScopeKind.SelectedChapters && TopChapters.All(c => !c.IsSelected))
+        if (SelectedScope == ExportScopeKind.SelectedChapters && TopChapters.All(c => !c.IsSelected) && !IncludeCoverPage && !IncludeReferences)
         {
             ContinuousPreviewPages.Clear();
             PreviewPages.Clear();
-            PreviewPageStatusBarText = "Select at least one chapter to preview or export.";
+            PreviewPageStatusBarText = "Select at least one chapter (or front-matter/references) to preview or export.";
             ReadinessSummary = "No chapters selected.";
             OnPropertyChanged(nameof(HasContinuousPages));
             return;
@@ -477,6 +586,7 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
             ValidationIssues.Clear();
             foreach (var i in snap.Validation.Issues) ValidationIssues.Add(i);
 
+            var resolvedFont = AcademicFontNormalizer.Normalize(snap.Profile.FontFamily);
             PreviewPages.Clear();
             ContinuousPreviewPages.Clear();
             foreach (var pg in snap.Pages)
@@ -492,7 +602,9 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
                     pg.IsCoverPage,
                     pg.IsLandscape,
                     pg.ShowDraftWatermark,
-                    RenderPageText(pg)));
+                    RenderPageText(pg),
+                    resolvedFont,
+                    BuildVisualPreviewBlocks(pg, resolvedFont)));
             }
 
             ReportFigures.Clear();
@@ -530,6 +642,12 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
     private async Task ExportDocumentAsync()
     {
         if (_workspaceContext.Current is null) return;
+
+        if (!await FlushPendingEditorChangesAsync())
+        {
+            _notifications.ShowWarning("Export paused", "Pending editor edits could not be saved. Retry Save or resolve the conflict before exporting.");
+            return;
+        }
 
         var ext = SelectedFormat == ExportFormat.Pdf ? "pdf" : "docx";
         var defaultName = $"{SanitizeFileName(ResearchTitle ?? WorkspaceTitle)}.{ext}";
@@ -698,7 +816,11 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
             IncludeAppendices,
             IncludeDraftWatermark,
             SelectedFigureNumbering,
-            SelectedTableNumbering);
+            SelectedTableNumbering,
+            SelectedSectionIds: SelectedScope == ExportScopeKind.SelectedSections
+                ? TopChapters.Where(c => c.IsSelected).Select(c => c.Section.Id).ToList()
+                : null,
+            BibliographyPolicy: SelectedBibliographyPolicy);
 
     [RelayCommand]
     private async Task BrowseAndAnalyzeWordDocumentAsync()
@@ -856,13 +978,18 @@ public sealed partial class ExportDocumentsViewModel : PageViewModel, IDisposabl
         return string.IsNullOrEmpty(clean) ? "SkiliteScholar_Document" : clean;
     }
 
-    private void OnWorkspaceChanged(object? sender, EventArgs e) => _ = LoadWorkspaceExportDataAsync();
+    private async void OnWorkspaceChanged(object? sender, EventArgs e)
+    {
+        if (!await FlushPendingEditorChangesAsync()) return;
+        await LoadWorkspaceExportDataAsync();
+    }
     private void OnCurrentUserChanged(object? sender, EventArgs e) => _ = LoadWorkspaceExportDataAsync();
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
+        if (_metadataChanges is not null) _metadataChanges.Changed -= OnReferenceMetadataChanged;
         _exportCts?.Cancel();
         _exportCts?.Dispose();
         _workspaceContext.Changed -= OnWorkspaceChanged;

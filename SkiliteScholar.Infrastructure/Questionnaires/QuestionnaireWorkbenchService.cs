@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using SkiliteScholar.Application.Abstractions.Caching;
@@ -17,7 +17,7 @@ namespace SkiliteScholar.Infrastructure.Questionnaires;
 /// Manages questionnaire definitions, stable-ID questions, manual/spreadsheet respondent entry,
 /// raw vs. cleaned value separation, validation, objective mappings, and PII-free AI context summaries.
 /// </summary>
-public sealed class QuestionnaireWorkbenchService(
+public sealed partial class QuestionnaireWorkbenchService(
     IDbContextFactory<ScholarDbContext> contextFactory,
     ICurrentUserContext currentUser,
     IWorkspaceService workspaceService,
@@ -47,7 +47,7 @@ public sealed class QuestionnaireWorkbenchService(
                 q.Questions.Count(qn => qn.Mappings.Any()),
                 q.OriginalSourceFileName,
                 q.CreatedUtc,
-                q.UpdatedUtc))
+                q.UpdatedUtc) { TargetPopulation = q.TargetPopulation, ResearchPurpose = q.ResearchPurpose, IsSimulated = q.IsSimulated })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
     }
@@ -163,6 +163,23 @@ public sealed class QuestionnaireWorkbenchService(
             ?? throw new UnauthorizedAccessException("Questionnaire not found or unauthorized.");
 
         var existingById = entity.Questions.ToDictionary(q => q.Id);
+        // Retain instrument wording and relationships before a structural edit. Never copy respondent answers into planning history.
+        db.ResearchAlignmentRevisions.Add(new SkiliteScholar.Domain.ResearchStarter.ResearchAlignmentRevision
+        {
+            Id = Guid.NewGuid(), WorkspaceId = workspaceId, ResearcherId = researcherId, CreatedUtc = utcNow,
+            Reason = "Questionnaire structure before edit",
+            SnapshotJson = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                entity.Id, entity.Title, entity.DatasetRevision, entity.TargetPopulation, entity.ResearchPurpose, entity.IsSimulated,
+                Questions = entity.Questions.Select(q => new
+                {
+                    q.Id, q.VariableCode, q.OriginalColumnHeader, q.QuestionText, q.SectionTitle, q.QuestionType,
+                    q.FieldRole, q.ClassificationConfirmed, q.MappingStatus, q.ScaleMin, q.ScaleMax,
+                    Options = q.Options.OrderBy(o => o.DisplayOrder).Select(o => new { o.Id, o.Label, o.NumericValue }),
+                    Mappings = q.Mappings.Select(m => new { m.Id, m.ResearchObjectiveId, m.ResearchQuestionId, m.TemplateSectionId })
+                })
+            })
+        });
         var keepIds = questions.Select(q => q.Id).Where(id => id != Guid.Empty).ToHashSet();
 
         foreach (var toRemove in entity.Questions.Where(q => !keepIds.Contains(q.Id)).ToList())
@@ -199,6 +216,12 @@ public sealed class QuestionnaireWorkbenchService(
             if (req.Id != Guid.Empty && existingById.TryGetValue(req.Id, out var existing))
             {
                 qEntity = existing;
+                if (existing.QuestionText != req.QuestionText || existing.QuestionType != req.QuestionType
+                    || existing.ScaleMin != (req.ScaleMin ?? (req.QuestionType == QuestionnaireQuestionType.LikertScale ? 1 : null))
+                    || existing.ScaleMax != (req.ScaleMax ?? (req.QuestionType == QuestionnaireQuestionType.LikertScale ? 5 : null))
+                    || existing.ScaleMinLabel != Clean(req.ScaleMinLabel, 120) || existing.ScaleMaxLabel != Clean(req.ScaleMaxLabel, 120)
+                    || !existing.Options.OrderBy(o => o.DisplayOrder).Select(o => o.Label).SequenceEqual(optionLabels))
+                    if (existing.Mappings.Count > 0) existing.MappingStatus = QuestionnaireMappingStatus.RequiresReview;
                 qEntity.SectionTitle = Clean(req.SectionTitle, QuestionnaireQuestion.MaxSectionTitleLength);
                 qEntity.VariableCode = variableCode;
                 qEntity.QuestionText = Clean(req.QuestionText, QuestionnaireQuestion.MaxQuestionTextLength)!;
@@ -242,6 +265,7 @@ public sealed class QuestionnaireWorkbenchService(
                 db.QuestionnaireQuestions.Add(qEntity);
             }
 
+            QuestionnaireClassification.Apply(qEntity);
             for (var j = 0; j < optionLabels.Count; j++)
             {
                 var opt = new QuestionnaireQuestionOption
@@ -483,6 +507,9 @@ public sealed class QuestionnaireWorkbenchService(
 
         var objIds = (request.ResearchObjectiveIds ?? []).Where(id => id != Guid.Empty).Distinct().ToList();
         var rqIds = (request.ResearchQuestionIds ?? []).Where(id => id != Guid.Empty).Distinct().ToList();
+        await ValidateMappingTargetsAsync(db, workspaceId, objIds, rqIds, request.TemplateSectionId, cancellationToken).ConfigureAwait(false);
+        question.MappingStatus = QuestionnaireMappingStatus.Manual;
+        question.MappingQuestionFingerprint = QuestionFingerprint(question);
         var notes = Clean(request.MappingNotes, 600);
 
         // Store one mapping record per objective/research-question association, or a single template-section mapping if neither is set.
@@ -584,7 +611,7 @@ public sealed class QuestionnaireWorkbenchService(
                     qn.Mappings.FirstOrDefault(m => m.TemplateSectionId.HasValue)?.TemplateSectionId))
                 .ToList(),
             LastSyncedUtc: q.LastSyncedUtc,
-            SyncStatus: q.LastSyncStatus)).ToList();
+            SyncStatus: q.LastSyncStatus) { IsSimulated = QuestionnaireClassification.IsSimulated(q), Population = q.TargetPopulation, Purpose = q.ResearchPurpose }).ToList();
     }
 
     internal static (string? CleanedValue, bool IsMissing, string? Warning) ValidateAndCleanValue(
@@ -758,7 +785,9 @@ public sealed class QuestionnaireWorkbenchService(
                 q.IsRequired, q.DisplayOrder, q.ScaleMin, q.ScaleMax, q.ScaleMinLabel, q.ScaleMaxLabel,
                 q.OriginalColumnHeader,
                 q.Options.OrderBy(o => o.DisplayOrder).Select(o => new QuestionnaireQuestionOptionDto(o.Id, o.Label, o.NumericValue, o.DisplayOrder)).ToList(),
-                q.Mappings.Select(m => new QuestionnaireMappingDto(m.Id, m.QuestionId, m.ResearchObjectiveId, m.ResearchQuestionId, m.TemplateSectionId, m.MappingNotes)).ToList()))
+                q.Mappings.Select(m => new QuestionnaireMappingDto(m.Id, m.QuestionId, m.ResearchObjectiveId, m.ResearchQuestionId, m.TemplateSectionId, m.MappingNotes)).ToList())
+            { FieldRole = QuestionnaireClassification.Role(q), ClassificationConfidence = q.ClassificationConfidence > 0 ? q.ClassificationConfidence : QuestionnaireClassification.Suggest(q.QuestionText).Confidence,
+              ClassificationConfirmed = q.ClassificationConfirmed, MappingStatus = q.MappingStatus, MappingConfidence = q.MappingConfidence })
             .ToList();
 
         var respondents = entity.Respondents
@@ -808,7 +837,7 @@ public sealed class QuestionnaireWorkbenchService(
             entity.SourceWorksheetName, isArchived, questions, respondents, revisions, validation,
             entity.CreatedUtc, entity.UpdatedUtc,
             entity.ExternalResourceId, entity.LastSyncedUtc, entity.LastSyncStatus, entity.LastSyncError,
-            entity.IsSharedExternalResource, entity.ConnectedGoogleAccountEmail, entity.ExternalRowIdentityColumn);
+            entity.IsSharedExternalResource, entity.ConnectedGoogleAccountEmail, entity.ExternalRowIdentityColumn) { TargetPopulation = entity.TargetPopulation, ResearchPurpose = entity.ResearchPurpose, IsSimulated = QuestionnaireClassification.IsSimulated(entity) };
     }
 
     private static string? Clean(string? value, int maxLength)

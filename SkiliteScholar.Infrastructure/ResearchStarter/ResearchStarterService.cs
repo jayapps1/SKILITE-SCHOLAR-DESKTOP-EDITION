@@ -211,6 +211,7 @@ public sealed class ResearchStarterService(
             }
 
             var validatedTitle = Workspace.ValidateTitle(request.ProjectTitle);
+            await AlignmentPlanChangeTracker.BeforeSaveAsync(context, starter, request, researcherId, utcNow, cancellationToken).ConfigureAwait(false);
             var titleChanged = !string.Equals(workspace.Title, validatedTitle, StringComparison.Ordinal);
 
             starter.ProjectTitle = validatedTitle;
@@ -275,6 +276,10 @@ public sealed class ResearchStarterService(
             SyncObjectives(context, starter, request.Objectives, utcNow);
             SyncQuestions(context, starter, request.Questions, utcNow);
             SyncCustomFields(context, starter, request.CustomFields, utcNow);
+            if (request.ExtendedProfile?.GovernedDecisions is not null)
+            {
+                UpsertGovernedDecisionsField(context, starter, request.ExtendedProfile.GovernedDecisions, utcNow);
+            }
 
             if (markReady)
             {
@@ -435,7 +440,10 @@ public sealed class ResearchStarterService(
         var existingById = starter.CustomFields.ToDictionary(f => f.Id);
         var keepIds = incoming.Select(f => f.Id).Where(id => id != Guid.Empty).ToHashSet();
 
-        foreach (var toRemove in starter.CustomFields.Where(f => !keepIds.Contains(f.Id)).ToList())
+        foreach (var toRemove in starter.CustomFields
+            .Where(f => !keepIds.Contains(f.Id)
+                && !string.Equals(f.NormalizedName, SkiliteScholar.Application.Writer.ResearchDecisionGovernor.GovernedDecisionsStorageKey, StringComparison.OrdinalIgnoreCase))
+            .ToList())
         {
             starter.CustomFields.Remove(toRemove);
             context.ResearchCustomFields.Remove(toRemove);
@@ -627,6 +635,7 @@ public sealed class ResearchStarterService(
             .ToList();
 
         var fields = entity.CustomFields
+            .Where(f => !string.Equals(f.NormalizedName, SkiliteScholar.Application.Writer.ResearchDecisionGovernor.GovernedDecisionsStorageKey, StringComparison.OrdinalIgnoreCase))
             .OrderBy(f => f.DisplayOrder)
             .Select(f => new ResearchCustomFieldDto(
                 f.Id,
@@ -702,7 +711,159 @@ public sealed class ResearchStarterService(
                 entity.ProjectDepartment,
                 entity.ProjectProgramme,
                 entity.ProjectAcademicLevel,
-                entity.PreferredCitationStyle));
+                entity.PreferredCitationStyle,
+                ExtractPersistedGovernedDecisions(entity)));
+    }
+
+    public async Task<IReadOnlyList<SkiliteScholar.Application.Writer.ResearchDecisionRecordDto>> GetGovernedDecisionsAsync(
+        Guid workspaceId,
+        CancellationToken cancellationToken = default)
+    {
+        var dto = await GetForWorkspaceAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+        return SkiliteScholar.Application.Writer.ResearchDecisionGovernor.ExtractEffectiveDecisions(workspaceId, dto?.ExtendedProfile);
+    }
+
+    public async Task<IReadOnlyList<SkiliteScholar.Application.Writer.ResearchDecisionRecordDto>> SaveGovernedDecisionsAsync(
+        Guid workspaceId,
+        IReadOnlyList<SkiliteScholar.Application.Writer.ResearchDecisionRecordDto> decisions,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(decisions);
+        var starterDto = await CreateOrGetDraftAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var starter = await context.ResearchStarters
+            .Include(s => s.CustomFields)
+            .FirstOrDefaultAsync(s => s.WorkspaceId == workspaceId, cancellationToken)
+            .ConfigureAwait(false)
+            ?? throw new InvalidOperationException("Research Starter was not found.");
+
+        var utcNow = timeProvider.GetUtcNow().UtcDateTime;
+        // Enforce strict workspace ownership on every saved decision
+        var scoped = decisions.Select(d => d with { WorkspaceId = workspaceId }).ToList();
+        UpsertGovernedDecisionsField(context, starter, scoped, utcNow);
+        starter.ContextRevision++;
+        starter.ConcurrencyVersion++;
+        starter.UpdatedUtc = utcNow;
+        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        var refreshed = await GetForWorkspaceAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+        return SkiliteScholar.Application.Writer.ResearchDecisionGovernor.ExtractEffectiveDecisions(workspaceId, refreshed?.ExtendedProfile);
+    }
+
+    public async Task<SkiliteScholar.Application.Writer.DecisionImpactAssessmentDto> AssessDecisionChangeImpactAsync(
+        Guid workspaceId,
+        SkiliteScholar.Application.Writer.ResearchDecisionRecordDto existingDecision,
+        string newValue,
+        string? reasoning = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(existingDecision);
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        var doc = await context.ResearchDocuments.AsNoTracking()
+            .Include(d => d.Sections)
+            .FirstOrDefaultAsync(d => d.WorkspaceId == workspaceId, cancellationToken)
+            .ConfigureAwait(false);
+
+        var sections = (doc?.Sections ?? [])
+            .Where(s => !s.IsArchivedByTemplateSync)
+            .Select(s => (
+                Heading: string.IsNullOrWhiteSpace(s.DisplayNumber) ? s.Title : $"{s.DisplayNumber} {s.Title}",
+                PlainText: s.PlainTextSnapshot ?? string.Empty))
+            .ToList();
+
+        var diagrams = await context.DiagramArtifacts.AsNoTracking()
+            .Where(d => d.WorkspaceId == workspaceId)
+            .Select(d => new { d.Title, d.SourceSyntax })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var diagTuples = diagrams.Select(d => (d.Title, d.SourceSyntax ?? string.Empty)).ToList();
+
+        var tables = await context.DocumentTableAnchors.AsNoTracking()
+            .Where(t => t.WorkspaceId == workspaceId)
+            .Select(t => new { t.Caption, t.HeadersJson, t.RowsJson })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var tableTuples = tables.Select(t => (t.Caption, $"{t.HeadersJson} {t.RowsJson}")).ToList();
+
+        var updatedDecision = SkiliteScholar.Application.Writer.ResearchDecisionGovernor.ApproveDecision(
+            existingDecision,
+            newValue,
+            timeProvider.GetUtcNow().UtcDateTime);
+        if (!string.IsNullOrWhiteSpace(reasoning))
+        {
+            updatedDecision = updatedDecision with { SupportingReasoning = reasoning.Trim() };
+        }
+
+        return SkiliteScholar.Application.Writer.ResearchDecisionGovernor.AssessDecisionChangeImpact(
+            updatedDecision,
+            existingDecision.Value,
+            sections,
+            diagTuples,
+            tableTuples);
+    }
+
+    private static IReadOnlyList<SkiliteScholar.Application.Writer.ResearchDecisionRecordDto> ExtractPersistedGovernedDecisions(
+        Domain.ResearchStarter.ResearchStarter entity)
+    {
+        var field = entity.CustomFields.FirstOrDefault(f =>
+            string.Equals(f.NormalizedName, SkiliteScholar.Application.Writer.ResearchDecisionGovernor.GovernedDecisionsStorageKey, StringComparison.OrdinalIgnoreCase));
+        if (field is null || string.IsNullOrWhiteSpace(field.SerializedValue))
+        {
+            return [];
+        }
+
+        try
+        {
+            return System.Text.Json.JsonSerializer.Deserialize<List<SkiliteScholar.Application.Writer.ResearchDecisionRecordDto>>(
+                field.SerializedValue,
+                new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)) ?? [];
+        }
+        catch
+        {
+            return [];
+        }
+    }
+
+    private static void UpsertGovernedDecisionsField(
+        ScholarDbContext context,
+        Domain.ResearchStarter.ResearchStarter starter,
+        IReadOnlyList<SkiliteScholar.Application.Writer.ResearchDecisionRecordDto> decisions,
+        DateTime utcNow)
+    {
+        var json = System.Text.Json.JsonSerializer.Serialize(
+            decisions,
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        var existing = starter.CustomFields.FirstOrDefault(f =>
+            string.Equals(f.NormalizedName, SkiliteScholar.Application.Writer.ResearchDecisionGovernor.GovernedDecisionsStorageKey, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null)
+        {
+            existing.SerializedValue = json;
+            existing.Status = CustomFieldStatus.Archived;
+            existing.IncludeInAiContext = false;
+            existing.UpdatedUtc = utcNow;
+        }
+        else
+        {
+            var field = new ResearchCustomField
+            {
+                Id = Guid.NewGuid(),
+                ResearchStarterId = starter.Id,
+                Name = SkiliteScholar.Application.Writer.ResearchDecisionGovernor.GovernedDecisionsStorageKey,
+                NormalizedName = SkiliteScholar.Application.Writer.ResearchDecisionGovernor.GovernedDecisionsStorageKey,
+                Description = "System-managed governed research decisions.",
+                FieldType = CustomFieldType.MultilineText,
+                SerializedValue = json,
+                IsRequired = false,
+                DisplayOrder = 9999,
+                IncludeInAiContext = false,
+                Status = CustomFieldStatus.Archived,
+                CreatedUtc = utcNow,
+                UpdatedUtc = utcNow
+            };
+            starter.CustomFields.Add(field);
+            context.Add(field);
+        }
     }
 
     private static string? Clean(string? value, int maxLength)

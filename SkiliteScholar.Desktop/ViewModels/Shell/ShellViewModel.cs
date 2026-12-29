@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -303,7 +303,7 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         {
             if (value is null)
             {
-                _workspaceContext.Select(null);
+                _ = ClearSelectedWorkspaceAsync();
             }
             else
             {
@@ -312,10 +312,17 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         }
     }
 
+    private async Task ClearSelectedWorkspaceAsync()
+    {
+        if (await PrepareEditorTransitionAsync()) _workspaceContext.Select(null);
+        else SyncWorkspaces();
+    }
+
     private async Task OpenSelectedWorkspaceAsync(Guid workspaceId)
     {
         try
         {
+            if (!await PrepareEditorTransitionAsync()) { SyncWorkspaces(); return; }
             await _workspaceService.OpenAsync(workspaceId);
         }
         catch (Exception ex)
@@ -324,8 +331,12 @@ public sealed partial class ShellViewModel : ObservableObject, IDisposable
         }
     }
 
+    public Task<bool> PrepareEditorTransitionAsync() =>
+        _navigationService.CurrentViewModel?.PrepareToLeaveAsync() ?? Task.FromResult(true);
+
     private async Task PerformSignOutAsync()
     {
+        if (!_lockService.IsLocked && !await PrepareEditorTransitionAsync()) return;
         _lockService.ResetForLogout();
         await _authenticationService.LogoutAsync();
         _themeService.Apply(_settingsService.Current);

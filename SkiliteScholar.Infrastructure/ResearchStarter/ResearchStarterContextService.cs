@@ -83,7 +83,9 @@ public sealed class ResearchStarterContextService(
                     WorkspaceId: starter.WorkspaceId,
                     ContextRevision: starter.ContextRevision,
                     StarterStatus: starter.Status,
-                    ResearchDiscipline: "Software Development",
+                    ResearchDiscipline: !string.IsNullOrWhiteSpace(starter.ProjectType)
+                        ? starter.ProjectType.Trim()
+                        : "Academic Research",
                     ProjectTitle: starter.ProjectTitle,
                     ProjectDescription: starter.ProjectDescription,
                     ProjectType: starter.ProjectType,

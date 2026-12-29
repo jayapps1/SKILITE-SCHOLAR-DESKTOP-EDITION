@@ -136,7 +136,10 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
         IDialogService dialogService,
         INotificationService notifications,
         ILogger<ResearchStarterViewModel> logger,
-        IResearchTemplateService? templateService = null)
+        IResearchTemplateService? templateService = null,
+        IResearchAlignmentService? alignmentService = null,
+        SkiliteScholar.Application.AI.IAiProviderConfigurationService? alignmentProviderConfiguration = null,
+        SkiliteScholar.Application.AI.IAiModelRoutingService? alignmentRouting = null)
         : base(AppRoutes.ResearchStarter)
     {
         _starterService = starterService;
@@ -148,6 +151,9 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
         _notifications = notifications;
         _logger = logger;
         _templateService = templateService;
+        _alignmentService = alignmentService;
+        _alignmentProviderConfiguration = alignmentProviderConfiguration;
+        _alignmentRouting = alignmentRouting;
 
         _autosaveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
         _autosaveTimer.Tick += OnAutosaveTick;
@@ -342,6 +348,7 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
 
     public override void OnNavigatedFrom()
     {
+        _alignmentCancellation?.Cancel();
         _workspaceContext.Changed -= OnWorkspaceContextChanged;
         _autosaveTimer.Stop();
         if (HasUnsavedChanges && !IsWorkspaceArchived && _loadedWorkspaceId.HasValue)
@@ -974,6 +981,13 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
 
     private async Task LoadForActiveWorkspaceAsync()
     {
+        _alignmentCancellation?.Cancel();
+        _alignmentReview = null;
+        _manualAlignmentImpactFingerprint = null;
+        _alignmentProviderInfoLoaded = false;
+        ApproveAlignmentTransmission = false;
+        AlignmentEntries.Clear();
+        AlignmentIssues.Clear();
         var active = _workspaceContext.Current;
         if (active is null)
         {
@@ -998,6 +1012,7 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
 
                 var dto = await _starterService.CreateOrGetDraftAsync(active.Id);
                 ApplyDto(dto);
+                await LoadGovernedDecisionsAsync();
                 await RefreshTemplateStatusAsync(active.Id);
                 CurrentStep = Math.Clamp(dto.LastCompletedStep, 1, 6);
                 if (CurrentStep == 6)
@@ -1129,7 +1144,10 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
             ProjectDepartment,
             ProjectProgramme,
             ProjectAcademicLevel,
-            PreferredCitationStyle));
+            PreferredCitationStyle),
+        AlignmentImpactFingerprint: _manualAlignmentImpactFingerprint,
+        ApproveAlignmentAmendment: ApproveAlignmentReplacement && AlignmentImpactReviewed,
+        AlignmentAmendmentReason: AlignmentAmendmentReason);
 
     private void ApplyDto(ResearchStarterDto dto)
     {

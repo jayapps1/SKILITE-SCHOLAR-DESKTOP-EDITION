@@ -16,7 +16,7 @@ namespace SkiliteScholar.Infrastructure.Citations;
 /// and Workflow B (Paper-first -> Import/Review Citation Metadata), concurrency-guarded Metadata Review proposals,
 /// DOI rejection persistence, and direct original-paper path resolution.
 /// </summary>
-public sealed class ReferenceReconciliationService(
+public sealed partial class ReferenceReconciliationService(
     IDbContextFactory<ScholarDbContext> dbFactory,
     ICurrentUserContext currentUser,
     IAcademicSourceService sourceService,
@@ -26,7 +26,10 @@ public sealed class ReferenceReconciliationService(
     IBibliographicIdentityService identityService,
     IWorkspaceStorageService workspaceStorage,
     TimeProvider timeProvider,
-    ILogger<ReferenceReconciliationService> logger) : IReferenceReconciliationService
+    ILogger<ReferenceReconciliationService> logger,
+    IScholarlyMetadataEnrichmentService? enrichmentService = null,
+    SkiliteScholar.Application.Abstractions.Caching.IMemoryCacheService? memoryCache = null,
+    ReferenceMetadataChanges? metadataChanges = null) : IReferenceReconciliationService
 {
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
 
@@ -186,7 +189,91 @@ public sealed class ReferenceReconciliationService(
             extracted.Authors, extracted.AuthorsOrigin,
             extracted.PublicationYear, extracted.YearOrigin,
             extracted.JournalOrConference, extracted.Publisher, extracted.Volume, extracted.Issue, extracted.PageRange,
-            eligibleDoi, null, extracted.Abstract, extracted.DoiCandidates, rejectedDois);
+            eligibleDoi, null, extracted.Abstract, extracted.DoiCandidates, rejectedDois,
+            extracted.Isbn, extracted.Issn, MetadataFieldOrigin.ExtractedFrontMatter);
+    }
+
+    public async Task<MetadataReviewProposalDto> BuildPublisherUrlReviewProposalAsync(
+        Guid workspaceId,
+        Guid referenceId,
+        string publisherUrl,
+        CancellationToken ct = default)
+    {
+        await AuthorizeWorkspaceAsync(workspaceId, requireWritable: false, ct).ConfigureAwait(false);
+        if (enrichmentService is null)
+        {
+            throw new InvalidOperationException("Scholarly metadata enrichment service is not configured.");
+        }
+
+        await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var src = await db.AcademicSources.AsNoTracking()
+            .Include(s => s.Authors)
+            .FirstOrDefaultAsync(s => s.WorkspaceId == workspaceId && s.Id == referenceId, ct)
+            .ConfigureAwait(false)
+            ?? throw new InvalidOperationException("Reference was not found.");
+
+        var candidate = await enrichmentService.FetchFromPublisherUrlAsync(publisherUrl, ct).ConfigureAwait(false);
+        var rejectedDois = DeserializeRejectedDois(src.RejectedDoisJson);
+        if (candidate is null)
+        {
+            // Fallback: propose only the URL itself without mutating other fields
+            return BuildProposalFromCandidate(
+                src, "Publisher / Repository URL",
+                null, MetadataFieldOrigin.UnverifiedInference,
+                [], MetadataFieldOrigin.UnverifiedInference,
+                null, MetadataFieldOrigin.UnverifiedInference,
+                null, null, null, null, null,
+                null, publisherUrl.Trim(), null, [], rejectedDois,
+                null, null, MetadataFieldOrigin.UnverifiedInference);
+        }
+
+        var doi = AcademicSource.NormalizeDoi(candidate.Doi);
+        if (!string.IsNullOrWhiteSpace(doi) && rejectedDois.Contains(doi, StringComparer.OrdinalIgnoreCase))
+        {
+            doi = null;
+        }
+
+        return BuildProposalFromCandidate(
+            src, $"Publisher Page ({candidate.ProviderName})",
+            candidate.Title, MetadataFieldOrigin.ScholarlyProvider,
+            candidate.Authors, MetadataFieldOrigin.ScholarlyProvider,
+            candidate.PublicationYear, MetadataFieldOrigin.ScholarlyProvider,
+            candidate.JournalOrConference, candidate.Publisher, candidate.Volume, candidate.Issue, candidate.PageRange,
+            doi, candidate.Url ?? publisherUrl.Trim(), candidate.Abstract, [], rejectedDois,
+            candidate.Isbn, candidate.Issn, MetadataFieldOrigin.ScholarlyProvider, candidate.ArticleNumber);
+    }
+
+    public async Task<MetadataReviewProposalDto> BuildScholarlyCandidateReviewProposalAsync(
+        Guid workspaceId,
+        Guid referenceId,
+        ScholarlyMetadataCandidateDto candidate,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(candidate);
+        await AuthorizeWorkspaceAsync(workspaceId, requireWritable: false, ct).ConfigureAwait(false);
+        await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+
+        var src = await db.AcademicSources.AsNoTracking()
+            .Include(s => s.Authors)
+            .FirstOrDefaultAsync(s => s.WorkspaceId == workspaceId && s.Id == referenceId, ct)
+            .ConfigureAwait(false)
+            ?? throw new InvalidOperationException("Reference was not found.");
+
+        var rejectedDois = DeserializeRejectedDois(src.RejectedDoisJson);
+        var doi = AcademicSource.NormalizeDoi(candidate.Doi);
+        if (!string.IsNullOrWhiteSpace(doi) && rejectedDois.Contains(doi, StringComparer.OrdinalIgnoreCase))
+        {
+            doi = null;
+        }
+
+        return BuildProposalFromCandidate(
+            src, $"{candidate.ProviderName} Lookup",
+            candidate.Title, MetadataFieldOrigin.ScholarlyProvider,
+            candidate.Authors, MetadataFieldOrigin.ScholarlyProvider,
+            candidate.PublicationYear, MetadataFieldOrigin.ScholarlyProvider,
+            candidate.JournalOrConference, candidate.Publisher, candidate.Volume, candidate.Issue, candidate.PageRange,
+            doi, candidate.Url, candidate.Abstract, [], rejectedDois,
+            candidate.Isbn, candidate.Issn, MetadataFieldOrigin.ScholarlyProvider, candidate.ArticleNumber);
     }
 
     public async Task<MetadataReviewProposalDto> BuildCitationImportReviewProposalAsync(
@@ -212,7 +299,7 @@ public sealed class ReferenceReconciliationService(
             ?? throw new InvalidOperationException("No valid BibTeX, RIS, or EndNote citation record was found.");
 
         var authors = rec.Authors.Select(a =>
-            new ReferenceAuthorInput(a.DisplayName, a.FamilyName, a.GivenName, a.IsOrganization, IsEditor: false)).ToList();
+            new ReferenceAuthorInput(a.DisplayName, a.FamilyName, a.GivenName, a.IsOrganization, a.IsEditor)).ToList();
 
         var rejectedDois = DeserializeRejectedDois(src.RejectedDoisJson);
         var doi = AcademicSource.NormalizeDoi(rec.Doi);
@@ -227,7 +314,8 @@ public sealed class ReferenceReconciliationService(
             authors, importOrigin,
             rec.PublicationYear, importOrigin,
             rec.JournalOrConference, rec.Publisher, rec.Volume, rec.Issue, rec.PageRange,
-            doi, rec.Url, rec.Abstract, [], rejectedDois);
+            doi, rec.Url, rec.Abstract, [], rejectedDois,
+            rec.Isbn, rec.Issn, importOrigin, rec.ArticleNumber);
     }
 
     public Task<ReferenceImportPreviewResult> ParseCitationFileForSelectedReferenceAsync(
@@ -255,7 +343,7 @@ public sealed class ReferenceReconciliationService(
 
         var rec = candidate.Metadata;
         var authors = rec.Authors.Select(a =>
-            new ReferenceAuthorInput(a.DisplayName, a.FamilyName, a.GivenName, a.IsOrganization, IsEditor: false)).ToList();
+            new ReferenceAuthorInput(a.DisplayName, a.FamilyName, a.GivenName, a.IsOrganization, a.IsEditor)).ToList();
 
         var rejectedDois = DeserializeRejectedDois(src.RejectedDoisJson);
         var doi = AcademicSource.NormalizeDoi(rec.Doi);
@@ -270,7 +358,8 @@ public sealed class ReferenceReconciliationService(
             authors, importOrigin,
             rec.PublicationYear, importOrigin,
             rec.JournalOrConference, rec.Publisher, rec.Volume, rec.Issue, rec.PageRange,
-            doi, rec.Url, rec.Abstract, [], rejectedDois);
+            doi, rec.Url, rec.Abstract, [], rejectedDois,
+            rec.Isbn, rec.Issn, importOrigin, rec.ArticleNumber);
     }
 
     public async Task<WorkspaceReferenceDto> ApplyMetadataReviewAsync(
@@ -279,6 +368,7 @@ public sealed class ReferenceReconciliationService(
     {
         ArgumentNullException.ThrowIfNull(request);
         await AuthorizeWorkspaceAsync(request.WorkspaceId, requireWritable: true, ct).ConfigureAwait(false);
+        var researcherId = currentUser.ResearcherId!.Value;
         await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
 
         var src = await db.AcademicSources
@@ -286,6 +376,15 @@ public sealed class ReferenceReconciliationService(
             .FirstOrDefaultAsync(s => s.WorkspaceId == request.WorkspaceId && s.Id == request.ReferenceId, ct)
             .ConfigureAwait(false)
             ?? throw new InvalidOperationException("Reference was not found.");
+
+        var selected = new Dictionary<string, string?>(request.SelectedFieldValues, StringComparer.OrdinalIgnoreCase);
+        if (request.ProposedAuthors is not null) selected.Remove("authors");
+        ValidateSelectedFields(selected);
+        request = request with { SelectedFieldValues = selected };
+        var replay = await FindAppliedOperationAsync(db, request, ct).ConfigureAwait(false);
+        if (replay) return await ReloadReferenceAsync(request.WorkspaceId, request.ReferenceId, ct).ConfigureAwait(false);
+        ValidateEvidenceTarget(src, request.EvidenceIdentity);
+        var before = CaptureMetadata(src);
 
         // Concurrency version check — reject stale or replayed proposals!
         if (src.ConcurrencyVersion != request.ExpectedConcurrencyVersion)
@@ -297,32 +396,61 @@ public sealed class ReferenceReconciliationService(
         var origins = DeserializeOrigins(src.FieldProvenanceJson);
         var effectiveOrigin = request.MarkAsResearcherConfirmed ? MetadataFieldOrigin.ResearcherConfirmed : request.AppliedOrigin;
 
-        bool CanApply(string field)
+        bool CanApply(string field, bool currentIsEmpty)
         {
-            if (request.MarkAsResearcherConfirmed) return true;
+            if (currentIsEmpty || request.AllowReplaceProtectedMetadata) return true;
             var curOrigin = origins.GetValueOrDefault(field, MetadataFieldOrigin.UnverifiedInference);
-            return identityService.GetOriginRank(effectiveOrigin) >= identityService.GetOriginRank(curOrigin);
+            return curOrigin != MetadataFieldOrigin.ResearcherConfirmed
+                && identityService.GetOriginRank(request.AppliedOrigin) >= identityService.GetOriginRank(curOrigin);
         }
 
-        void TrySet(string field, Action<string?> setter)
+        void TrySet(string field, string? currentVal, Action<string?> setter)
         {
-            if (!request.SelectedFieldValues.TryGetValue(field, out var val) || !CanApply(field)) return;
+            if (!request.SelectedFieldValues.TryGetValue(field, out var val)) return;
+            if (!string.Equals(currentVal?.Trim(), val?.Trim(), StringComparison.Ordinal)
+                && !CanApply(field, string.IsNullOrWhiteSpace(currentVal)))
+                throw new InvalidOperationException("Selected metadata is protected. Explicitly allow replacement before applying changes.");
             setter(string.IsNullOrWhiteSpace(val) ? null : val.Trim());
             origins[field] = effectiveOrigin;
         }
 
-        TrySet("title", v => { if (!string.IsNullOrWhiteSpace(v)) { src.Title = v; src.NormalizedTitle = AcademicSource.NormalizeTitle(v); } });
-        TrySet("year", v => { if (int.TryParse(v, out var y)) src.PublicationYear = y; });
-        TrySet("journalOrConference", v => src.JournalOrConference = v);
-        TrySet("publisher", v => src.Publisher = v);
-        TrySet("volume", v => src.Volume = v);
-        TrySet("issue", v => src.Issue = v);
-        TrySet("pageRange", v => src.PageRange = v);
-        TrySet("doi", v => { src.Doi = v; src.NormalizedDoi = AcademicSource.NormalizeDoi(v); });
-        TrySet("url", v => src.Url = v);
-        TrySet("abstract", v => src.Abstract = v);
+        TrySet("title", src.Title, v => { if (!string.IsNullOrWhiteSpace(v)) { src.Title = v; src.NormalizedTitle = AcademicSource.NormalizeTitle(v); } });
+        TrySet("year", src.PublicationYear?.ToString(), v => { src.PublicationYear = int.TryParse(v, out var y) ? y : null; });
+        TrySet("journalOrConference", src.JournalOrConference, v => src.JournalOrConference = v);
+        TrySet("publisher", src.Publisher, v => src.Publisher = v);
+        TrySet("volume", src.Volume, v => src.Volume = v);
+        TrySet("issue", src.Issue, v => src.Issue = v);
+        TrySet("pageRange", src.PageRange, v => src.PageRange = v);
+        TrySet("articleNumber", src.ArticleNumber, v => src.ArticleNumber = v);
+        TrySet("doi", src.Doi, v =>
+        {
+            var previousDoi = AcademicSource.NormalizeDoi(src.Doi);
+            var nextDoi = AcademicSource.NormalizeDoi(v);
+            var rejected = DeserializeRejectedDois(src.RejectedDoisJson);
+            if (previousDoi is not null && previousDoi != nextDoi && !rejected.Contains(previousDoi, StringComparer.OrdinalIgnoreCase))
+                rejected.Add(previousDoi);
+            if (nextDoi is not null) rejected.RemoveAll(item => item.Equals(nextDoi, StringComparison.OrdinalIgnoreCase));
+            src.RejectedDoisJson = JsonSerializer.Serialize(rejected, JsonOpts);
+            src.Doi = v; src.NormalizedDoi = nextDoi;
+        });
+        TrySet("isbn", src.Isbn, v => { src.Isbn = v; src.NormalizedIsbn = AcademicSource.NormalizeIsbn(v); });
+        TrySet("issn", src.Issn, v => src.Issn = v);
+        TrySet("url", src.Url, v => src.Url = v);
+        TrySet("abstract", src.Abstract, v => src.Abstract = v);
+        TrySet("edition", src.Edition, v => src.Edition = v);
+        TrySet("sourceType", src.SourceType.ToString(), v => src.SourceType = Enum.Parse<AcademicSourceType>(v!));
+        TrySet("publicationDate", src.PublicationDate, v => src.PublicationDate = v);
+        TrySet("keywords", src.Keywords, v => src.Keywords = v);
+        TrySet("language", src.Language, v => src.Language = v);
+        TrySet("institution", src.Institution, v => src.Institution = v);
+        TrySet("accessDate", src.AccessDate, v => src.AccessDate = v);
+        TrySet("citationKey", src.CitationKey, v => src.CitationKey = v);
 
-        if (request.ProposedAuthors is { Count: > 0 } && CanApply("authors"))
+        if (request.ProposedAuthors is { } suppliedAuthors
+            && JsonSerializer.Serialize(suppliedAuthors, JsonOpts) != before["authors"]
+            && !CanApply("authors", src.Authors.Count == 0))
+            throw new InvalidOperationException("The author list is protected. Explicitly allow replacement before applying changes.");
+        if (request.ProposedAuthors is { } proposedAuthors)
         {
             db.AcademicAuthors.RemoveRange(src.Authors);
             src.Authors.Clear();
@@ -340,11 +468,18 @@ public sealed class ReferenceReconciliationService(
                     IsEditor = a.IsEditor,
                     DisplayOrder = i
                 };
-                db.AcademicAuthors.Add(newAuthor);
+                // Add to the navigation first: EF relationship fixup must not duplicate the audit snapshot's author list.
                 src.Authors.Add(newAuthor);
+                db.AcademicAuthors.Add(newAuthor);
             }
             origins["authors"] = effectiveOrigin;
         }
+
+        await ValidateAppliedIdentityAsync(db, src, request.EvidenceIdentity, ct).ConfigureAwait(false);
+        var after = CaptureMetadata(src);
+        var fields = after.Keys.Where(key => before[key] != after[key]).ToArray();
+        if (fields.Length == 0 && src.FieldProvenanceJson == JsonSerializer.Serialize(origins, JsonOpts))
+            return await ReloadReferenceAsync(request.WorkspaceId, request.ReferenceId, ct).ConfigureAwait(false);
 
         // Reassess citation readiness without touching document chunks or RAG embeddings!
         var authorInputs = src.Authors.OrderBy(a => a.DisplayOrder)
@@ -357,61 +492,43 @@ public sealed class ReferenceReconciliationService(
         src.ConcurrencyVersion++;
         src.UpdatedUtc = timeProvider.GetUtcNow().UtcDateTime;
 
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        return (await referenceLibrary.GetByIdAsync(request.WorkspaceId, request.ReferenceId, ct).ConfigureAwait(false))!;
+        db.ReferenceMetadataRevisions.Add(new ReferenceMetadataRevision
+        {
+            Id = Guid.NewGuid(), ReferenceId = src.Id, WorkspaceId = request.WorkspaceId,
+            ResearcherId = researcherId, Revision = src.ConcurrencyVersion,
+            OperationId = request.OperationId, RequestJson = CanonicalRequest(request),
+            BeforeJson = JsonSerializer.Serialize(before, JsonOpts), AfterJson = JsonSerializer.Serialize(after, JsonOpts),
+            Origin = effectiveOrigin.ToString(), EvidenceProvider = request.EvidenceProvider,
+            RollbackOfRevisionId = request.RollbackOfRevisionId, CreatedUtc = src.UpdatedUtc
+        });
+        try { await db.SaveChangesAsync(ct).ConfigureAwait(false); }
+        catch (DbUpdateException)
+        {
+            await using var fresh = await dbFactory.CreateDbContextAsync(CancellationToken.None).ConfigureAwait(false);
+            if (await FindAppliedOperationAsync(fresh, request, CancellationToken.None).ConfigureAwait(false))
+                return await ReloadReferenceAsync(request.WorkspaceId, request.ReferenceId, CancellationToken.None).ConfigureAwait(false);
+            throw new InvalidOperationException("The reference changed while saving. Reload it and review the correction again.");
+        }
+        // A committed save is durable even if a subsequent refresh fails or cancellation arrives.
+        var pending = false;
+        try { memoryCache?.InvalidateReferenceMetadata(request.WorkspaceId, request.ReferenceId); }
+        catch (Exception ex) { pending = true; logger.LogWarning(ex, "Reference metadata cache refresh failed for {ReferenceId}", src.Id); }
+        if (metadataChanges?.Publish(new(researcherId, request.WorkspaceId, src.Id,
+                src.ConcurrencyVersion, fields)) == false) pending = true;
+        try
+        {
+            return (await ReloadReferenceAsync(request.WorkspaceId, request.ReferenceId, CancellationToken.None).ConfigureAwait(false))
+                with { MetadataRefreshPending = pending };
+        }
+        catch (Exception ex) { throw new ReferenceMetadataSavedRefreshException(src.Id, src.ConcurrencyVersion, ex); }
     }
 
-    public async Task<WorkspaceReferenceDto> RemoveOrReplaceDoiAsync(
-        Guid workspaceId,
-        Guid referenceId,
-        int expectedConcurrencyVersion,
-        string? replacementDoi,
-        CancellationToken ct = default)
-    {
-        await AuthorizeWorkspaceAsync(workspaceId, requireWritable: true, ct).ConfigureAwait(false);
-        await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-
-        var src = await db.AcademicSources
-            .Include(s => s.Authors)
-            .FirstOrDefaultAsync(s => s.WorkspaceId == workspaceId && s.Id == referenceId, ct)
-            .ConfigureAwait(false)
-            ?? throw new InvalidOperationException("Reference was not found.");
-
-        if (src.ConcurrencyVersion != expectedConcurrencyVersion)
-        {
-            throw new InvalidOperationException("Reference was modified concurrently. Reload before updating DOI.");
-        }
-
-        var rejected = DeserializeRejectedDois(src.RejectedDoisJson);
-        var currentNorm = AcademicSource.NormalizeDoi(src.Doi);
-        var newNorm = AcademicSource.NormalizeDoi(replacementDoi);
-
-        if (!string.IsNullOrWhiteSpace(currentNorm) && !string.Equals(currentNorm, newNorm, StringComparison.OrdinalIgnoreCase))
-        {
-            if (!rejected.Contains(currentNorm, StringComparer.OrdinalIgnoreCase))
-            {
-                rejected.Add(currentNorm);
-            }
-        }
-
-        if (!string.IsNullOrWhiteSpace(newNorm))
-        {
-            rejected.RemoveAll(r => string.Equals(r, newNorm, StringComparison.OrdinalIgnoreCase));
-        }
-
-        var origins = DeserializeOrigins(src.FieldProvenanceJson);
-        src.Doi = string.IsNullOrWhiteSpace(replacementDoi) ? null : replacementDoi.Trim();
-        src.NormalizedDoi = newNorm;
-        src.RejectedDoisJson = JsonSerializer.Serialize(rejected, JsonOpts);
-        origins["doi"] = MetadataFieldOrigin.ResearcherConfirmed;
-        src.FieldProvenanceJson = JsonSerializer.Serialize(origins, JsonOpts);
-        src.ConcurrencyVersion++;
-        src.UpdatedUtc = timeProvider.GetUtcNow().UtcDateTime;
-
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        logger.LogInformation("Updated DOI for reference {ReferenceId} (rejected count: {RejectedCount}).", referenceId, rejected.Count);
-        return (await referenceLibrary.GetByIdAsync(workspaceId, referenceId, ct).ConfigureAwait(false))!;
-    }
+    public Task<WorkspaceReferenceDto> RemoveOrReplaceDoiAsync(
+        Guid workspaceId, Guid referenceId, int expectedConcurrencyVersion, string? replacementDoi,
+        CancellationToken ct = default) =>
+        ApplyMetadataReviewAsync(new(workspaceId, referenceId, expectedConcurrencyVersion,
+            new Dictionary<string, string?> { ["doi"] = replacementDoi }, null,
+            MetadataFieldOrigin.ResearcherConfirmed, true, true, EvidenceProvider: "Researcher DOI review"), ct);
 
     public async Task<string?> ResolveOriginalPaperFullPathAsync(Guid workspaceId, Guid referenceId, CancellationToken ct = default)
     {
@@ -484,8 +601,9 @@ public sealed class ReferenceReconciliationService(
                     GivenName = targetAuthors[i].GivenName, IsOrganization = targetAuthors[i].IsOrganization,
                     IsEditor = targetAuthors[i].IsEditor, DisplayOrder = i
                 };
-                db.AcademicAuthors.Add(newAuthor);
+                // Add to the navigation first: EF relationship fixup must not duplicate the audit snapshot's author list.
                 src.Authors.Add(newAuthor);
+                db.AcademicAuthors.Add(newAuthor);
             }
             if (targetAuthors.Count > 0)
             {
@@ -505,6 +623,9 @@ public sealed class ReferenceReconciliationService(
         src.Volume = sidecar?.Volume ?? extracted.Volume ?? src.Volume;
         src.Issue = sidecar?.Issue ?? extracted.Issue ?? src.Issue;
         src.PageRange = sidecar?.PageRange ?? extracted.PageRange ?? src.PageRange;
+        src.Isbn = sidecar?.Isbn ?? extracted.Isbn ?? src.Isbn;
+        src.NormalizedIsbn = AcademicSource.NormalizeIsbn(src.Isbn);
+        src.Issn = sidecar?.Issn ?? extracted.Issn ?? src.Issn;
         src.Abstract = sidecar?.Abstract ?? extracted.Abstract ?? src.Abstract;
         src.Url = urlOverride ?? sidecar?.Url ?? src.Url;
 
@@ -534,7 +655,11 @@ public sealed class ReferenceReconciliationService(
         string? propVenue, string? propPublisher, string? propVol, string? propIssue, string? propPages,
         string? propDoi, string? propUrl, string? propAbstract,
         IReadOnlyList<DoiCandidateDto> doiCandidates,
-        IReadOnlyList<string> rejectedDois)
+        IReadOnlyList<string> rejectedDois,
+        string? propIsbn = null,
+        string? propIssn = null,
+        MetadataFieldOrigin? otherFieldsOrigin = null,
+        string? propArticleNumber = null)
     {
         var curOrigins = DeserializeOrigins(src.FieldProvenanceJson);
         var curAuthors = src.Authors.OrderBy(a => a.DisplayOrder)
@@ -553,6 +678,7 @@ public sealed class ReferenceReconciliationService(
         };
         var propAssessment = identityService.AssessQuality(propTitle, propAuthors, propYear, propVenue, propPublisher, propDoi, propUrl, propPages, src.SourceType, propOrigins);
 
+        var fieldOrigin = otherFieldsOrigin ?? propTitleOrigin;
         var diffs = new List<MetadataFieldDiffDto>();
         void AddDiff(string key, string label, string? curVal, string? propVal, MetadataFieldOrigin propOrig)
         {
@@ -567,33 +693,28 @@ public sealed class ReferenceReconciliationService(
         AddDiff("title", "Title", src.Title, propTitle, propTitleOrigin);
         AddDiff("authors", "Authors", string.Join(", ", curAuthors.Select(a => a.DisplayName)), string.Join(", ", propAuthors.Select(a => a.DisplayName)), propAuthorsOrigin);
         AddDiff("year", "Publication Year", src.PublicationYear?.ToString(), propYear?.ToString(), propYearOrigin);
-        AddDiff("journalOrConference", "Journal / Venue", src.JournalOrConference, propVenue, propTitleOrigin);
-        AddDiff("publisher", "Publisher", src.Publisher, propPublisher, propTitleOrigin);
-        AddDiff("volume", "Volume", src.Volume, propVol, propTitleOrigin);
-        AddDiff("issue", "Issue", src.Issue, propIssue, propTitleOrigin);
-        AddDiff("pageRange", "Page Range", src.PageRange, propPages, propTitleOrigin);
-        AddDiff("doi", "DOI", src.Doi, propDoi, propTitleOrigin);
-        AddDiff("url", "URL", src.Url, propUrl, propTitleOrigin);
-        AddDiff("abstract", "Abstract", src.Abstract, propAbstract, propTitleOrigin);
+        AddDiff("journalOrConference", "Journal / Venue", src.JournalOrConference, propVenue, fieldOrigin);
+        AddDiff("publisher", "Publisher", src.Publisher, propPublisher, fieldOrigin);
+        AddDiff("volume", "Volume", src.Volume, propVol, fieldOrigin);
+        AddDiff("issue", "Issue", src.Issue, propIssue, fieldOrigin);
+        AddDiff("pageRange", "Page Range", src.PageRange, propPages, fieldOrigin);
+        AddDiff("articleNumber", "Article number", src.ArticleNumber, propArticleNumber, fieldOrigin);
+        AddDiff("doi", "DOI", src.Doi, propDoi, fieldOrigin);
+        AddDiff("isbn", "ISBN", src.Isbn, propIsbn, fieldOrigin);
+        AddDiff("issn", "ISSN", src.Issn, propIssn, fieldOrigin);
+        AddDiff("url", "URL", src.Url, propUrl, fieldOrigin);
+        AddDiff("abstract", "Abstract", src.Abstract, propAbstract, fieldOrigin);
 
         return new MetadataReviewProposalDto(
             Guid.NewGuid(), src.WorkspaceId, src.Id, src.ConcurrencyVersion, sourceLabel,
-            cmp, curAssessment, propAssessment, diffs, doiCandidates, rejectedDois, timeProvider.GetUtcNow());
+            cmp, curAssessment, propAssessment, diffs, doiCandidates, rejectedDois, timeProvider.GetUtcNow(),
+            ProposedAuthors: propAuthors.Count > 0 ? propAuthors : null);
     }
 
-    private async Task<SaveAcademicSourceMetadataRequest?> ParseInlineCitationMetadataAsync(string rawText, string extension, CancellationToken ct)
+    private async Task<SaveAcademicSourceMetadataRequest?> ParseInlineCitationMetadataAsync(string rawText, string sourceLabel, CancellationToken ct)
     {
-        var tmp = Path.Combine(Path.GetTempPath(), $"skilite_cite_{Guid.NewGuid():N}{extension}");
-        try
-        {
-            await File.WriteAllTextAsync(tmp, rawText, ct).ConfigureAwait(false);
-            var parsed = await metadataParser.ParseFileAsync(tmp, ct).ConfigureAwait(false);
-            return parsed.Candidates.FirstOrDefault()?.Metadata;
-        }
-        finally
-        {
-            if (File.Exists(tmp)) { try { File.Delete(tmp); } catch { } }
-        }
+        var parsed = await metadataParser.ParseTextAsync(rawText, sourceLabel, ct).ConfigureAwait(false);
+        return parsed.Candidates.FirstOrDefault()?.Metadata;
     }
 
     internal static Dictionary<string, MetadataFieldOrigin> DeserializeOrigins(string? json)

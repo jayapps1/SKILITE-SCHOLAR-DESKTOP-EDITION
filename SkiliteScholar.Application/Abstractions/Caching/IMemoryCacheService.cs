@@ -17,6 +17,10 @@ public sealed record MemoryCacheEntryOptions
 
     /// <summary>Optional researcher ID to isolate the entry and support researcher-wide invalidation on logout/switch.</summary>
     public Guid? ResearcherId { get; init; }
+
+    /// <summary>Invalidated by bibliographic edits without expiring document vectors or unrelated workspace data.</summary>
+    public bool DependsOnReferenceMetadata { get; init; }
+    public Guid? ReferenceId { get; init; }
 }
 
 public sealed record MemoryCacheStatistics(
@@ -47,6 +51,8 @@ public interface IMemoryCacheService
     void Remove(string key, Guid? workspaceId = null, Guid? researcherId = null);
 
     void InvalidateWorkspace(Guid workspaceId);
+
+    void InvalidateReferenceMetadata(Guid workspaceId, Guid? referenceId = null) => InvalidateWorkspace(workspaceId);
 
     void InvalidateResearcher(Guid researcherId);
 

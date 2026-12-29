@@ -246,8 +246,8 @@ public sealed class Phase7B4ProductionReadinessTests
         var paragraphs = body.Descendants<Paragraph>().ToList();
         var fullText = string.Join("\n", paragraphs.Select(p => p.InnerText));
 
-        // Multi-source citation group preserved ALL 3 refs and sorted ascending [1, 2, 3]
-        Assert.Contains("[1, 2, 3]", fullText);
+        // Multi-source citation group preserved ALL 3 refs, sorted ascending, and compressed per IEEE range rules [1]–[3]
+        Assert.Contains("[1]–[3]", fullText);
         // Adjacent duplicate [2], [2] collapsed cleanly — never "[2], [2]" or "[3], [3]"!
         Assert.DoesNotContain("[2], [2]", fullText);
         Assert.DoesNotContain("[3], [3]", fullText);

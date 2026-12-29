@@ -1,4 +1,4 @@
-using SkiliteScholar.Domain.Questionnaires;
+﻿using SkiliteScholar.Domain.Questionnaires;
 
 namespace SkiliteScholar.Application.Questionnaires;
 
@@ -15,7 +15,12 @@ public sealed record QuestionnaireSummaryDto(
     int MappedQuestionCount,
     string? OriginalSourceFileName,
     DateTime CreatedUtc,
-    DateTime UpdatedUtc);
+    DateTime UpdatedUtc)
+{
+    public string? TargetPopulation { get; init; }
+    public string? ResearchPurpose { get; init; }
+    public bool IsSimulated { get; init; }
+}
 
 public sealed record QuestionnaireQuestionOptionDto(
     Guid Id,
@@ -45,7 +50,15 @@ public sealed record QuestionnaireQuestionDto(
     string? ScaleMaxLabel,
     string? OriginalColumnHeader,
     IReadOnlyList<QuestionnaireQuestionOptionDto> Options,
-    IReadOnlyList<QuestionnaireMappingDto> Mappings);
+    IReadOnlyList<QuestionnaireMappingDto> Mappings)
+{
+    public QuestionnaireFieldRole FieldRole { get; init; }
+    public double ClassificationConfidence { get; init; }
+    public bool ClassificationConfirmed { get; init; }
+    public QuestionnaireMappingStatus MappingStatus { get; init; }
+    public double MappingConfidence { get; init; }
+    public string DisplayQuestion => OriginalColumnHeader ?? QuestionText;
+}
 
 public sealed record QuestionnaireResponseValueDto(
     Guid Id,
@@ -115,7 +128,12 @@ public sealed record QuestionnaireDetailDto(
     string? LastSyncError = null,
     bool IsSharedExternalResource = false,
     string? ConnectedGoogleAccountEmail = null,
-    string? ExternalRowIdentityColumn = null);
+    string? ExternalRowIdentityColumn = null)
+{
+    public string? TargetPopulation { get; init; }
+    public string? ResearchPurpose { get; init; }
+    public bool IsSimulated { get; init; }
+}
 
 public sealed record CreateQuestionnaireRequest(
     string Title,
@@ -238,10 +256,27 @@ public sealed record QuestionnaireContextSummaryDto(
     int RespondentCount,
     IReadOnlyList<QuestionnaireVariableContextDto> Variables,
     DateTime? LastSyncedUtc = null,
-    string? SyncStatus = null);
+    string? SyncStatus = null)
+{
+    public bool IsSimulated { get; init; }
+    public string? Population { get; init; }
+    public string? Purpose { get; init; }
+}
 
 public interface IQuestionnaireWorkbenchService
 {
+    Task<QuestionnaireDetailDto> ConfigureStudyAsync(Guid workspaceId, Guid questionnaireId, int expectedRevision,
+        string? population, string? purpose, bool simulated, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException();
+    Task<QuestionnaireDetailDto> SetClassificationAsync(Guid workspaceId, Guid questionnaireId, Guid questionId,
+        int expectedRevision, QuestionnaireFieldRole role, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException();
+    Task<IReadOnlyList<QuestionnaireMappingSuggestionDto>> SuggestMappingsAsync(Guid workspaceId, Guid questionnaireId,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    Task<QuestionnaireDetailDto> ApplyMappingReviewAsync(BulkQuestionnaireMappingRequest request,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    Task<QuestionnaireDetailDto> ArchiveQuestionnaireAsync(Guid workspaceId, Guid questionnaireId, bool archive,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException();
     Task<IReadOnlyList<QuestionnaireSummaryDto>> ListAsync(Guid workspaceId, CancellationToken cancellationToken = default);
     Task<QuestionnaireDetailDto?> GetByIdAsync(Guid workspaceId, Guid questionnaireId, CancellationToken cancellationToken = default);
     Task<QuestionnaireDetailDto> CreateAsync(Guid workspaceId, CreateQuestionnaireRequest request, CancellationToken cancellationToken = default);
@@ -305,3 +340,11 @@ public interface ITabularDatasetImportService
         CommitTabularImportRequest request,
         CancellationToken cancellationToken = default);
 }
+
+public sealed record QuestionnaireMappingSuggestionDto(Guid QuestionId, string QuestionLabel,
+    QuestionnaireFieldRole FieldRole, IReadOnlyList<Guid> ObjectiveIds, IReadOnlyList<Guid> ResearchQuestionIds,
+    Guid? TemplateSectionId, double Confidence, string Reason, QuestionnaireMappingStatus Status, string Fingerprint,
+    int DatasetRevision, string ObjectiveLabels, string ResearchQuestionLabels, string? SectionLabel);
+public enum MappingReviewAction { Approve, ClearSuggestion, Reset }
+public sealed record BulkQuestionnaireMappingRequest(Guid WorkspaceId, Guid QuestionnaireId, int ExpectedRevision,
+    IReadOnlyList<Guid> QuestionIds, MappingReviewAction Action, bool HighConfidenceOnly = false);

@@ -47,7 +47,7 @@ public sealed partial class ManuscriptCitationRepairService(
         if (doc is null) return [];
 
         var results = new List<UnresolvedManuscriptCitationDto>();
-        foreach (var sec in doc.Sections.Where(s => !s.IsArchivedByTemplateSync).OrderBy(s => s.DisplayOrder))
+        foreach (var sec in DocumentHierarchyHelper.OrderHierarchically(doc.Sections.Where(s => !s.IsArchivedByTemplateSync)))
         {
             var blocks = DeserializeBlocks(sec.StructuredContentJson);
             if (blocks.Count == 0 && !string.IsNullOrWhiteSpace(sec.PlainTextSnapshot))
@@ -133,29 +133,11 @@ public sealed partial class ManuscriptCitationRepairService(
             var sec = doc.Sections.FirstOrDefault(s => s.Id == group.Key);
             if (sec is null) continue;
 
-            var distinctRefIds = group.Select(g => g.TargetReferenceId).Distinct().ToList();
-            var createdAnchors = await citationService.InsertCitationGroupAsync(new InsertDocumentCitationRequest(
-                WorkspaceId: request.WorkspaceId,
-                SectionId: sec.Id,
-                ReferenceIds: distinctRefIds,
-                IsAiGenerated: false), ct).ConfigureAwait(false);
+            var refByOrdinal = group
+                .GroupBy(g => g.EvidenceOrdinal)
+                .ToDictionary(g => g.Key, g => g.First().TargetReferenceId);
 
-            var anchorByRef = createdAnchors
-                .Where(a => a.ReferenceId.HasValue)
-                .GroupBy(a => a.ReferenceId!.Value)
-                .ToDictionary(g => g.Key, g => g.First());
-
-            var ordinalMap = new Dictionary<int, ManuscriptSanitizationAndCitationResolver.ResolvedEvidenceTarget>();
-            foreach (var item in group)
-            {
-                if (!anchorByRef.TryGetValue(item.TargetReferenceId, out var anchor)) continue;
-                ordinalMap[item.EvidenceOrdinal] = new ManuscriptSanitizationAndCitationResolver.ResolvedEvidenceTarget(
-                    anchor.Id,
-                    item.TargetReferenceId,
-                    string.IsNullOrWhiteSpace(anchor.FormattedInTextLabel) ? "[?]" : anchor.FormattedInTextLabel);
-            }
-
-            if (ordinalMap.Count == 0) continue;
+            if (refByOrdinal.Count == 0) continue;
 
             var blocks = DeserializeBlocks(sec.StructuredContentJson);
             if (blocks.Count == 0 && !string.IsNullOrWhiteSpace(sec.PlainTextSnapshot))
@@ -164,7 +146,37 @@ public sealed partial class ManuscriptCitationRepairService(
             }
 
             var beforeCount = ManuscriptSanitizationAndCitationResolver.FindUnresolvedEvidenceMarkers(blocks).Count;
-            var updatedBlocks = ManuscriptSanitizationAndCitationResolver.ResolveEvidenceMarkersInBlocks(blocks, ordinalMap);
+
+            // Create ONE DocumentCitationAnchor group per distinct citation occurrence/cluster
+            // (never sharing one CitationGroupKey across unrelated markers in the same section!)
+            var updatedBlocks = await ManuscriptSanitizationAndCitationResolver.ResolveEvidenceMarkersWithFactoryAsync(
+                blocks,
+                async (ordinals, claimExcerpt) =>
+                {
+                    var clusterRefIds = new List<Guid>();
+                    foreach (var ord in ordinals)
+                    {
+                        if (!refByOrdinal.TryGetValue(ord, out var targetRefId)) return null;
+                        if (!clusterRefIds.Contains(targetRefId)) clusterRefIds.Add(targetRefId);
+                    }
+                    if (clusterRefIds.Count == 0) return null;
+
+                    var createdAnchors = await citationService.InsertCitationGroupAsync(new InsertDocumentCitationRequest(
+                        WorkspaceId: request.WorkspaceId,
+                        SectionId: sec.Id,
+                        ReferenceIds: clusterRefIds,
+                        ClaimExcerpt: string.IsNullOrWhiteSpace(claimExcerpt) ? null : claimExcerpt,
+                        IsAiGenerated: false), ct).ConfigureAwait(false);
+
+                    var primary = createdAnchors.FirstOrDefault(a => a.ReferenceId.HasValue);
+                    if (primary is null) return null;
+                    return new ManuscriptSanitizationAndCitationResolver.ResolvedEvidenceTarget(
+                        primary.Id,
+                        primary.ReferenceId!.Value,
+                        string.IsNullOrWhiteSpace(primary.FormattedInTextLabel) ? "[?]" : primary.FormattedInTextLabel);
+                },
+                cancellationToken: ct).ConfigureAwait(false);
+
             var afterCount = ManuscriptSanitizationAndCitationResolver.FindUnresolvedEvidenceMarkers(updatedBlocks).Count;
 
             var updatedPlain = string.Join("\n\n", updatedBlocks

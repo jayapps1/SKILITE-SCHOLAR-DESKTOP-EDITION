@@ -188,7 +188,20 @@
                              IsUndoEnabled="True"
                              SpellCheck.IsEnabled="True"
                              VerticalScrollBarVisibility="Disabled"
-                             TextChanged="OnEditorTextChanged" />
+                             ContextMenuOpening="OnEditorContextMenuOpening"
+                             TextChanged="OnEditorTextChanged">
+                    <RichTextBox.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Command="ApplicationCommands.Cut" Header="Cut" />
+                            <MenuItem Command="ApplicationCommands.Copy" Header="Copy" />
+                            <MenuItem Command="ApplicationCommands.Paste" Header="Paste" />
+                            <Separator />
+                            <MenuItem x:Name="ConvertHeadingMenuItem"
+                                      Header="Convert Heading to Structural Subsection..."
+                                      Click="OnConvertHeadingToSubsectionClick" />
+                        </ContextMenu>
+                    </RichTextBox.ContextMenu>
+                </RichTextBox>
             </Border>
         </ScrollViewer>
     </DockPanel>

@@ -101,6 +101,17 @@ public sealed class OpenAiProvider(
                 sw.Stop();
 
                 var text = completion.Content.Count > 0 ? completion.Content[0].Text ?? string.Empty : string.Empty;
+                var finishReasonRaw = completion.FinishReason switch
+                {
+                    ChatFinishReason.Stop => "stop",
+                    ChatFinishReason.Length => "length",
+                    ChatFinishReason.ContentFilter => "content_filter",
+                    ChatFinishReason.ToolCalls => "tool_calls",
+                    ChatFinishReason.FunctionCall => "function_call",
+                    _ => completion.FinishReason.ToString()
+                };
+                var (completionStatus, incompleteReason) = AiCompletionStatusMapper.MapProviderFinishReason(
+                    finishReasonRaw, succeeded: true, AiErrorCategory.None, text);
                 var inputTokens = completion.Usage?.InputTokenCount ?? 0;
                 var outputTokens = completion.Usage?.OutputTokenCount ?? 0;
                 var measurement = completion.Usage is not null ? AiUsageMeasurementKind.Measured : AiUsageMeasurementKind.Unavailable;
@@ -121,7 +132,11 @@ public sealed class OpenAiProvider(
                     DurationMs: sw.ElapsedMilliseconds,
                     ErrorCategory: AiErrorCategory.None,
                     ErrorMessage: null,
-                    CompletedUtc: timeProvider.GetUtcNow().UtcDateTime);
+                    CompletedUtc: timeProvider.GetUtcNow().UtcDateTime,
+                    CompletionStatus: completionStatus,
+                    FinishReason: finishReasonRaw,
+                    IncompleteReason: incompleteReason,
+                    ConfiguredMaxOutputTokens: request.MaxOutputTokens);
             }
             catch (Exception ex)
             {
@@ -135,6 +150,7 @@ public sealed class OpenAiProvider(
 
                 sw.Stop();
                 logger.LogWarning("OpenAI generation failed with {Category} (model: {Model}, elapsed: {ElapsedMs}ms)", cat, modelId, sw.ElapsedMilliseconds);
+                var (errStatus, errIncomplete) = AiCompletionStatusMapper.MapProviderFinishReason(null, false, cat, null);
                 return new AiGenerationResponse(
                     Succeeded: false,
                     RequestId: request.RequestId,
@@ -149,7 +165,11 @@ public sealed class OpenAiProvider(
                     DurationMs: sw.ElapsedMilliseconds,
                     ErrorCategory: cat,
                     ErrorMessage: msg,
-                    CompletedUtc: timeProvider.GetUtcNow().UtcDateTime);
+                    CompletedUtc: timeProvider.GetUtcNow().UtcDateTime,
+                    CompletionStatus: errStatus,
+                    FinishReason: null,
+                    IncompleteReason: errIncomplete,
+                    ConfiguredMaxOutputTokens: request.MaxOutputTokens);
             }
         }
 

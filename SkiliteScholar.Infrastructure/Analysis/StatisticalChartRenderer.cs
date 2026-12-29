@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Net;
 using System.Text;
 using SkiliteScholar.Application.Analysis;
@@ -35,8 +35,13 @@ public sealed class StatisticalChartRenderer : IStatisticalChartRenderer
         var fontSize = Math.Clamp(options.FontSize, 9, 20);
         var title = string.IsNullOrWhiteSpace(options.Title) ? result.VariableSummaryTitle : options.Title.Trim();
         var caption = string.IsNullOrWhiteSpace(options.AcademicCaption)
-            ? $"Figure: {title} ({result.MethodDisplayName}, n = {result.ValidCount}). Source: {result.ProvenanceSummary}."
+            ? $"{result.QuestionnaireTitle}: {title} ({result.MethodDisplayName}, valid n = {result.ValidCount}, missing = {result.MissingCount})."
             : options.AcademicCaption.Trim();
+        if (result.IsSimulated)
+        {
+            title = "SIMULATED TEST DATA | " + title;
+            caption = SkiliteScholar.Application.Questionnaires.QuestionnaireClassification.SimulatedLabel + " | " + caption;
+        }
 
         var palette = Palettes.TryGetValue(options.ColorPalette, out var p) ? p : Palettes["AcademicBlue"];
         var svg = BuildSvg(result, options, w, h, fontSize, title, palette);
@@ -84,6 +89,8 @@ public sealed class StatisticalChartRenderer : IStatisticalChartRenderer
         sb.AppendLine($"  <text x=\"{w / 2}\" y=\"32\" text-anchor=\"middle\" font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"{fontSize + 4}\" font-weight=\"600\" fill=\"#0F172A\">{Esc(Truncate(title, 85))}</text>");
         sb.AppendLine($"  <text x=\"{w / 2}\" y=\"52\" text-anchor=\"middle\" font-family=\"Segoe UI, Arial, sans-serif\" font-size=\"{Math.Max(9, fontSize - 2)}\" fill=\"#475569\">{Esc(result.MethodDisplayName)} · Valid n = {result.ValidCount} (Missing = {result.MissingCount})</text>");
 
+        if (result.IsSimulated)
+            sb.AppendLine($"<text x=\"{w / 2}\" y=\"68\" text-anchor=\"middle\" font-family=\"Arial, sans-serif\" font-size=\"10\" fill=\"#9F1239\">SIMULATED TEST DATA - NOT FOR EMPIRICAL SUBMISSION</text>");
         switch (opt.ChartType)
         {
             case StatisticalChartType.Pie:
@@ -129,7 +136,7 @@ public sealed class StatisticalChartRenderer : IStatisticalChartRenderer
         if (opt.SortByValueDescending && seriesList.Count == 1)
             pairs = pairs.OrderByDescending(p => p.Val).ToList();
 
-        var total = Math.Max(1e-9, pairs.Sum(p => Math.Abs(p.Val)));
+        var total = Math.Max(1e-9, result.Method == AnalysisMethodKind.MultipleResponseSummary ? result.ValidCount : pairs.Sum(p => Math.Abs(p.Val)));
         var displayVals = pairs.Select(p => opt.DisplayPercentages ? (100.0 * p.Val / total) : p.Val).ToList();
         var maxVal = Math.Max(1.0, displayVals.Max() * 1.15);
 
@@ -184,7 +191,7 @@ public sealed class StatisticalChartRenderer : IStatisticalChartRenderer
         var pairs = first.Categories.Select((c, i) => (Cat: c, Val: i < first.Values.Count ? first.Values[i] : 0.0)).ToList();
         if (opt.SortByValueDescending) pairs = pairs.OrderByDescending(p => p.Val).ToList();
 
-        var total = Math.Max(1e-9, pairs.Sum(p => Math.Abs(p.Val)));
+        var total = Math.Max(1e-9, result.Method == AnalysisMethodKind.MultipleResponseSummary ? result.ValidCount : pairs.Sum(p => Math.Abs(p.Val)));
         var vals = pairs.Select(p => opt.DisplayPercentages ? 100.0 * p.Val / total : p.Val).ToList();
         var maxVal = Math.Max(1.0, vals.Max() * 1.15);
 
@@ -358,7 +365,7 @@ public sealed class StatisticalChartRenderer : IStatisticalChartRenderer
         var first = result.ChartSeries.FirstOrDefault();
         if (first is not null)
         {
-            var total = Math.Max(1e-9, first.Values.Sum(v => Math.Abs(v)));
+            var total = Math.Max(1e-9, result.Method == AnalysisMethodKind.MultipleResponseSummary ? result.ValidCount : first.Values.Sum(v => Math.Abs(v)));
             for (var i = 0; i < Math.Min(first.Categories.Count, first.Values.Count); i++)
             {
                 var v = opt.DisplayPercentages ? 100.0 * first.Values[i] / total : first.Values[i];
@@ -368,7 +375,8 @@ public sealed class StatisticalChartRenderer : IStatisticalChartRenderer
         }
 
         var def = new DiagramDefinitionModel(1, dType, DiagramLayoutDirection.LeftToRight, [], [], pts, opt.XAxisLabel, opt.YAxisLabel);
-        return DiagramPngRasterizer.RenderToPng(def, w, h);
+        return DiagramPngRasterizer.RenderToPng(def, w, h, title,
+            result.IsSimulated ? SkiliteScholar.Application.Questionnaires.QuestionnaireClassification.SimulatedLabel : null);
     }
 
     private static string Esc(string? s) => WebUtility.HtmlEncode(s ?? string.Empty);

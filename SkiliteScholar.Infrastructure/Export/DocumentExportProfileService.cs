@@ -90,7 +90,7 @@ public sealed class DocumentExportProfileService(
             MarginBottomInches = 1.0,
             MarginLeftInches = 1.25,
             MarginRightInches = 1.0,
-            FontFamily = !string.IsNullOrWhiteSpace(tpl?.Formatting.FontFamily) ? tpl.Formatting.FontFamily : "Times New Roman",
+            FontFamily = AcademicFontNormalizer.Normalize(tpl?.Formatting.FontFamily),
             BodyFontSizePt = tpl is not null && tpl.Formatting.BodyFontSizePt > 0 ? tpl.Formatting.BodyFontSizePt : 12.0,
             LineSpacing = tpl is not null && tpl.Formatting.LineSpacing > 0 ? tpl.Formatting.LineSpacing : 1.5,
             ParagraphSpacingAfterPt = 6.0,
@@ -147,7 +147,7 @@ public sealed class DocumentExportProfileService(
         entity.MarginBottomInches = Math.Clamp(dto.MarginBottomInches, 0.4, 2.5);
         entity.MarginLeftInches = Math.Clamp(dto.MarginLeftInches, 0.4, 2.5);
         entity.MarginRightInches = Math.Clamp(dto.MarginRightInches, 0.4, 2.5);
-        entity.FontFamily = string.IsNullOrWhiteSpace(dto.FontFamily) ? "Times New Roman" : dto.FontFamily.Trim();
+        entity.FontFamily = AcademicFontNormalizer.Normalize(dto.FontFamily);
         entity.BodyFontSizePt = Math.Clamp(dto.BodyFontSizePt, 9.0, 16.0);
         entity.LineSpacing = Math.Clamp(dto.LineSpacing, 1.0, 2.5);
         entity.ParagraphSpacingAfterPt = Math.Clamp(dto.ParagraphSpacingAfterPt, 0.0, 24.0);
@@ -226,7 +226,7 @@ public sealed class DocumentExportProfileService(
             e.InstitutionName, e.InstitutionLogoRelativePath, e.Faculty, e.Department, e.Programme,
             e.ResearchTitle, e.StudentName, e.IndexNumber, e.SupervisorName, e.AcademicYear, e.Qualification, e.SubmissionDate,
             e.PaperSize, e.Orientation, e.MarginTopInches, e.MarginBottomInches, e.MarginLeftInches, e.MarginRightInches,
-            e.FontFamily, e.BodyFontSizePt, e.LineSpacing, e.ParagraphSpacingAfterPt, e.FirstLineIndentInches,
+            AcademicFontNormalizer.Normalize(e.FontFamily), e.BodyFontSizePt, e.LineSpacing, e.ParagraphSpacingAfterPt, e.FirstLineIndentInches,
             e.HeadingDepthForToc, e.FormattingSource, e.PresetName,
             e.PreliminaryStartPage, e.MainStartPage, e.HeaderText, e.FooterText, e.ShowPageBorder, e.ChapterPageBreaks,
             e.IncludeCoverPage, e.IncludeTitlePage, e.IncludeDeclaration, e.IncludeCertification, e.IncludeDedication,

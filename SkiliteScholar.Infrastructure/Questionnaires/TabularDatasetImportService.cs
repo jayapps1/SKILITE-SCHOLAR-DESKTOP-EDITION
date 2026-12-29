@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
@@ -126,6 +126,8 @@ public sealed class TabularDatasetImportService(
             db.ResearchQuestionnaires.Add(questionnaire);
         }
 
+        if (questionnaire.Revisions.Any(r => r.FileContentHash == preview.FileContentHash && r.WorksheetName == preview.SelectedWorksheetName))
+            return new TabularImportOutcome(true, questionnaire.Id, 0, 0, 0, ["This exact file and worksheet was already imported; no response rows were duplicated."], null);
         // Map or create questions for each non-timestamp included column.
         var questionByColumnIndex = new Dictionary<int, QuestionnaireQuestion>();
         var timestampColumnIndex = includedMappings.FirstOrDefault(m => m.TreatAsTimestampMetadata)?.ColumnIndex;
@@ -135,11 +137,22 @@ public sealed class TabularDatasetImportService(
 
         foreach (var col in includedMappings.Where(m => !m.TreatAsTimestampMetadata))
         {
+            var headerMatch = questionnaire.Questions.SingleOrDefault(q => string.Equals(q.OriginalColumnHeader, preview.Columns.FirstOrDefault(c => c.ColumnIndex == col.ColumnIndex)?.RawHeader, StringComparison.OrdinalIgnoreCase));
+            if (!col.TargetExistingQuestionId.HasValue && headerMatch is not null)
+            { questionByColumnIndex[col.ColumnIndex] = headerMatch; continue; }
             if (col.TargetExistingQuestionId.HasValue && existingById.TryGetValue(col.TargetExistingQuestionId.Value, out var existingQ))
             {
+                if (!string.IsNullOrWhiteSpace(col.QuestionText) && (existingQ.QuestionText != col.QuestionText.Trim() || existingQ.QuestionType != col.QuestionType))
+                {
+                    if (existingQ.Mappings.Count > 0 || existingQ.MappingStatus is QuestionnaireMappingStatus.Approved or QuestionnaireMappingStatus.Manual)
+                        existingQ.MappingStatus = QuestionnaireMappingStatus.RequiresReview;
+                    existingQ.QuestionText = col.QuestionText.Trim(); existingQ.QuestionType = col.QuestionType;
+                    existingQ.SuggestedMappingJson = null;
+                }
                 questionByColumnIndex[col.ColumnIndex] = existingQ;
                 continue;
             }
+            if (col.TargetExistingQuestionId.HasValue) throw new UnauthorizedAccessException("The mapped question must belong to this questionnaire.");
 
             var rawHeader = preview.Columns.FirstOrDefault(c => c.ColumnIndex == col.ColumnIndex)?.RawHeader;
             var qText = string.IsNullOrWhiteSpace(col.QuestionText) ? (rawHeader ?? $"Column {col.ColumnIndex + 1}") : col.QuestionText.Trim();
@@ -148,7 +161,7 @@ public sealed class TabularDatasetImportService(
                 Id = Guid.NewGuid(),
                 QuestionnaireId = questionnaire.Id,
                 SectionTitle = string.IsNullOrWhiteSpace(col.SectionTitle) ? "Imported Variables" : col.SectionTitle.Trim(),
-                VariableCode = $"Q{nextDisplayOrder + 1}",
+                VariableCode = QuestionnaireClassification.OriginalCode(qText, nextDisplayOrder),
                 QuestionText = qText.Length > QuestionnaireQuestion.MaxQuestionTextLength ? qText[..QuestionnaireQuestion.MaxQuestionTextLength] : qText,
                 QuestionType = col.QuestionType,
                 IsRequired = col.IsRequired,
@@ -160,6 +173,8 @@ public sealed class TabularDatasetImportService(
                 UpdatedUtc = utcNow
             };
 
+            QuestionnaireClassification.Apply(newQ);
+            if (QuestionnaireClassification.Label(qText) == "test data acknowledgement") questionnaire.IsSimulated = true;
             var opts = (col.OptionLabels ?? []).Where(o => !string.IsNullOrWhiteSpace(o)).Select(o => o.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             for (var oi = 0; oi < opts.Count; oi++)
             {

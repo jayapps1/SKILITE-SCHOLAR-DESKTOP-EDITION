@@ -49,22 +49,22 @@ public sealed partial class ReferenceMetadataParser : IReferenceMetadataParser
             var hint = (formatHint ?? string.Empty).Trim().ToLowerInvariant();
             var trimmed = rawContent.TrimStart();
 
-            if (hint is "bibtex" or ".bib" || (string.IsNullOrEmpty(hint) && trimmed.StartsWith('@')))
+            if (hint is "bibtex" or ".bib" or ".bibtex" || hint.EndsWith(".bib", StringComparison.Ordinal) || hint.EndsWith(".bibtex", StringComparison.Ordinal) || trimmed.StartsWith('@'))
             {
                 return ParseBibTex(rawContent, "Pasted BibTeX", cancellationToken);
             }
 
-            if (hint is "ris" or ".ris" || (string.IsNullOrEmpty(hint) && rawContent.Contains("TY  -", StringComparison.Ordinal)))
+            if (hint is "ris" or ".ris" || hint.EndsWith(".ris", StringComparison.Ordinal) || rawContent.Contains("TY  -", StringComparison.Ordinal))
             {
                 return ParseRis(rawContent, "Pasted RIS", cancellationToken);
             }
 
-            if (hint is "endnote_xml" or ".xml" || (string.IsNullOrEmpty(hint) && trimmed.StartsWith('<') && rawContent.Contains("<record", StringComparison.OrdinalIgnoreCase)))
+            if (hint is "endnote_xml" or ".xml" || hint.EndsWith(".xml", StringComparison.Ordinal) || (trimmed.StartsWith('<') && rawContent.Contains("<record", StringComparison.OrdinalIgnoreCase)))
             {
                 return ParseEndNoteXml(rawContent, "Pasted EndNote XML", cancellationToken);
             }
 
-            if (hint is "endnote" or ".enw" || (string.IsNullOrEmpty(hint) && (rawContent.Contains("%0 ", StringComparison.Ordinal) || rawContent.Contains("%T ", StringComparison.Ordinal))))
+            if (hint is "endnote" or ".enw" || hint.EndsWith(".enw", StringComparison.Ordinal) || rawContent.Contains("%0 ", StringComparison.Ordinal) || rawContent.Contains("%T ", StringComparison.Ordinal))
             {
                 return ParseEndNoteTagged(rawContent, "Pasted EndNote", cancellationToken);
             }
@@ -196,8 +196,9 @@ public sealed partial class ReferenceMetadataParser : IReferenceMetadataParser
             }
 
             var title = GetBib(fields, "title");
-            var authorsRaw = GetBib(fields, "author") ?? GetBib(fields, "editor");
-            var authors = ParseBibTexAuthors(authorsRaw);
+            var authors = ParseBibTexAuthors(GetBib(fields, "author"), isEditor: false);
+            var editors = ParseBibTexAuthors(GetBib(fields, "editor"), isEditor: true, startOrder: authors.Count);
+            authors.AddRange(editors);
             var yearStr = GetBib(fields, "year") ?? GetBib(fields, "date");
             var year = TryExtractYear(yearStr);
 
@@ -227,6 +228,7 @@ public sealed partial class ReferenceMetadataParser : IReferenceMetadataParser
                 Institution: GetBib(fields, "school") ?? GetBib(fields, "institution"),
                 AccessDate: GetBib(fields, "urldate"),
                 UserNotes: GetBib(fields, "note"),
+                ArticleNumber: GetBib(fields, "eid"),
                 MetadataProvenance: MetadataProvenance.ImportedBibTeX,
                 Authors: authors,
                 Tags: []);
@@ -338,7 +340,7 @@ public sealed partial class ReferenceMetadataParser : IReferenceMetadataParser
             var warnings = new List<string>();
             var knownTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
-                "TY", "TI", "T1", "AU", "A1", "PY", "Y1", "DA", "JO", "JF", "T2", "PB", "ET",
+                "TY", "TI", "T1", "AU", "A1", "A2", "A3", "ED", "PY", "Y1", "DA", "JO", "JF", "T2", "BT", "PB", "ET",
                 "VL", "IS", "SP", "EP", "DO", "SN", "UR", "AB", "N2", "KW", "LA", "N1", "Y2", "ER"
             };
             var unknown = current.Keys.Where(k => !knownTags.Contains(k)).ToList();
@@ -350,7 +352,9 @@ public sealed partial class ReferenceMetadataParser : IReferenceMetadataParser
             var ty = FirstRis(current, "TY") ?? "GEN";
             var title = FirstRis(current, "TI") ?? FirstRis(current, "T1");
             var rawAuthors = GetAllRis(current, "AU").Concat(GetAllRis(current, "A1")).ToList();
-            var authors = rawAuthors.Select((a, idx) => ParseSingleAuthor(a, idx)).ToList();
+            var rawEditors = GetAllRis(current, "ED").Concat(GetAllRis(current, "A2")).Concat(GetAllRis(current, "A3")).ToList();
+            var authors = rawAuthors.Select((a, idx) => ParseSingleAuthor(a, idx, isEditor: false)).ToList();
+            authors.AddRange(rawEditors.Select((e, idx) => ParseSingleAuthor(e, authors.Count + idx, isEditor: true)));
             var year = TryExtractYear(FirstRis(current, "PY") ?? FirstRis(current, "Y1") ?? FirstRis(current, "DA"));
 
             var sp = FirstRis(current, "SP");
@@ -358,8 +362,17 @@ public sealed partial class ReferenceMetadataParser : IReferenceMetadataParser
             var pages = !string.IsNullOrWhiteSpace(sp) && !string.IsNullOrWhiteSpace(ep) ? $"{sp}-{ep}" : sp;
 
             var keywords = GetAllRis(current, "KW");
-            var sn = FirstRis(current, "SN");
-            var isIsbn = sn is not null && sn.Count(char.IsDigit) >= 10;
+            string? isbn = null;
+            string? issn = null;
+            foreach (var snVal in GetAllRis(current, "SN"))
+            {
+                if (Regex.IsMatch(snVal.Trim(), @"^\d{4}-\d{3}[\dXx]$"))
+                    issn ??= snVal.Trim();
+                else if (AcademicSource.IsValidIsbn(snVal) || snVal.Count(char.IsDigit) >= 10)
+                    isbn ??= snVal.Trim();
+                else
+                    issn ??= snVal.Trim();
+            }
 
             var missing = new List<string>();
             if (string.IsNullOrWhiteSpace(title)) missing.Add("Title");
@@ -371,15 +384,15 @@ public sealed partial class ReferenceMetadataParser : IReferenceMetadataParser
                 PublicationYear: year,
                 PublicationDate: FirstRis(current, "DA") ?? FirstRis(current, "Y1"),
                 SourceType: MapRisType(ty),
-                JournalOrConference: FirstRis(current, "JF") ?? FirstRis(current, "JO") ?? FirstRis(current, "T2"),
+                JournalOrConference: FirstRis(current, "JF") ?? FirstRis(current, "JO") ?? FirstRis(current, "T2") ?? FirstRis(current, "BT"),
                 Publisher: FirstRis(current, "PB"),
                 Edition: FirstRis(current, "ET"),
                 Volume: FirstRis(current, "VL"),
                 Issue: FirstRis(current, "IS"),
                 PageRange: pages,
                 Doi: FirstRis(current, "DO"),
-                Isbn: isIsbn ? sn : null,
-                Issn: !isIsbn ? sn : null,
+                Isbn: isbn,
+                Issn: issn,
                 Url: FirstRis(current, "UR"),
                 Abstract: FirstRis(current, "AB") ?? FirstRis(current, "N2"),
                 Keywords: keywords.Count > 0 ? string.Join(", ", keywords) : null,
@@ -387,6 +400,7 @@ public sealed partial class ReferenceMetadataParser : IReferenceMetadataParser
                 Institution: null,
                 AccessDate: FirstRis(current, "Y2"),
                 UserNotes: FirstRis(current, "N1"),
+                ArticleNumber: FirstRis(current, "C7"),
                 MetadataProvenance: MetadataProvenance.ImportedRis,
                 Authors: authors,
                 Tags: []);
@@ -405,6 +419,7 @@ public sealed partial class ReferenceMetadataParser : IReferenceMetadataParser
             current = null;
         }
 
+        string? lastTag = null;
         foreach (var rawLine in lines)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -424,6 +439,7 @@ public sealed partial class ReferenceMetadataParser : IReferenceMetadataParser
                 if (tag == "ER")
                 {
                     FinalizeRecord();
+                    lastTag = null;
                     continue;
                 }
 
@@ -437,6 +453,12 @@ public sealed partial class ReferenceMetadataParser : IReferenceMetadataParser
                 {
                     list.Add(value);
                 }
+                lastTag = tag;
+            }
+            else if (current is not null && lastTag is not null && current.TryGetValue(lastTag, out var prevList) && prevList.Count > 0)
+            {
+                // Multi-line RIS continuation line (common in AB/TI/N2)
+                prevList[^1] = $"{prevList[^1]} {rawLine.Trim()}".Trim();
             }
         }
 
@@ -449,7 +471,7 @@ public sealed partial class ReferenceMetadataParser : IReferenceMetadataParser
         return new ReferenceImportPreviewResult(true, "RIS", fileName, candidates, fileWarnings, null);
     }
 
-    private static List<AcademicAuthorDto> ParseBibTexAuthors(string? raw)
+    private static List<AcademicAuthorDto> ParseBibTexAuthors(string? raw, bool isEditor = false, int startOrder = 0)
     {
         if (string.IsNullOrWhiteSpace(raw)) return [];
         var parts = Regex.Split(raw, @"\s+and\s+", RegexOptions.IgnoreCase)
@@ -457,10 +479,10 @@ public sealed partial class ReferenceMetadataParser : IReferenceMetadataParser
             .Where(p => p.Length > 0)
             .ToList();
 
-        return parts.Select((p, idx) => ParseSingleAuthor(p, idx)).ToList();
+        return parts.Select((p, idx) => ParseSingleAuthor(p, startOrder + idx, isEditor)).ToList();
     }
 
-    private static AcademicAuthorDto ParseSingleAuthor(string raw, int order)
+    private static AcademicAuthorDto ParseSingleAuthor(string raw, int order, bool isEditor = false)
     {
         var clean = raw.Trim();
         var isOrg = raw.StartsWith('{') && raw.EndsWith('}');
@@ -468,7 +490,7 @@ public sealed partial class ReferenceMetadataParser : IReferenceMetadataParser
 
         if (isOrg)
         {
-            return new AcademicAuthorDto(Guid.NewGuid(), clean, null, null, IsOrganization: true, order);
+            return new AcademicAuthorDto(Guid.NewGuid(), clean, null, null, IsOrganization: true, order, isEditor);
         }
 
         if (clean.Contains(','))
@@ -477,7 +499,7 @@ public sealed partial class ReferenceMetadataParser : IReferenceMetadataParser
             var family = segs[0];
             var given = segs.Length > 1 ? segs[1] : null;
             var display = string.IsNullOrWhiteSpace(given) ? family : $"{given} {family}";
-            return new AcademicAuthorDto(Guid.NewGuid(), display, family, given, IsOrganization: false, order);
+            return new AcademicAuthorDto(Guid.NewGuid(), display, family, given, IsOrganization: false, order, isEditor);
         }
 
         var tokens = clean.Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -485,10 +507,10 @@ public sealed partial class ReferenceMetadataParser : IReferenceMetadataParser
         {
             var family = tokens[^1];
             var given = string.Join(' ', tokens[..^1]);
-            return new AcademicAuthorDto(Guid.NewGuid(), clean, family, given, IsOrganization: false, order);
+            return new AcademicAuthorDto(Guid.NewGuid(), clean, family, given, IsOrganization: false, order, isEditor);
         }
 
-        return new AcademicAuthorDto(Guid.NewGuid(), clean, clean, null, IsOrganization: false, order);
+        return new AcademicAuthorDto(Guid.NewGuid(), clean, clean, null, IsOrganization: false, order, isEditor);
     }
 
     private static string UnescapeBibTex(string value, bool stripBraces = true)
@@ -497,11 +519,32 @@ public sealed partial class ReferenceMetadataParser : IReferenceMetadataParser
             .Replace(@"\&", "&", StringComparison.Ordinal)
             .Replace(@"\%", "%", StringComparison.Ordinal)
             .Replace(@"\_", "_", StringComparison.Ordinal)
-            .Replace(@"\'e", "é", StringComparison.Ordinal)
-            .Replace(@"\'a", "á", StringComparison.Ordinal)
-            .Replace(@"\""u", "ü", StringComparison.Ordinal)
-            .Replace(@"\""o", "ö", StringComparison.Ordinal)
-            .Replace(@"\~n", "ñ", StringComparison.Ordinal);
+            .Replace(@"\$", "$", StringComparison.Ordinal)
+            .Replace(@"\#", "#", StringComparison.Ordinal)
+            .Replace(@"---", "—", StringComparison.Ordinal)
+            .Replace(@"--", "–", StringComparison.Ordinal)
+            .Replace(@"\'{a}", "á", StringComparison.Ordinal).Replace(@"\'a", "á", StringComparison.Ordinal)
+            .Replace(@"\'{e}", "é", StringComparison.Ordinal).Replace(@"\'e", "é", StringComparison.Ordinal)
+            .Replace(@"\'{i}", "í", StringComparison.Ordinal).Replace(@"\'i", "í", StringComparison.Ordinal)
+            .Replace(@"\'{o}", "ó", StringComparison.Ordinal).Replace(@"\'o", "ó", StringComparison.Ordinal)
+            .Replace(@"\'{u}", "ú", StringComparison.Ordinal).Replace(@"\'u", "ú", StringComparison.Ordinal)
+            .Replace(@"\'{A}", "Á", StringComparison.Ordinal).Replace(@"\'A", "Á", StringComparison.Ordinal)
+            .Replace(@"\'{E}", "É", StringComparison.Ordinal).Replace(@"\'E", "É", StringComparison.Ordinal)
+            .Replace(@"\`{a}", "à", StringComparison.Ordinal).Replace(@"\`a", "à", StringComparison.Ordinal)
+            .Replace(@"\`{e}", "è", StringComparison.Ordinal).Replace(@"\`e", "è", StringComparison.Ordinal)
+            .Replace(@"\""{a}", "ä", StringComparison.Ordinal).Replace(@"\""a", "ä", StringComparison.Ordinal)
+            .Replace(@"\""{o}", "ö", StringComparison.Ordinal).Replace(@"\""o", "ö", StringComparison.Ordinal)
+            .Replace(@"\""{u}", "ü", StringComparison.Ordinal).Replace(@"\""u", "ü", StringComparison.Ordinal)
+            .Replace(@"\""{O}", "Ö", StringComparison.Ordinal).Replace(@"\""O", "Ö", StringComparison.Ordinal)
+            .Replace(@"\""{U}", "Ü", StringComparison.Ordinal).Replace(@"\""U", "Ü", StringComparison.Ordinal)
+            .Replace(@"\^{a}", "â", StringComparison.Ordinal).Replace(@"\^a", "â", StringComparison.Ordinal)
+            .Replace(@"\^{e}", "ê", StringComparison.Ordinal).Replace(@"\^e", "ê", StringComparison.Ordinal)
+            .Replace(@"\^{o}", "ô", StringComparison.Ordinal).Replace(@"\^o", "ô", StringComparison.Ordinal)
+            .Replace(@"\~{n}", "ñ", StringComparison.Ordinal).Replace(@"\~n", "ñ", StringComparison.Ordinal)
+            .Replace(@"\~{a}", "ã", StringComparison.Ordinal).Replace(@"\~a", "ã", StringComparison.Ordinal)
+            .Replace(@"\c{c}", "ç", StringComparison.Ordinal)
+            .Replace(@"\o{}", "ø", StringComparison.Ordinal)
+            .Replace(@"\ss{}", "ß", StringComparison.Ordinal);
 
         if (stripBraces)
         {
@@ -549,17 +592,16 @@ public sealed partial class ReferenceMetadataParser : IReferenceMetadataParser
         {
             if (current.Count == 0) return;
             var title = FirstRis(current, "%T") ?? string.Empty;
-            var authors = GetAllRis(current, "%A").Select(a =>
+            var authors = new List<AcademicAuthorDto>();
+            var authorOrder = 0;
+            foreach (var a in GetAllRis(current, "%A"))
             {
-                var trimmed = a.Trim();
-                if (trimmed.Contains(','))
-                {
-                    var parts = trimmed.Split(',', 2, StringSplitOptions.TrimEntries);
-                    return new AcademicAuthorDto(Guid.Empty, $"{parts[1]} {parts[0]}".Trim(), parts[0], parts[1], false, 0);
-                }
-                var words = trimmed.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                return new AcademicAuthorDto(Guid.Empty, trimmed, words.LastOrDefault(), words.Length > 1 ? string.Join(" ", words[..^1]) : null, false, 0);
-            }).ToList();
+                authors.Add(ParseSingleAuthor(a, authorOrder++, isEditor: false));
+            }
+            foreach (var e in GetAllRis(current, "%E"))
+            {
+                authors.Add(ParseSingleAuthor(e, authorOrder++, isEditor: true));
+            }
 
             var rawType = FirstRis(current, "%0") ?? "Journal Article";
             var sourceType = rawType.ToLowerInvariant() switch
@@ -567,11 +609,24 @@ public sealed partial class ReferenceMetadataParser : IReferenceMetadataParser
                 var s when s.Contains("book section") || s.Contains("chapter") => AcademicSourceType.BookChapter,
                 var s when s.Contains("book") => AcademicSourceType.Book,
                 var s when s.Contains("conference") || s.Contains("proceedings") => AcademicSourceType.ConferencePaper,
+                var s when s.Contains("dissertation") => AcademicSourceType.Dissertation,
                 var s when s.Contains("thesis") => AcademicSourceType.Thesis,
                 var s when s.Contains("report") => AcademicSourceType.TechnicalReport,
                 var s when s.Contains("web") => AcademicSourceType.Website,
+                var s when s.Contains("dataset") => AcademicSourceType.Dataset,
                 _ => AcademicSourceType.JournalArticle
             };
+
+            string? enwIsbn = null;
+            string? enwIssn = null;
+            foreach (var snVal in GetAllRis(current, "%@"))
+            {
+                if (Regex.IsMatch(snVal.Trim(), @"^\d{4}-\d{3}[\dXx]$"))
+                    enwIssn ??= snVal.Trim();
+                else
+                    enwIsbn ??= snVal.Trim();
+            }
+            var enwKeywords = GetAllRis(current, "%K");
 
             var meta = new SaveAcademicSourceMetadataRequest(
                 Title: title,
@@ -585,16 +640,16 @@ public sealed partial class ReferenceMetadataParser : IReferenceMetadataParser
                 Issue: FirstRis(current, "%N"),
                 PageRange: FirstRis(current, "%P"),
                 Doi: FirstRis(current, "%R"),
-                Isbn: FirstRis(current, "%@"),
-                Issn: null,
+                Isbn: enwIsbn,
+                Issn: enwIssn,
                 Url: FirstRis(current, "%U"),
                 Abstract: FirstRis(current, "%X"),
-                Keywords: FirstRis(current, "%K"),
-                Language: null,
-                Institution: null,
+                Keywords: enwKeywords.Count > 0 ? string.Join(", ", enwKeywords) : null,
+                Language: FirstRis(current, "%G"),
+                Institution: FirstRis(current, "%C"),
                 AccessDate: null,
-                UserNotes: null,
-                MetadataProvenance: MetadataProvenance.Manual,
+                UserNotes: FirstRis(current, "%Z"),
+                MetadataProvenance: MetadataProvenance.ImportedEndNote,
                 Authors: authors,
                 Tags: []);
 
@@ -874,32 +929,50 @@ public sealed partial class ReferenceMetadataParser : IReferenceMetadataParser
                 var refTypeEl = rec.Descendants().FirstOrDefault(e => string.Equals(e.Name.LocalName, "ref-type", StringComparison.OrdinalIgnoreCase));
                 var typeAttr = refTypeEl?.Attribute("name")?.Value ?? refTypeEl?.Value ?? string.Empty;
 
-                var authors = rec.Descendants()
-                    .Where(e => string.Equals(e.Name.LocalName, "author", StringComparison.OrdinalIgnoreCase))
+                var authors = new List<AcademicAuthorDto>();
+                var xmlAuthorOrder = 0;
+                var primaryAuthorNodes = rec.Descendants()
+                    .Where(e => string.Equals(e.Name.LocalName, "authors", StringComparison.OrdinalIgnoreCase))
+                    .SelectMany(a => a.Elements().Where(c => string.Equals(c.Name.LocalName, "author", StringComparison.OrdinalIgnoreCase)))
+                    .ToList();
+                var secondaryAuthorNodes = rec.Descendants()
+                    .Where(e => string.Equals(e.Name.LocalName, "secondary-authors", StringComparison.OrdinalIgnoreCase))
+                    .SelectMany(a => a.Elements().Where(c => string.Equals(c.Name.LocalName, "author", StringComparison.OrdinalIgnoreCase)))
+                    .ToList();
+
+                if (primaryAuthorNodes.Count == 0 && secondaryAuthorNodes.Count == 0)
+                {
+                    primaryAuthorNodes = rec.Descendants()
+                        .Where(e => string.Equals(e.Name.LocalName, "author", StringComparison.OrdinalIgnoreCase))
+                        .ToList();
+                }
+
+                foreach (var node in primaryAuthorNodes)
+                {
+                    var name = node.Value?.Trim();
+                    if (!string.IsNullOrWhiteSpace(name)) authors.Add(ParseSingleAuthor(name, xmlAuthorOrder++, isEditor: false));
+                }
+                foreach (var node in secondaryAuthorNodes)
+                {
+                    var name = node.Value?.Trim();
+                    if (!string.IsNullOrWhiteSpace(name)) authors.Add(ParseSingleAuthor(name, xmlAuthorOrder++, isEditor: true));
+                }
+
+                var xmlKeywords = rec.Descendants()
+                    .Where(e => string.Equals(e.Name.LocalName, "keyword", StringComparison.OrdinalIgnoreCase))
                     .Select(e => e.Value?.Trim())
                     .Where(v => !string.IsNullOrWhiteSpace(v))
-                    .Select((name, idx) =>
-                    {
-                        string? fam = null;
-                        string? giv = null;
-                        if (name!.Contains(','))
-                        {
-                            var parts = name.Split(',', 2, StringSplitOptions.TrimEntries);
-                            fam = parts[0];
-                            giv = parts.Length > 1 ? parts[1] : null;
-                        }
-                        else
-                        {
-                            var words = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                            if (words.Length >= 2)
-                            {
-                                fam = words[^1];
-                                giv = string.Join(" ", words[..^1]);
-                            }
-                        }
-                        return new AcademicAuthorDto(Guid.NewGuid(), name, fam, giv, false, idx);
-                    })
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToList();
+
+                var rawXmlIsbn = GetEl("isbn");
+                string? xmlIsbn = null;
+                string? xmlIssn = null;
+                if (!string.IsNullOrWhiteSpace(rawXmlIsbn))
+                {
+                    if (Regex.IsMatch(rawXmlIsbn.Trim(), @"^\d{4}-\d{3}[\dXx]$")) xmlIssn = rawXmlIsbn.Trim();
+                    else xmlIsbn = rawXmlIsbn.Trim();
+                }
 
                 var year = TryExtractYear(GetEl("year"));
                 var venue = GetEl("secondary-title") ?? GetEl("full-title") ?? GetEl("periodical");
@@ -922,11 +995,11 @@ public sealed partial class ReferenceMetadataParser : IReferenceMetadataParser
                     Issue: GetEl("number"),
                     PageRange: GetEl("pages"),
                     Doi: doi,
-                    Isbn: GetEl("isbn"),
-                    Issn: null,
+                    Isbn: xmlIsbn,
+                    Issn: xmlIssn,
                     Url: url,
                     Abstract: GetEl("abstract"),
-                    Keywords: null,
+                    Keywords: xmlKeywords.Count > 0 ? string.Join(", ", xmlKeywords) : null,
                     Language: GetEl("language"),
                     Institution: null,
                     AccessDate: null,

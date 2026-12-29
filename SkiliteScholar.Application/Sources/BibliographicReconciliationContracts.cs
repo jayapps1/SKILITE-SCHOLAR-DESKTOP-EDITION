@@ -102,7 +102,8 @@ public sealed record MetadataReviewProposalDto(
     IReadOnlyList<MetadataFieldDiffDto> FieldDiffs,
     IReadOnlyList<DoiCandidateDto> DoiCandidates,
     IReadOnlyList<string> RejectedDois,
-    DateTimeOffset CreatedUtc);
+    DateTimeOffset CreatedUtc,
+    IReadOnlyList<ReferenceAuthorInput>? ProposedAuthors = null);
 
 public sealed record ApplyMetadataReviewRequest(
     Guid WorkspaceId,
@@ -111,7 +112,16 @@ public sealed record ApplyMetadataReviewRequest(
     IReadOnlyDictionary<string, string?> SelectedFieldValues,
     IReadOnlyList<ReferenceAuthorInput>? ProposedAuthors,
     MetadataFieldOrigin AppliedOrigin,
-    bool MarkAsResearcherConfirmed = true);
+    bool MarkAsResearcherConfirmed = true,
+    bool AllowReplaceProtectedMetadata = false,
+    Guid? OperationId = null,
+    string? EvidenceProvider = null,
+    BibliographicIdentitySnapshot? EvidenceIdentity = null,
+    Guid? RollbackOfRevisionId = null);
+
+public sealed record ReferenceMetadataRevisionDto(Guid Id, Guid ReferenceId, int Revision,
+    IReadOnlyDictionary<string, string?> PreviousValues, IReadOnlyDictionary<string, string?> CurrentValues,
+    string Origin, string? EvidenceProvider, DateTime CreatedUtc, Guid? RollbackOfRevisionId);
 
 public interface IBibliographicMetadataExtractor
 {
@@ -120,11 +130,22 @@ public interface IBibliographicMetadataExtractor
         IReadOnlyCollection<string>? rejectedNormalizedDois = null,
         CancellationToken ct = default);
 
+    Task<string> ExtractFrontMatterExcerptAsync(
+        string filePath,
+        int maxChars = 2500,
+        CancellationToken ct = default);
+
     bool IsSuspiciousAuthorValue(string? authorName);
 }
 
 public interface IBibliographicIdentityService
 {
+    PublicationDoiIdentityValidationDto ValidatePublicationDoiIdentity(
+        BibliographicIdentitySnapshot record,
+        BibliographicIdentitySnapshot? resolvedDoiRegistryMetadata = null,
+        BibliographicIdentitySnapshot? pdfFrontMatterMetadata = null,
+        IReadOnlyList<BibliographicIdentitySnapshot>? otherWorkspaceRecords = null);
+
     BibliographicIdentityComparisonDto Compare(
         string? leftTitle, IReadOnlyList<string> leftAuthors, int? leftYear, string? leftDoi, string? leftVenue, string? leftPublisher, AcademicSourceType leftType,
         string? rightTitle, IReadOnlyList<string> rightAuthors, int? rightYear, string? rightDoi, string? rightVenue, string? rightPublisher, AcademicSourceType rightType);
@@ -146,6 +167,12 @@ public interface IBibliographicIdentityService
 
 public interface IReferenceReconciliationService
 {
+    Task<IReadOnlyList<ReferenceMetadataRevisionDto>> GetMetadataHistoryAsync(Guid workspaceId, Guid referenceId,
+        CancellationToken ct = default) => throw new NotSupportedException();
+
+    Task<WorkspaceReferenceDto> RollbackMetadataRevisionAsync(Guid workspaceId, Guid referenceId, Guid revisionId,
+        int expectedConcurrencyVersion, CancellationToken ct = default) => throw new NotSupportedException();
+
     Task<CombinedPaperUploadResultDto> UploadPaperWithReconciliationAsync(
         CombinedPaperUploadRequest request,
         CancellationToken ct = default);
@@ -192,8 +219,52 @@ public interface IReferenceReconciliationService
         string? replacementDoi,
         CancellationToken ct = default);
 
+    Task<MetadataReviewProposalDto> BuildPublisherUrlReviewProposalAsync(
+        Guid workspaceId,
+        Guid referenceId,
+        string publisherUrl,
+        CancellationToken ct = default);
+
+    Task<MetadataReviewProposalDto> BuildScholarlyCandidateReviewProposalAsync(
+        Guid workspaceId,
+        Guid referenceId,
+        ScholarlyMetadataCandidateDto candidate,
+        CancellationToken ct = default);
+
     Task<string?> ResolveOriginalPaperFullPathAsync(
         Guid workspaceId,
         Guid referenceId,
         CancellationToken ct = default);
+}
+
+public sealed record BibliographicIdentitySnapshot(
+    string? Title,
+    IReadOnlyList<ReferenceAuthorInput> Authors,
+    int? PublicationYear,
+    string? JournalOrConference,
+    string? Publisher,
+    string? Doi,
+    AcademicSourceType SourceType = AcademicSourceType.JournalArticle);
+
+public enum PublicationDoiValidationStatus
+{
+    NoDoi = 0,
+    VerifiedMatch = 1,
+    UnverifiedOffline = 2,
+    SuspectedMismatch = 3,
+    ConfirmedMismatch = 4
+}
+
+public sealed record PublicationDoiIdentityValidationDto(
+    PublicationDoiValidationStatus Status,
+    bool IsIdentityConflict,
+    bool IsExchangedDoiSuspected,
+    IReadOnlyList<string> Issues);
+
+/// <summary>The transaction committed; retrying UI refresh must not submit the correction again.</summary>
+public sealed class ReferenceMetadataSavedRefreshException(Guid referenceId, int revision, Exception innerException)
+    : InvalidOperationException("Metadata was saved. Reopen the reference to refresh its details.", innerException)
+{
+    public Guid ReferenceId { get; } = referenceId;
+    public int Revision { get; } = revision;
 }

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using SkiliteScholar.Application.Analysis;
+using SkiliteScholar.Application.Questionnaires;
 using SkiliteScholar.Application.Auth;
 using SkiliteScholar.Application.Workspaces;
 using SkiliteScholar.Domain.Analysis;
@@ -407,16 +408,16 @@ public sealed class ResearchIntelligenceService(
         var researcherId = await EnsureAuthorizedWorkspaceAsync(workspaceId, cancellationToken).ConfigureAwait(false);
         await using var db = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
-        var qMeta = await db.ResearchQuestionnaires.AsNoTracking()
-            .Where(q => q.WorkspaceId == workspaceId && q.ResearcherId == researcherId)
-            .ToDictionaryAsync(q => q.Id, q => (q.Title, q.DatasetRevision), cancellationToken)
+        var contextQuestionnaires = await db.ResearchQuestionnaires.AsNoTracking().Include(q => q.Questions)
+            .Where(q => q.WorkspaceId == workspaceId && q.ResearcherId == researcherId && q.Status != QuestionnaireStatus.Archived)
+            .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
+        var qMeta = contextQuestionnaires.ToDictionary(q => q.Id, q => (q.Title, q.DatasetRevision, QuestionnaireClassification.IsSimulated(q)));
 
         var runs = await db.ResearchAnalysisRuns.AsNoTracking()
             .Where(r => r.WorkspaceId == workspaceId && r.ResearcherId == researcherId)
             .OrderByDescending(r => r.Status == AnalysisFindingStatus.ApprovedFinding)
             .ThenByDescending(r => r.UpdatedUtc)
-            .Take(12)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
@@ -427,8 +428,10 @@ public sealed class ResearchIntelligenceService(
             try { parsed = JsonSerializer.Deserialize<StatisticalAnalysisResultDto>(r.ResultsJson, JsonOpts); } catch { }
             if (parsed is null || !parsed.Succeeded) continue;
 
-            var meta = qMeta.TryGetValue(r.QuestionnaireId, out var m) ? m : (parsed.QuestionnaireTitle, r.DatasetRevisionAtRun);
+            var meta = qMeta.TryGetValue(r.QuestionnaireId, out var m) ? m : (parsed.QuestionnaireTitle, r.DatasetRevisionAtRun, parsed.IsSimulated);
             var stale = meta.Item2 != r.DatasetRevisionAtRun;
+            if (!qMeta.ContainsKey(r.QuestionnaireId)) continue;
+            parsed = parsed with { IsSimulated = parsed.IsSimulated || meta.Item3 };
             var metric = !string.IsNullOrWhiteSpace(parsed.PrimaryStatisticLabel) && parsed.PrimaryStatisticValue.HasValue
                 ? $"{parsed.PrimaryStatisticLabel} = {parsed.PrimaryStatisticValue:F3}" +
                   (parsed.PValue.HasValue ? $", p = {parsed.PValue:F4}" : string.Empty)
@@ -440,7 +443,13 @@ public sealed class ResearchIntelligenceService(
 
             summaries.Add(new StatisticalFindingContextSummaryDto(
                 r.Id, r.Title, meta.Item1, r.DatasetRevisionAtRun, stale,
-                r.Method, r.Status, parsed.ValidCount, parsed.MissingCount, metric, excerpt));
+                r.Method, r.Status, parsed.ValidCount, parsed.MissingCount, metric, excerpt)
+            {
+                QuestionnaireId = r.QuestionnaireId, IsSimulated = parsed.IsSimulated,
+                Population = parsed.TargetPopulation, Purpose = parsed.ResearchPurpose,
+                EvidenceSummary = parsed.ProvenanceSummary + " | " + string.Join(" | ", parsed.Tables.Select(t => t.Title + ": "
+                    + string.Join("; ", t.Rows.Select(row => string.Join(", ", t.Headers.Zip(row, (h, v) => h + "=" + v))))))
+            });
         }
 
         return summaries;

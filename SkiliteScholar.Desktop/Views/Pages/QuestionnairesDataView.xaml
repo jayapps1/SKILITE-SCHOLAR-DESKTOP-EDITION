@@ -26,6 +26,7 @@
             </Border>
 
             <StackPanel Visibility="{Binding HasActiveWorkspace, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock Text="SIMULATED TEST DATA — NOT FOR EMPIRICAL SUBMISSION" FontWeight="Bold" TextWrapping="Wrap" Margin="0,0,0,12" Visibility="{Binding ActiveQuestionnaire.IsSimulated, Converter={StaticResource BoolToVisibility}}" />
 
                 <controls:InfoBar Severity="Warning" Margin="0,0,0,14" Title="Archived workspace (read-only)"
                                   Message="Restore this workspace from Workspaces before modifying questionnaires or datasets."
@@ -544,7 +545,8 @@
                             <Button Style="{StaticResource Button.Secondary}" Content="Enter Responses" Command="{Binding SelectQuestionnaireSubModeCommand}" CommandParameter="2" Margin="0,0,8,0" />
                             <Button Style="{StaticResource Button.Primary}" Content="Refresh Responses" Command="{Binding RefreshConnectedResponsesCommand}"
                                     Visibility="{Binding CanRefreshConnectedResponses, Converter={StaticResource BoolToVisibility}}" Margin="0,0,8,0" />
-                            <Button Style="{StaticResource Button.Secondary}" Content="Delete Questionnaire" Command="{Binding DeleteQuestionnaireCommand}" />
+                            <Button Style="{StaticResource Button.Secondary}" Content="Archive Questionnaire (retain data)" Command="{Binding DeleteQuestionnaireCommand}" ToolTip="Retains responses, mappings and findings. Archived questionnaire evidence is excluded from Writer retrieval." />
+                            <Button Style="{StaticResource Button.Secondary}" Content="Restore Archived Questionnaire" Command="{Binding RestoreQuestionnaireCommand}" />
                         </WrapPanel>
 
                         <Border Style="{StaticResource Card}" Margin="0,0,0,16">
@@ -781,6 +783,44 @@
 
                 <!-- ==================== SECTION 2: RESEARCH MAPPING ==================== -->
                 <StackPanel Visibility="{Binding IsMappingNav, Converter={StaticResource BoolToVisibility}}" IsEnabled="{Binding IsEditable}">
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Questionnaire Study Details" />
+                            <TextBlock Text="Respondent population" /><TextBox Text="{Binding StudyPopulation, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Text="Purpose (requirements, baseline, evaluation, pre-test, post-test, follow-up or custom)" TextWrapping="Wrap" /><TextBox Text="{Binding StudyPurpose, UpdateSourceTrigger=PropertyChanged}" />
+                            <CheckBox Content="SIMULATED TEST DATA — NOT FOR EMPIRICAL SUBMISSION" IsChecked="{Binding StudyIsSimulated}" Margin="0,8" />
+                            <Button Content="Save Study Details" Command="{Binding SaveStudyDetailsCommand}" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Bulk Mapping Review" />
+                            <TextBlock Text="Suggestions use local wording matches and require review. Mapping is optional for basic summaries. Select a row to edit its mapping below. Objectives requiring design, implementation or evaluation evidence may have no applicable questionnaire items." TextWrapping="Wrap" Margin="0,6" />
+                            <TextBlock Text="{Binding ClassificationSummary}" TextWrapping="Wrap" Margin="0,6" />
+                            <WrapPanel>
+                                <Button Content="Auto-map Questionnaire / Review Suggestions" Command="{Binding AutoMapQuestionnaireCommand}" Style="{StaticResource Button.Primary}" Margin="0,0,8,8" />
+                                <Button Content="Approve Selected" Command="{Binding ApproveSelectedMappingsCommand}" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" />
+                                <Button Content="Approve All High-Confidence Matches" Command="{Binding ApproveHighConfidenceMappingsCommand}" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" />
+                                <Button Content="Clear Suggested Mapping" Command="{Binding ClearSuggestedMappingsCommand}" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" />
+                                <Button Content="Reset Selected Mappings" Command="{Binding ResetSelectedMappingsCommand}" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" />
+                            </WrapPanel>
+                            <TextBox Text="{Binding MappingSearch, UpdateSourceTrigger=PropertyChanged}" ToolTip="Search question wording" AutomationProperties.Name="Search mapping questions" />
+                            <WrapPanel Margin="0,6"><CheckBox Content="Show Unmapped" IsChecked="{Binding OnlyUnmapped}" Margin="0,0,16,0" /><CheckBox Content="Show Requiring Review" IsChecked="{Binding OnlyRequiresReview}" /></WrapPanel>
+                            <DataGrid ItemsSource="{Binding MappingReviewView}" SelectedItem="{Binding SelectedReviewRow}" AutoGenerateColumns="False" CanUserAddRows="False" MaxHeight="420" EnableRowVirtualization="True" ScrollViewer.HorizontalScrollBarVisibility="Auto">
+                                <DataGrid.Columns>
+                                    <DataGridCheckBoxColumn Header="Select" Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" />
+                                    <DataGridTextColumn Header="Original Question" Binding="{Binding Suggestion.QuestionLabel}" IsReadOnly="True" Width="300"><DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap" /></Style></DataGridTextColumn.ElementStyle></DataGridTextColumn>
+                                    <DataGridTextColumn Header="Classification" Binding="{Binding Suggestion.FieldRole}" IsReadOnly="True" />
+                                    <DataGridTextColumn Header="Objective" Binding="{Binding Suggestion.ObjectiveLabels}" IsReadOnly="True" Width="220" />
+                                    <DataGridTextColumn Header="Research Question" Binding="{Binding Suggestion.ResearchQuestionLabels}" IsReadOnly="True" Width="220" />
+                                    <DataGridTextColumn Header="Section" Binding="{Binding Suggestion.SectionLabel}" IsReadOnly="True" />
+                                    <DataGridTextColumn Header="Confidence" Binding="{Binding Suggestion.Confidence, StringFormat=P0}" IsReadOnly="True" />
+                                    <DataGridTextColumn Header="Status" Binding="{Binding Suggestion.Status}" IsReadOnly="True" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <WrapPanel Margin="0,8"><ComboBox ItemsSource="{Binding FieldRoles}" SelectedItem="{Binding CorrectedFieldRole}" MinWidth="160" /><Button Content="Correct Selected Classification" Command="{Binding CorrectClassificationCommand}" Style="{StaticResource Button.Secondary}" Margin="8,0" /></WrapPanel>
+                        </StackPanel>
+                    </Border>
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
                             <TextBlock Style="{StaticResource Text.CardTitle}" Text="Map Questionnaire Variables to Research Objectives &amp; Template Sections" Margin="0,0,0,8" />

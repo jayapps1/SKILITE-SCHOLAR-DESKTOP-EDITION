@@ -107,7 +107,7 @@ public sealed class DocumentVersionService(
         }
         else
         {
-            var orderedSections = doc.Sections.OrderBy(s => s.DisplayOrder).ToList();
+            var orderedSections = DocumentHierarchyHelper.OrderHierarchically(doc.Sections);
             var secSnapshots = orderedSections.Select(s => new SectionSnapshotRecord(
                 s.Id, s.Title, s.DisplayNumber, s.StructuredContentJson, s.PlainTextSnapshot,
                 s.WordCount, s.CharacterCount, s.CompletionStatus)).ToList();
@@ -200,7 +200,7 @@ public sealed class DocumentVersionService(
             currentWordCount = doc?.TotalWordCount ?? 0;
             currentText = doc is null
                 ? string.Empty
-                : string.Join("\n\n", doc.Sections.OrderBy(s => s.DisplayOrder)
+                : string.Join("\n\n", DocumentHierarchyHelper.OrderHierarchically(doc.Sections)
                     .Where(s => !string.IsNullOrWhiteSpace(s.PlainTextSnapshot))
                     .Select(s => $"## {s.DisplayNumber} {s.Title}\n{s.PlainTextSnapshot}"));
         }

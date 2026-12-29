@@ -1,4 +1,6 @@
-﻿using System.Windows;
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Threading;
 using System.Windows.Controls;
 using SkiliteScholar.Application.Writer;
 using SkiliteScholar.Desktop.Controls;
@@ -9,19 +11,32 @@ namespace SkiliteScholar.Desktop.Views.Pages;
 public partial class ExportDocumentsView : UserControl
 {
     private ExportDocumentsViewModel? _vm;
+    private readonly DispatcherTimer _autosaveTimer = new() { Interval = TimeSpan.FromSeconds(2) };
 
     public ExportDocumentsView()
     {
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
         Unloaded += OnUnloaded;
+        _autosaveTimer.Tick += async (_, _) =>
+        {
+            _autosaveTimer.Stop();
+            if (_vm is not null && !await _vm.FlushPendingEditorChangesAsync())
+            {
+                if ((_vm.HasUnsavedStructureChanges && (_vm.ActiveSectionSaveStatus.Contains("newer", StringComparison.OrdinalIgnoreCase) || _vm.ActiveSectionSaveStatus.Contains("pending", StringComparison.OrdinalIgnoreCase)))
+                    || (_vm.HasUnsavedFinalDocumentChanges && (_vm.FinalEditorSaveStatusText.Contains("newer", StringComparison.OrdinalIgnoreCase) || _vm.FinalEditorSaveStatusText.Contains("pending", StringComparison.OrdinalIgnoreCase))))
+                    _autosaveTimer.Start();
+            }
+        };
 
         StructureSectionEditor.SaveRequested += OnStructureEditorSaveRequested;
         StructureSectionEditor.InsertCitationRequested += (_, _) => _vm?.OpenInsertCitationModal(forFinalEditor: false);
         StructureSectionEditor.InsertFigureRequested += (_, _) => _vm?.OpenDiagramStudioCommand.Execute(null);
         StructureSectionEditor.ContentModified += (_, _) =>
         {
-            if (_vm is not null) _vm.ActiveSectionSaveStatus = "Unsaved edits";
+            _vm?.NotifyStructureEditorModified();
+            _autosaveTimer.Stop();
+            _autosaveTimer.Start();
         };
         StructureSectionEditor.FocusModeToggled += (_, isFocus) =>
         {
@@ -29,11 +44,22 @@ public partial class ExportDocumentsView : UserControl
         };
 
         FinalDocumentEditor.SaveRequested += OnFinalEditorSaveRequested;
-        FinalDocumentEditor.InsertCitationRequested += (_, _) => _vm?.OpenInsertCitationModal(forFinalEditor: true);
+        FinalDocumentEditor.InsertCitationRequested += (_, _) =>
+        {
+            if (_vm is null) return;
+            var selectedSections = FinalDocumentEditor.GetSelectedSectionIds();
+            var caretSection = FinalDocumentEditor.TryGetActiveSectionIdAtCaret();
+            _vm.OpenInsertCitationModal(
+                forFinalEditor: true,
+                caretSectionId: caretSection,
+                isCrossSectionSelection: selectedSections.Count > 1);
+        };
         FinalDocumentEditor.InsertFigureRequested += (_, _) => _vm?.OpenDiagramStudioCommand.Execute(null);
         FinalDocumentEditor.ContentModified += (_, _) =>
         {
-            if (_vm is not null) _vm.HasUnsavedFinalDocumentChanges = true;
+            _vm?.NotifyFinalEditorModified();
+            _autosaveTimer.Stop();
+            _autosaveTimer.Start();
         };
     }
 
@@ -43,22 +69,70 @@ public partial class ExportDocumentsView : UserControl
         _vm = e.NewValue as ExportDocumentsViewModel;
         if (_vm is not null)
         {
+            _vm.RegisterEditorFlushProvider(PersistPendingEditorChangesAsync);
+            _vm.PropertyChanged += OnVmPropertyChanged;
             _vm.SectionEditorLoadRequested += OnSectionEditorLoadRequested;
             _vm.FinalDocumentLoadRequested += OnFinalDocumentLoadRequested;
             _vm.EditorCitationInserted += OnEditorCitationInserted;
             _vm.EditorCitationLabelsRefreshed += OnEditorCitationLabelsRefreshed;
+            _vm.EditorBibliographyRefreshed += OnEditorBibliographyRefreshed;
         }
     }
 
-    private void OnUnloaded(object sender, RoutedEventArgs e) => DetachVm();
+    private async void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        _autosaveTimer.Stop();
+        if (_vm is not null) await _vm.FlushPendingEditorChangesAsync();
+        DetachVm();
+    }
+
+    private void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (_vm is null) return;
+        if (e.PropertyName == nameof(ExportDocumentsViewModel.ActiveSectionSaveStatus))
+            StructureSectionEditor.SetSaveStatus(_vm.ActiveSectionSaveStatus);
+        if (e.PropertyName == nameof(ExportDocumentsViewModel.FinalEditorSaveStatusText))
+            FinalDocumentEditor.SetSaveStatus(_vm.FinalEditorSaveStatusText);
+    }
+
+    private async Task<bool> PersistPendingEditorChangesAsync()
+    {
+        var vm = _vm;
+        if (vm is null) return false;
+        _autosaveTimer.Stop();
+        if (vm.HasUnsavedStructureChanges && vm.HasUnsavedFinalDocumentChanges)
+        {
+            vm.ActiveSectionSaveStatus = "Both editors have pending edits. Save and review one editor before reconciling the other.";
+            vm.FinalEditorSaveStatusText = vm.ActiveSectionSaveStatus;
+            return false;
+        }
+        try
+        {
+            if (vm.HasUnsavedStructureChanges)
+            {
+                var (content, plainText) = StructureSectionEditor.CaptureStructuredSection();
+                return await vm.SaveActiveSectionFromEditorAsync(content, plainText);
+            }
+            if (vm.HasUnsavedFinalDocumentChanges)
+                return await vm.SaveFinalDocumentFromEditorAsync(FinalDocumentEditor.CaptureAssembledSectionsById());
+            return true;
+        }
+        catch (Exception ex)
+        {
+            vm.FinalEditorSaveStatusText = $"Save failed; edits preserved. Retry Save. {ex.Message}";
+            return false;
+        }
+    }
 
     private void DetachVm()
     {
         if (_vm is null) return;
+        _vm.PropertyChanged -= OnVmPropertyChanged;
         _vm.SectionEditorLoadRequested -= OnSectionEditorLoadRequested;
         _vm.FinalDocumentLoadRequested -= OnFinalDocumentLoadRequested;
         _vm.EditorCitationInserted -= OnEditorCitationInserted;
         _vm.EditorCitationLabelsRefreshed -= OnEditorCitationLabelsRefreshed;
+        _vm.EditorBibliographyRefreshed -= OnEditorBibliographyRefreshed;
     }
 
     private void OnSectionEditorLoadRequested(object? sender, ResearchDocumentSectionDetailDto detail)
@@ -73,7 +147,7 @@ public partial class ExportDocumentsView : UserControl
 
         StructureSectionEditor.ConfigurePageLayout(
             fmt, _vm.MarginLeftInches, _vm.MarginRightInches, _vm.MarginTopInches, _vm.MarginBottomInches);
-        StructureSectionEditor.LoadStructuredSection(detail.Content, fmt, workspaceRootPath: null);
+        StructureSectionEditor.LoadStructuredSection(detail.Content, fmt, workspaceRootPath: _vm.ActiveWorkspaceRootPath);
     }
 
     private void OnFinalDocumentLoadRequested(object? sender, AssembledFinalDocumentPayload payload)
@@ -103,7 +177,7 @@ public partial class ExportDocumentsView : UserControl
             inputs,
             payload.BibliographyEntries,
             payload.Formatting,
-            workspaceRootPath: null,
+            workspaceRootPath: _vm?.ActiveWorkspaceRootPath,
             FinalDocumentEditor.Foreground);
 
         FinalDocumentEditor.Document = assembled;
@@ -116,6 +190,9 @@ public partial class ExportDocumentsView : UserControl
         target.InsertLiveCitationRun(item.AnchorId, item.FormattedInTextLabel);
     }
 
+    private void OnEditorBibliographyRefreshed(object? sender, IReadOnlyList<string> entries) =>
+        FinalDocumentEditor.RefreshBibliographyMetadata(entries);
+
     private void OnEditorCitationLabelsRefreshed(object? sender, IReadOnlyDictionary<Guid, string> labelMap)
     {
         StructureSectionEditor.RefreshCitationLabels(labelMap);
@@ -126,16 +203,18 @@ public partial class ExportDocumentsView : UserControl
     {
         if (_vm is null) return;
         var (content, plainText) = StructureSectionEditor.CaptureStructuredSection();
-        await _vm.SaveActiveSectionFromEditorAsync(content, plainText);
-        StructureSectionEditor.SetSaveStatus("Saved");
+        if (await _vm.SaveActiveSectionFromEditorAsync(content, plainText))
+            await _vm.CompilePreviewCommand.ExecuteAsync(null);
+        StructureSectionEditor.SetSaveStatus(_vm.ActiveSectionSaveStatus);
     }
 
     private async void OnFinalEditorSaveRequested(object? sender, EventArgs e)
     {
         if (_vm is null) return;
         var map = FinalDocumentEditor.CaptureAssembledSectionsById();
-        await _vm.SaveFinalDocumentFromEditorAsync(map);
-        FinalDocumentEditor.SetSaveStatus("Saved");
+        if (await _vm.SaveFinalDocumentFromEditorAsync(map))
+            await _vm.CompilePreviewCommand.ExecuteAsync(null);
+        FinalDocumentEditor.SetSaveStatus(_vm.FinalEditorSaveStatusText);
     }
 
     private void OnSaveFinalDocumentButtonClick(object sender, RoutedEventArgs e)

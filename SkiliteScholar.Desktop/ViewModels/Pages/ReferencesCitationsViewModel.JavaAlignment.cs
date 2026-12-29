@@ -79,8 +79,126 @@ public sealed partial class ReferencesCitationsViewModel
     public bool IsReviewFileUploadVisible => SelectedMetadataSourceAction is "RIS" or "BIBTEX" or "ENDNOTE";
     public bool IsReviewEndNoteSubFormatVisible => SelectedMetadataSourceAction == "ENDNOTE";
 
+    // Interactive Summary Card active states (UAT-REF-04)
+    public bool IsTotalFilterActive => SelectedReferenceFilter == "All References";
+    public bool IsResearchDesignFilterActive => SelectedReferenceFilter == "Active in Research Design";
+    public bool IsReportCitationsFilterActive => SelectedReferenceFilter == "Active in Report Citations";
+    public bool IsNeedsReviewFilterActive => SelectedReferenceFilter == "Needs Metadata Review";
+
+    // Side-by-Side Duplicate Review Dialog state (UAT-REF-01 / UAT-REF-02)
+    [ObservableProperty] public partial bool IsDuplicateReviewDialogOpen { get; set; }
+    [ObservableProperty] public partial DuplicateReferenceGroupDto? ActiveDuplicateGroup { get; set; }
+    [ObservableProperty] public partial WorkspaceReferenceDto? DuplicateLeftRef { get; set; }
+    [ObservableProperty] public partial WorkspaceReferenceDto? DuplicateRightRef { get; set; }
+    [ObservableProperty] public partial WorkspaceReferenceDto? SelectedCanonicalDuplicateRef { get; set; }
+    [ObservableProperty] public partial string DuplicateConflictSummary { get; set; } = string.Empty;
+    [ObservableProperty] public partial string DuplicateMergePreviewSummary { get; set; } = string.Empty;
+    [ObservableProperty] public partial bool CanMergeActiveDuplicateGroup { get; set; }
+
+    [RelayCommand]
+    private void FilterBySummaryCard(string? filterName)
+    {
+        var target = string.IsNullOrWhiteSpace(filterName) ? "All References" : filterName;
+        SelectedTabIndex = 0;
+        if (string.Equals(SelectedReferenceFilter, target, StringComparison.Ordinal))
+        {
+            _ = LoadWorkspaceDataAsync();
+        }
+        else
+        {
+            SelectedReferenceFilter = target;
+        }
+    }
+
+    [RelayCommand]
+    private async Task OpenDuplicateReviewAsync(DuplicateReferenceGroupDto? group)
+    {
+        if (_workspaceContext.Current is null || group is null || group.References.Count < 2) return;
+
+        ActiveDuplicateGroup = group;
+        DuplicateLeftRef = group.References[0];
+        DuplicateRightRef = group.References[1];
+        SelectedCanonicalDuplicateRef = group.References
+            .OrderByDescending(r => r.Completeness.ScorePercent)
+            .ThenByDescending(r => r.HasAttachedDocument)
+            .First();
+
+        var conflicts = group.ConflictingFields is { Count: > 0 }
+            ? string.Join(" · ", group.ConflictingFields)
+            : "No conflicting identity fields detected.";
+
+        DuplicateConflictSummary = $"{group.ClassificationLabel} — {group.MatchReason}" +
+            (group.ConflictingFields is { Count: > 0 } ? $"\nConflicting fields: {conflicts}" : string.Empty);
+
+        var secondaries = group.References.Where(r => r.Id != SelectedCanonicalDuplicateRef.Id).Select(r => r.Id).ToList();
+        var preview = await _referenceLibrary.PreviewMergeAsync(_workspaceContext.Current.Id, SelectedCanonicalDuplicateRef.Id, secondaries);
+
+        CanMergeActiveDuplicateGroup = !group.IsMergeBlocked && !preview.IsBlockedByIdentityConflict;
+        DuplicateMergePreviewSummary = preview.IsBlockedByIdentityConflict
+            ? $"MERGE BLOCKED: {string.Join(" ", preview.IdentityConflictReasons ?? ["Conflicting bibliographic identities."])}"
+            : $"Merge plan: Keep \"{preview.PrimaryReference.Title}\" as canonical. Preserves {preview.PreservedCitationsCount} citation(s), {preview.PreservedAttachmentsCount} attachment(s), {preview.PreservedChunksCount} RAG chunk(s), and {preview.PreservedNotesCount} note(s).";
+
+        IsDuplicateReviewDialogOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseDuplicateReviewDialog()
+    {
+        IsDuplicateReviewDialogOpen = false;
+        ActiveDuplicateGroup = null;
+    }
+
+    [RelayCommand]
+    private async Task MarkActiveDuplicateAsNotDuplicateAsync()
+    {
+        var active = _workspaceContext.Current;
+        if (active is null || DuplicateLeftRef is null || DuplicateRightRef is null) return;
+
+        await _referenceLibrary.MarkNotDuplicatePairAsync(active.Id, DuplicateLeftRef.Id, DuplicateRightRef.Id);
+        IsDuplicateReviewDialogOpen = false;
+        ActiveDuplicateGroup = null;
+        _notifications.ShowSuccess("Marked as not a duplicate", "Both publications remain separate. This decision will be reassessed automatically if their metadata changes.");
+        await LoadWorkspaceDataAsync();
+    }
+
+    [RelayCommand]
+    private void OpenDuplicateRecordForEditing(WorkspaceReferenceDto? target)
+    {
+        if (target is null) return;
+        IsDuplicateReviewDialogOpen = false;
+        SelectedTabIndex = 0;
+        SelectedReference = References.FirstOrDefault(r => r.Id == target.Id) ?? target;
+        OpenReviewDialog(SelectedReference);
+    }
+
+    [RelayCommand]
+    private async Task ConfirmMergeFromDuplicateReviewAsync()
+    {
+        var active = _workspaceContext.Current;
+        if (active is null || ActiveDuplicateGroup is null || SelectedCanonicalDuplicateRef is null || !CanMergeActiveDuplicateGroup) return;
+
+        var secondaries = ActiveDuplicateGroup.References.Where(r => r.Id != SelectedCanonicalDuplicateRef.Id).Select(r => r.Id).ToList();
+        var result = await _referenceLibrary.MergeReferencesAsync(active.Id, SelectedCanonicalDuplicateRef.Id, secondaries);
+        if (result.Succeeded)
+        {
+            IsDuplicateReviewDialogOpen = false;
+            ActiveDuplicateGroup = null;
+            await _citationService.RefreshInlineCitationsAsync(active.Id);
+            _notifications.ShowSuccess("Duplicates merged", $"Merged {result.MergedCount} duplicate(s) and preserved {result.ReassignedCitationsCount} citation(s).");
+            await LoadWorkspaceDataAsync();
+        }
+        else
+        {
+            _notifications.ShowWarning("Merge blocked", result.ErrorMessage ?? "Could not merge conflicting publications.");
+        }
+    }
+
     partial void OnSelectedReferenceFilterChanged(string value)
     {
+        OnPropertyChanged(nameof(IsTotalFilterActive));
+        OnPropertyChanged(nameof(IsResearchDesignFilterActive));
+        OnPropertyChanged(nameof(IsReportCitationsFilterActive));
+        OnPropertyChanged(nameof(IsNeedsReviewFilterActive));
         _ = LoadWorkspaceDataAsync();
     }
 
@@ -272,12 +390,15 @@ public sealed partial class ReferencesCitationsViewModel
             case "SOURCE_URL":
                 if (string.IsNullOrWhiteSpace(ReviewSourceInputText))
                 {
-                    _notifications.ShowWarning("URL required", "Enter a publisher or repository URL first.");
+                    _notifications.ShowWarning("URL required", "Enter a publisher or repository HTTPS URL first.");
                     return;
                 }
-                EditUrl = ReviewSourceInputText.Trim();
-                ReviewDialogTabIndex = 1;
-                _notifications.Show("Publisher URL staged", "Review the URL in Manual Metadata Editing and click Save Reference.");
+                await RunBusyAsync(async () =>
+                {
+                    var proposal = await _reconciliationService.BuildPublisherUrlReviewProposalAsync(
+                        active.Id, SelectedReference.Id, ReviewSourceInputText.Trim());
+                    PopulateReviewProposalState(proposal);
+                }, "Fetching publisher page metadata…", "Could not fetch publisher page metadata.", _logger);
                 break;
 
             case "RIS":
@@ -313,6 +434,7 @@ public sealed partial class ReferencesCitationsViewModel
     private void PopulateReviewProposalState(MetadataReviewProposalDto proposal)
     {
         ActiveReviewProposal = proposal;
+        _pendingProposalAuthors = proposal.ProposedAuthors?.ToList();
         HasActiveReviewProposal = true;
         ReviewFieldDiffs.Clear();
         foreach (var diff in proposal.FieldDiffs)
@@ -418,6 +540,28 @@ public sealed partial class ReferencesCitationsViewModel
     }
 
     [RelayCommand]
+    private async Task ExportEndNoteTaggedAsync()
+    {
+        var active = _workspaceContext.Current;
+        if (active is null) return;
+
+        var dialog = new SaveFileDialog
+        {
+            Title = "Export Workspace References (EndNote Tagged)",
+            Filter = "EndNote Tagged (*.enw)|*.enw",
+            FileName = "references-endnote.enw"
+        };
+        if (dialog.ShowDialog() != true) return;
+
+        await RunBusyAsync(async () =>
+        {
+            var enw = await _referenceLibrary.ExportEndNoteTaggedAsync(active.Id);
+            await File.WriteAllTextAsync(dialog.FileName, enw, Encoding.UTF8);
+            _notifications.ShowSuccess("EndNote Tagged exported", $"Saved {Path.GetFileName(dialog.FileName)} (EndNote Tagged format).");
+        }, "Exporting EndNote Tagged…", "Could not export EndNote Tagged.", _logger);
+    }
+
+    [RelayCommand]
     private async Task ExportSelectedReferenceAsync(string? format)
     {
         var active = _workspaceContext.Current;
@@ -428,6 +572,7 @@ public sealed partial class ReferencesCitationsViewModel
         {
             "ris" => ("Export Selected Reference (RIS)", "RIS File (*.ris)|*.ris", ".ris"),
             "endnote" => ("Export Selected Reference (EndNote XML)", "EndNote XML (*.xml)|*.xml", ".xml"),
+            "enw" => ("Export Selected Reference (EndNote Tagged)", "EndNote Tagged (*.enw)|*.enw", ".enw"),
             _ => ("Export Selected Reference (BibTeX)", "BibTeX File (*.bib)|*.bib", ".bib")
         };
 
@@ -446,6 +591,7 @@ public sealed partial class ReferencesCitationsViewModel
             {
                 "ris" => await _referenceLibrary.ExportRisAsync(active.Id, ids),
                 "endnote" => await _referenceLibrary.ExportEndNoteXmlAsync(active.Id, ids),
+                "enw" => await _referenceLibrary.ExportEndNoteTaggedAsync(active.Id, ids),
                 _ => await _referenceLibrary.ExportBibTeXAsync(active.Id, ids)
             };
             await File.WriteAllTextAsync(dialog.FileName, content, Encoding.UTF8);

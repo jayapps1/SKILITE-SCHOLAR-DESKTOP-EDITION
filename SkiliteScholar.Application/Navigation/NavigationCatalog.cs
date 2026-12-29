@@ -59,7 +59,7 @@ public static class NavigationCatalog
 
     private static readonly NavigationDestination[] AllWithProfile = [.. Destinations, .. ProfileDestinations];
 
-    /// <summary>The 13 primary sidebar navigation destinations.</summary>
+    /// <summary>The 17 primary sidebar navigation destinations.</summary>
     public static IReadOnlyList<NavigationDestination> All => Destinations;
 
     /// <summary>All navigable destinations, including profile and security pages accessed from the toolbar dropdown.</summary>

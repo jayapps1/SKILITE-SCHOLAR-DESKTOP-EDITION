@@ -399,12 +399,98 @@
                                                                Text="{Binding PageFooterLabel}"
                                                                Visibility="{Binding HasFooterNumber, Converter={StaticResource BoolToVisibility}}"
                                                                Foreground="{DynamicResource Brush.PaperText}"
-                                                               HorizontalAlignment="Center" FontFamily="Georgia" FontSize="11.5"
+                                                               HorizontalAlignment="Center" FontFamily="{Binding FontFamily}" FontSize="11.5"
                                                                Margin="0,18,0,0" />
-                                                    <TextBox Text="{Binding RenderedText, Mode=OneWay}" IsReadOnly="True"
-                                                             BorderThickness="0" Background="Transparent"
-                                                             Foreground="{DynamicResource Brush.PaperText}"
-                                                             FontFamily="Georgia" FontSize="13" TextWrapping="Wrap" />
+                                                    <ItemsControl ItemsSource="{Binding DisplayBlocks}" Focusable="False">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <StackPanel Margin="{Binding BlockMargin}">
+                                                                    <!-- Ordinary text, headings, lists, TOC, bibliography -->
+                                                                    <TextBlock Text="{Binding Text}"
+                                                                               Visibility="{Binding IsTextBlock, Converter={StaticResource BoolToVisibility}}"
+                                                                               Foreground="{DynamicResource Brush.PaperText}"
+                                                                               FontFamily="{Binding FontFamily}"
+                                                                               FontSize="{Binding FontSizePt}"
+                                                                               FontWeight="{Binding TextFontWeight}"
+                                                                               FontStyle="{Binding TextFontStyle}"
+                                                                               TextWrapping="Wrap" LineHeight="20" />
+
+                                                                    <!-- Embedded Figure / Diagram / Statistical Chart -->
+                                                                    <StackPanel Visibility="{Binding IsFigure, Converter={StaticResource BoolToVisibility}}"
+                                                                                HorizontalAlignment="Center" Margin="0,6,0,8">
+                                                                        <Image Source="{Binding FigureImageSource}"
+                                                                               Visibility="{Binding HasFigureImage, Converter={StaticResource BoolToVisibility}}"
+                                                                               MaxWidth="620" MaxHeight="360" Stretch="Uniform" Margin="0,0,0,6" />
+                                                                        <TextBlock Text="{Binding Caption}"
+                                                                                   Foreground="{DynamicResource Brush.PaperText}"
+                                                                                   FontFamily="{Binding FontFamily}" FontSize="11.5"
+                                                                                   FontWeight="Bold" TextAlignment="Center" TextWrapping="Wrap" />
+                                                                        <TextBlock Text="{Binding SourceAttribution}"
+                                                                                   Visibility="{Binding HasSource, Converter={StaticResource BoolToVisibility}}"
+                                                                                   Foreground="{DynamicResource Brush.Text.Secondary}"
+                                                                                   FontFamily="{Binding FontFamily}" FontSize="10"
+                                                                                   FontStyle="Italic" TextAlignment="Center" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                                                    </StackPanel>
+
+                                                                    <!-- Structured Academic Table (Inline or Anchored, Multi-Page Slice Aware) -->
+                                                                    <StackPanel Visibility="{Binding IsTable, Converter={StaticResource BoolToVisibility}}" Margin="0,6,0,8">
+                                                                        <TextBlock Text="{Binding Caption}"
+                                                                                   Visibility="{Binding HasCaption, Converter={StaticResource BoolToVisibility}}"
+                                                                                   Foreground="{DynamicResource Brush.PaperText}"
+                                                                                   FontFamily="{Binding FontFamily}" FontSize="11.5"
+                                                                                   FontWeight="Bold" TextWrapping="Wrap" Margin="0,0,0,4" />
+                                                                        <Border BorderBrush="{DynamicResource Brush.PaperBorder}" BorderThickness="1" CornerRadius="2">
+                                                                            <StackPanel>
+                                                                                <!-- Header Row -->
+                                                                                <Border Background="{DynamicResource Brush.Accent}" Padding="6,5">
+                                                                                    <ItemsControl ItemsSource="{Binding TableHeaders}">
+                                                                                        <ItemsControl.ItemsPanel>
+                                                                                            <ItemsPanelTemplate>
+                                                                                                <UniformGrid Rows="1" />
+                                                                                            </ItemsPanelTemplate>
+                                                                                        </ItemsControl.ItemsPanel>
+                                                                                        <ItemsControl.ItemTemplate>
+                                                                                            <DataTemplate>
+                                                                                                <TextBlock Text="{Binding}" Foreground="{DynamicResource Brush.PaperSurface}" FontWeight="SemiBold"
+                                                                                                           FontSize="10.5" TextWrapping="Wrap" Margin="4,0" />
+                                                                                            </DataTemplate>
+                                                                                        </ItemsControl.ItemTemplate>
+                                                                                    </ItemsControl>
+                                                                                </Border>
+                                                                                <!-- Data Rows -->
+                                                                                <ItemsControl ItemsSource="{Binding TableRows}">
+                                                                                    <ItemsControl.ItemTemplate>
+                                                                                        <DataTemplate>
+                                                                                            <Border BorderBrush="{DynamicResource Brush.PaperBorder}" BorderThickness="0,1,0,0" Padding="6,4">
+                                                                                                <ItemsControl ItemsSource="{Binding}">
+                                                                                                    <ItemsControl.ItemsPanel>
+                                                                                                        <ItemsPanelTemplate>
+                                                                                                            <UniformGrid Rows="1" />
+                                                                                                        </ItemsPanelTemplate>
+                                                                                                    </ItemsControl.ItemsPanel>
+                                                                                                    <ItemsControl.ItemTemplate>
+                                                                                                        <DataTemplate>
+                                                                                                            <TextBlock Text="{Binding}" Foreground="{DynamicResource Brush.PaperText}"
+                                                                                                                       FontSize="10.5" TextWrapping="Wrap" Margin="4,0" />
+                                                                                                        </DataTemplate>
+                                                                                                    </ItemsControl.ItemTemplate>
+                                                                                                </ItemsControl>
+                                                                                            </Border>
+                                                                                        </DataTemplate>
+                                                                                    </ItemsControl.ItemTemplate>
+                                                                                </ItemsControl>
+                                                                            </StackPanel>
+                                                                        </Border>
+                                                                        <TextBlock Text="{Binding SourceAttribution}"
+                                                                                   Visibility="{Binding HasSource, Converter={StaticResource BoolToVisibility}}"
+                                                                                   Foreground="{DynamicResource Brush.Text.Secondary}"
+                                                                                   FontFamily="{Binding FontFamily}" FontSize="10"
+                                                                                   FontStyle="Italic" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                                                    </StackPanel>
+                                                                </StackPanel>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
                                                 </DockPanel>
                                             </Border>
                                         </DataTemplate>

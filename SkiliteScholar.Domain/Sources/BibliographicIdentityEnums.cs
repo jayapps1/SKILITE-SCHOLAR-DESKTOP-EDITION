@@ -49,5 +49,8 @@ public enum MetadataFieldOrigin
     ImportedRis = 4,
     ImportedEndNote = 5,
     ScholarlyProvider = 6,
-    ResearcherConfirmed = 7
+    ResearcherConfirmed = 7,
+    PublisherMetadata = 8,
+    ResearcherApprovedVerified = 9,
+    AiSuggested = 10
 }

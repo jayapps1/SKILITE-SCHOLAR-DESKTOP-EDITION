@@ -289,7 +289,8 @@ public sealed partial class DocumentTextExtractor(ILogger<DocumentTextExtractor>
             var props = doc.PackageProperties;
             var inferredTitle = CleanMeta(props.Title);
             var inferredAuthor = CleanMeta(props.Creator);
-            int? inferredYear = props.Created?.Year is >= 1900 and <= 2100 ? props.Created.Value.Year : null;
+            // Never use DOCX file CreationDate as publication year (it reflects file save time, not scholarly publication year).
+            int? inferredYear = null;
 
             warnings.Add("DOCX page numbers are intentionally omitted because pagination depends on document rendering.");
 

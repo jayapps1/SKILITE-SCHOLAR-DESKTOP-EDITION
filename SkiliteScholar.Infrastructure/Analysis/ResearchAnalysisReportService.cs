@@ -1,8 +1,11 @@
-using System.Text;
+﻿using System.Text;
 using Microsoft.Extensions.Logging;
 using SkiliteScholar.Application.AI;
 using SkiliteScholar.Application.Analysis;
 using SkiliteScholar.Application.Auth;
+using SkiliteScholar.Application.Diagrams;
+using SkiliteScholar.Application.Literature;
+using SkiliteScholar.Application.Workspaces;
 using SkiliteScholar.Application.Writer;
 using SkiliteScholar.Domain.AI;
 using SkiliteScholar.Domain.Writer;
@@ -19,8 +22,34 @@ public sealed class ResearchAnalysisReportService(
     ICurrentUserContext currentUser,
     IResearchDocumentService documentService,
     IStatisticalChartRenderer chartRenderer,
-    ILogger<ResearchAnalysisReportService> logger) : IResearchAnalysisReportService
+    ILogger<ResearchAnalysisReportService> logger,
+    IWorkspaceStorageService? workspaceStorage = null,
+    IDocumentTableService? documentTableService = null,
+    IDocumentFigureService? documentFigureService = null,
+    IStatisticalAnalysisService? statisticalAnalysisService = null,
+    SkiliteScholar.Application.Questionnaires.IQuestionnaireWorkbenchService? questionnaireService = null) : IResearchAnalysisReportService
 {
+    public async Task<(bool Succeeded, string Message)> InsertQuestionnaireAppendixAsync(Guid workspaceId, Guid questionnaireId,
+        Guid targetSectionId, CancellationToken cancellationToken = default)
+    {
+        if (questionnaireService is null) return (false, "Questionnaire service is unavailable.");
+        var questionnaire = await questionnaireService.GetByIdAsync(workspaceId, questionnaireId, cancellationToken).ConfigureAwait(false);
+        if (questionnaire is null || questionnaire.Status == SkiliteScholar.Domain.Questionnaires.QuestionnaireStatus.Archived)
+            return (false, "Select an active questionnaire in this workspace.");
+        var section = await documentService.GetSectionAsync(workspaceId, targetSectionId, cancellationToken).ConfigureAwait(false);
+        if (section is null || section.Classification != SkiliteScholar.Domain.Templates.SectionClassification.Appendix)
+            return (false, "Choose an Appendix section permitted by the active institutional document. No appendix section is created automatically.");
+        var label = questionnaire.IsSimulated ? SkiliteScholar.Application.Questionnaires.QuestionnaireClassification.SimulatedLabel + " | " : "";
+        var heading = label + "Questionnaire: " + questionnaire.Title;
+        var text = new List<string> { heading, $"Population: {questionnaire.TargetPopulation ?? "not specified"}. Purpose: {questionnaire.ResearchPurpose ?? "not specified"}. Dataset revision {questionnaire.DatasetRevision}." };
+        text.AddRange(questionnaire.Questions.OrderBy(q => q.DisplayOrder).Select(q => q.DisplayQuestion
+            + (q.Options.Count == 0 ? "" : " Options: " + string.Join("; ", q.Options.Select(o => o.Label)))));
+        var content = section.Content ?? StructuredSectionContent.Empty;
+        var blocks = (content.Blocks ?? []).Concat(text.Select((line, index) => new StructuredBlock(index == 0 ? "heading2" : "paragraph", Runs: [new(line)]))).ToArray();
+        var result = await documentService.SaveSectionContentAsync(new(workspaceId, section.Id, content with { Blocks = blocks },
+            string.Join("\n", new[] { section.PlainTextSnapshot }.Concat(text)), section.ConcurrencyVersion), cancellationToken).ConfigureAwait(false);
+        return (result.Succeeded, result.Succeeded ? "Inserted the selected questionnaire instrument into its appendix; respondent rows were not included." : result.ErrorMessage ?? "Appendix insertion failed.");
+    }
     public async Task<(bool Succeeded, string Content, string? ModelUsed, string? ErrorMessage)> GenerateAcademicInterpretationAsync(
         Guid workspaceId,
         StatisticalAnalysisResultDto result,
@@ -95,6 +124,69 @@ public sealed class ResearchAnalysisReportService(
         bool includeTable,
         bool includeInterpretation,
         CancellationToken cancellationToken = default)
+        => await InsertResultCoreAsync(
+            workspaceId, targetSectionId, result, chartOptions, academicInterpretation,
+            includeChart, includeTable, includeInterpretation, analysisRunId: null, datasetRevisionAtRun: null, cancellationToken).ConfigureAwait(false);
+
+    public async Task<(bool Succeeded, string Message)> InsertSavedAnalysisRunIntoReportAsync(
+        Guid workspaceId,
+        Guid targetSectionId,
+        Guid analysisRunId,
+        bool includeChart,
+        bool includeTable,
+        bool includeInterpretation,
+        bool allowStaleOverride = false,
+        CancellationToken cancellationToken = default)
+    {
+        if (statisticalAnalysisService is null)
+        {
+            return (false, "Statistical analysis service is not available.");
+        }
+
+        var runs = await statisticalAnalysisService.ListSavedRunsAsync(workspaceId, cancellationToken: cancellationToken).ConfigureAwait(false);
+        var run = runs.FirstOrDefault(r => r.Id == analysisRunId);
+        if (run is null)
+        {
+            return (false, "The selected statistical analysis snapshot was not found in the active workspace.");
+        }
+
+        if (run.IsPotentiallyStale && !allowStaleOverride)
+        {
+            return (false,
+                $"Analysis snapshot \"{run.Title}\" is stale (run on dataset revision {run.DatasetRevisionAtRun}, current revision is {run.CurrentDatasetRevision}). Re-run the analysis or explicitly confirm stale insertion.");
+        }
+
+        if (run.Result is null)
+        {
+            return (false, $"Analysis snapshot \"{run.Title}\" does not contain valid computed statistical results.");
+        }
+
+        return await InsertResultCoreAsync(
+            workspaceId,
+            targetSectionId,
+            run.Result,
+            run.ChartOptions,
+            run.AcademicInterpretation,
+            includeChart,
+            includeTable,
+            includeInterpretation,
+            analysisRunId: run.Id,
+            datasetRevisionAtRun: run.DatasetRevisionAtRun,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<(bool Succeeded, string Message)> InsertResultCoreAsync(
+        Guid workspaceId,
+        Guid targetSectionId,
+        StatisticalAnalysisResultDto result,
+        ChartCustomizationOptions? chartOptions,
+        string? academicInterpretation,
+        bool includeChart,
+        bool includeTable,
+        bool includeInterpretation,
+        Guid? analysisRunId,
+        int? datasetRevisionAtRun,
+        CancellationToken cancellationToken)
     {
         try
         {
@@ -106,71 +198,143 @@ public sealed class ResearchAnalysisReportService(
                 return (false, "No eligible section was found in the active Research Writer document.");
             }
 
-            var detail = await documentService.GetSectionAsync(workspaceId, targetSummary.Id, cancellationToken).ConfigureAwait(false);
-            if (detail is null)
-            {
-                return (false, "Could not load the target Research Writer section.");
-            }
-
-            var blocks = detail.Content.Blocks.ToList();
-            var insertedParts = new List<string>();
-            var plainSb = new StringBuilder(detail.PlainTextSnapshot ?? string.Empty);
-
-            if (includeTable && result.Tables.Count > 0)
-            {
-                var t = result.Tables[0];
-                var tableRows = new List<StructuredTableRow> { new(t.Headers) };
-                foreach (var row in t.Rows) tableRows.Add(new StructuredTableRow(row));
-
-                blocks.Add(new StructuredBlock(
-                    "paragraph",
-                    Runs: [new StructuredInlineRun($"{t.Title} (n = {result.ValidCount}; Source: {result.ProvenanceSummary})", Bold: true)]));
-                blocks.Add(new StructuredBlock("table", TableRows: tableRows));
-                if (!string.IsNullOrWhiteSpace(t.Footnote))
-                {
-                    blocks.Add(new StructuredBlock("paragraph", Runs: [new StructuredInlineRun($"Note: {t.Footnote}", Italic: true)]));
-                }
-
-                plainSb.AppendLine().AppendLine($"{t.Title} (n = {result.ValidCount})");
-                plainSb.AppendLine(string.Join(" | ", t.Headers));
-                foreach (var row in t.Rows) plainSb.AppendLine(string.Join(" | ", row));
-                insertedParts.Add("statistical table");
-            }
-
-            if (includeChart)
-            {
-                var rendered = chartRenderer.RenderChart(result, chartOptions ?? new ChartCustomizationOptions(result.RecommendedChartType));
-                blocks.Add(new StructuredBlock(
-                    "paragraph",
-                    Runs: [new StructuredInlineRun($"[{rendered.Caption}]", Italic: true)]));
-                plainSb.AppendLine().AppendLine($"[{rendered.Caption}]");
-                insertedParts.Add("figure caption & provenance");
-            }
-
-            if (includeInterpretation && !string.IsNullOrWhiteSpace(academicInterpretation))
-            {
-                blocks.Add(new StructuredBlock(
-                    "paragraph",
-                    Runs: [new StructuredInlineRun(academicInterpretation.Trim())]));
-                plainSb.AppendLine().AppendLine(academicInterpretation.Trim());
-                insertedParts.Add("academic interpretation");
-            }
-
-            if (insertedParts.Count == 0)
+            if (!includeTable && !includeChart && !(includeInterpretation && !string.IsNullOrWhiteSpace(academicInterpretation)))
             {
                 return (false, "Select at least one component (table, chart, or interpretation) to insert.");
             }
 
-            var saveRes = await documentService.SaveSectionContentAsync(new SaveSectionContentRequest(
-                WorkspaceId: workspaceId,
-                SectionId: detail.Id,
-                Content: detail.Content with { Blocks = blocks },
-                PlainTextSnapshot: plainSb.ToString().Trim(),
-                ExpectedConcurrencyVersion: detail.ConcurrencyVersion), cancellationToken).ConfigureAwait(false);
+            var insertedParts = new List<string>();
+            var readableSource = (result.IsSimulated ? SkiliteScholar.Application.Questionnaires.QuestionnaireClassification.SimulatedLabel + " | " : "")
+                + result.QuestionnaireTitle + $" | revision {result.DatasetRevision} | valid n = {result.ValidCount}"
+                + (string.IsNullOrWhiteSpace(result.TargetPopulation) ? "" : " | " + result.TargetPopulation)
+                + (string.IsNullOrWhiteSpace(result.ResearchPurpose) ? "" : " | " + result.ResearchPurpose);
 
-            return saveRes.Succeeded
-                ? (true, $"Appended {string.Join(", ", insertedParts)} into \"{detail.Title}\" without overwriting existing manuscript content.")
-                : (false, saveRes.ErrorMessage ?? "Could not save updated report section.");
+            // 1. Insert verified statistical table(s) via DocumentTableService so they receive Table X.Y numbering & List of Tables tracking
+            if (includeTable && result.Tables.Count > 0)
+            {
+                if (documentTableService is not null)
+                {
+                    foreach (var t in result.Tables)
+                    {
+                        var sourceNote = string.IsNullOrWhiteSpace(t.Footnote)
+                            ? $"Source: {readableSource}"
+                            : $"Source: {readableSource}. {t.Footnote}";
+                        var tblRes = await documentTableService.InsertCustomTableIntoSectionAsync(
+                            new InsertCustomTableIntoSectionRequest(
+                                WorkspaceId: workspaceId,
+                                DocumentId: doc.Id,
+                                SectionId: targetSummary.Id,
+                                Caption: t.Title,
+                                Headers: t.Headers,
+                                Rows: t.Rows,
+                                SourceAttribution: sourceNote,
+                                InsertCrossReferenceSentence: false,
+                                AnalysisRunId: analysisRunId,
+                                DatasetRevisionAtRun: datasetRevisionAtRun),
+                            cancellationToken).ConfigureAwait(false);
+                        if (!tblRes.Succeeded)
+                        {
+                            return (false, tblRes.ErrorMessage ?? "Could not insert statistical table.");
+                        }
+                    }
+                }
+                else
+                {
+                    var detail = await documentService.GetSectionAsync(workspaceId, targetSummary.Id, cancellationToken).ConfigureAwait(false);
+                    if (detail is not null)
+                    {
+                        var blocks = detail.Content.Blocks.ToList();
+                        var t = result.Tables[0];
+                        var tableRows = new List<StructuredTableRow> { new(t.Headers) };
+                        foreach (var row in t.Rows) tableRows.Add(new StructuredTableRow(row));
+                        blocks.Add(new StructuredBlock("paragraph", Runs: [new StructuredInlineRun($"{t.Title} (n = {result.ValidCount}; Source: {readableSource})", Bold: true)]));
+                        blocks.Add(new StructuredBlock("table", TableRows: tableRows, TableCaption: t.Title, TableSourceAttribution: readableSource, AnalysisRunId: analysisRunId, DatasetRevisionAtRun: datasetRevisionAtRun));
+                        await documentService.SaveSectionContentAsync(new SaveSectionContentRequest(
+                            workspaceId, detail.Id, detail.Content with { Blocks = blocks }, detail.PlainTextSnapshot, detail.ConcurrencyVersion), cancellationToken).ConfigureAwait(false);
+                    }
+                }
+                insertedParts.Add(result.Tables.Count > 1 ? $"{result.Tables.Count} statistical tables" : "statistical table");
+            }
+
+            // 2. Render & persist statistical chart PNG/SVG into workspace storage and register a real DocumentFigureAnchor
+            if (includeChart)
+            {
+                var rendered = chartRenderer.RenderChart(result, chartOptions ?? new ChartCustomizationOptions(result.RecommendedChartType));
+                if (workspaceStorage is not null && documentFigureService is not null && rendered.PngBytes is { Length: > 0 } && currentUser.ResearcherId.HasValue)
+                {
+                    var chartsDir = Path.Combine(workspaceStorage.GetWorkspaceRootPath(currentUser.ResearcherId.Value, workspaceId), "Charts");
+                    Directory.CreateDirectory(chartsDir);
+                    var fileBase = $"stat_{(analysisRunId ?? Guid.NewGuid()):N}_{DateTime.UtcNow:yyyyMMddHHmmss}";
+                    var pngRel = Path.Combine("Charts", $"{fileBase}.png").Replace('\\', '/');
+                    var pngFull = Path.Combine(chartsDir, $"{fileBase}.png");
+                    await File.WriteAllBytesAsync(pngFull, rendered.PngBytes, cancellationToken).ConfigureAwait(false);
+                    if (!string.IsNullOrWhiteSpace(rendered.SvgMarkup))
+                    {
+                        var svgFull = Path.Combine(chartsDir, $"{fileBase}.svg");
+                        await File.WriteAllTextAsync(svgFull, rendered.SvgMarkup, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
+                    }
+
+                    var displayScale = Math.Min(1d, Math.Min(620d / rendered.Width, 420d / rendered.Height));
+                    await documentFigureService.InsertRenderedImageFigureIntoSectionAsync(
+                        new InsertRenderedImageFigureRequest(
+                            WorkspaceId: workspaceId,
+                            SectionId: targetSummary.Id,
+                            Caption: rendered.Caption,
+                            RelativeWorkspaceImagePath: pngRel,
+                            WidthPx: Math.Max(1, (int)Math.Round(rendered.Width * displayScale)),
+                            HeightPx: Math.Max(1, (int)Math.Round(rendered.Height * displayScale)),
+                            SourceAttribution: $"Source: {readableSource}",
+                            InsertCrossReferenceSentence: false,
+                            AnalysisRunId: analysisRunId,
+                            DatasetRevisionAtRun: datasetRevisionAtRun),
+                        cancellationToken).ConfigureAwait(false);
+                    insertedParts.Add("statistical chart figure");
+                }
+                else
+                {
+                    var detail = await documentService.GetSectionAsync(workspaceId, targetSummary.Id, cancellationToken).ConfigureAwait(false);
+                    if (detail is not null)
+                    {
+                        var blocks = detail.Content.Blocks.ToList();
+                        blocks.Add(new StructuredBlock("paragraph", Runs: [new StructuredInlineRun($"[{rendered.Caption}]", Italic: true)]));
+                        var plain = string.IsNullOrWhiteSpace(detail.PlainTextSnapshot) ? $"[{rendered.Caption}]" : $"{detail.PlainTextSnapshot.TrimEnd()}\n\n[{rendered.Caption}]";
+                        await documentService.SaveSectionContentAsync(new SaveSectionContentRequest(
+                            workspaceId, detail.Id, detail.Content with { Blocks = blocks }, plain, detail.ConcurrencyVersion), cancellationToken).ConfigureAwait(false);
+                    }
+                    insertedParts.Add("figure caption & provenance");
+                }
+            }
+
+            // 3. Append academic interpretation paragraph if requested
+            if (includeInterpretation && !string.IsNullOrWhiteSpace(academicInterpretation))
+            {
+                if (result.IsSimulated) academicInterpretation = SkiliteScholar.Application.Questionnaires.QuestionnaireClassification.SimulatedLabel + "\n" + academicInterpretation;
+                var detail = await documentService.GetSectionAsync(workspaceId, targetSummary.Id, cancellationToken).ConfigureAwait(false);
+                if (detail is not null)
+                {
+                    var blocks = detail.Content.Blocks.ToList();
+                    blocks.Add(new StructuredBlock(
+                        "paragraph",
+                        "Justify",
+                        Runs: [new StructuredInlineRun(academicInterpretation.Trim())]));
+                    var plain = string.IsNullOrWhiteSpace(detail.PlainTextSnapshot)
+                        ? academicInterpretation.Trim()
+                        : $"{detail.PlainTextSnapshot.TrimEnd()}\n\n{academicInterpretation.Trim()}";
+                    var saveRes = await documentService.SaveSectionContentAsync(new SaveSectionContentRequest(
+                        WorkspaceId: workspaceId,
+                        SectionId: detail.Id,
+                        Content: detail.Content with { Blocks = blocks },
+                        PlainTextSnapshot: plain,
+                        ExpectedConcurrencyVersion: detail.ConcurrencyVersion), cancellationToken).ConfigureAwait(false);
+                    if (!saveRes.Succeeded)
+                    {
+                        return (false, saveRes.ErrorMessage ?? "Could not save academic interpretation.");
+                    }
+                }
+                insertedParts.Add("academic interpretation");
+            }
+
+            return (true, $"Appended {string.Join(", ", insertedParts)} into \"{targetSummary.Title}\" without overwriting existing manuscript content.");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

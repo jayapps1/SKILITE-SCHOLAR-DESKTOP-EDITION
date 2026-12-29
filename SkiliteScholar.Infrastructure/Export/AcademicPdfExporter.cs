@@ -59,14 +59,44 @@ public sealed class AcademicPdfExporter : IPdfDocumentExporter
         var pagesId = ReserveObj();
         var outlinesId = ReserveObj();
 
-        // Standard PDF Type1 fonts (Times / Helvetica families)
-        var useSans = snapshot.Profile.FontFamily.Contains("Arial", StringComparison.OrdinalIgnoreCase)
-            || snapshot.Profile.FontFamily.Contains("Segoe", StringComparison.OrdinalIgnoreCase)
-            || snapshot.Profile.FontFamily.Contains("Helvetica", StringComparison.OrdinalIgnoreCase);
+        // Resolve and embed real TrueType Unicode CIDFontType2 fonts (/Identity-H + /ToUnicode CMap)
+        // so accented authors, Ghanaian characters (ɛ, ɔ), curly quotes, en/em dashes, and math symbols
+        // render accurately and remain searchable without Type1 Nimbus Roman substitution.
+        // Normalize PDF subset/clone fonts (e.g., NimbusRomNo9L-Regu -> Times New Roman) before resolving TrueType fonts
+        var normalizedFontFamily = AcademicFontNormalizer.Normalize(snapshot.Profile.FontFamily);
+        var ttFonts = PdfSystemFontResolver.TryResolve(normalizedFontFamily);
+        var useSans = normalizedFontFamily.Contains("Arial", StringComparison.OrdinalIgnoreCase)
+            || normalizedFontFamily.Contains("Segoe", StringComparison.OrdinalIgnoreCase)
+            || normalizedFontFamily.Contains("Helvetica", StringComparison.OrdinalIgnoreCase);
 
-        var fRegId = AddObj(Ascii($"<< /Type /Font /Subtype /Type1 /BaseFont /{(useSans ? "Helvetica" : "Times-Roman")} /Encoding /WinAnsiEncoding >>"));
-        var fBoldId = AddObj(Ascii($"<< /Type /Font /Subtype /Type1 /BaseFont /{(useSans ? "Helvetica-Bold" : "Times-Bold")} /Encoding /WinAnsiEncoding >>"));
-        var fItalId = AddObj(Ascii($"<< /Type /Font /Subtype /Type1 /BaseFont /{(useSans ? "Helvetica-Oblique" : "Times-Italic")} /Encoding /WinAnsiEncoding >>"));
+        int fRegId, fBoldId, fItalId;
+        if (ttFonts is not null)
+        {
+            // Reserve Type0 font slots; finalized after all pages record their used glyphs
+            fRegId = ReserveObj();
+            fBoldId = ReserveObj();
+            fItalId = ReserveObj();
+        }
+        else
+        {
+            fRegId = AddObj(Ascii($"<< /Type /Font /Subtype /Type1 /BaseFont /{(useSans ? "Helvetica" : "Times-Roman")} /Encoding /WinAnsiEncoding >>"));
+            fBoldId = AddObj(Ascii($"<< /Type /Font /Subtype /Type1 /BaseFont /{(useSans ? "Helvetica-Bold" : "Times-Bold")} /Encoding /WinAnsiEncoding >>"));
+            fItalId = AddObj(Ascii($"<< /Type /Font /Subtype /Type1 /BaseFont /{(useSans ? "Helvetica-Oblique" : "Times-Italic")} /Encoding /WinAnsiEncoding >>"));
+        }
+
+        string EncodeText(string text, string fontKey)
+        {
+            if (ttFonts is null) return $"({PdfEsc(text)})";
+            var f = fontKey == "/F2" ? ttFonts.Bold : fontKey == "/F3" ? ttFonts.Italic : ttFonts.Regular;
+            return f.EncodeToPdfHex(text);
+        }
+
+        double MeasureText(string text, string fontKey, double fontSize)
+        {
+            if (ttFonts is null) return text.Length * fontSize * (fontKey == "/F2" ? 0.58 : 0.48);
+            var f = fontKey == "/F2" ? ttFonts.Bold : fontKey == "/F3" ? ttFonts.Italic : ttFonts.Regular;
+            return f.MeasureWidthPt(text, fontSize);
+        }
 
         // Pre-reserve page object IDs so TOC GoTo links & Outlines bookmarks can reference exact page objects
         var pageObjIds = new int[snapshot.Pages.Count];
@@ -118,7 +148,7 @@ public sealed class AcademicPdfExporter : IPdfDocumentExporter
             // Optional diagonal DRAFT watermark
             if (page.ShowDraftWatermark)
             {
-                sb.AppendLine(Invariant($"q 0.90 0.92 0.95 rg BT /F2 64 Tf 0.707 0.707 -0.707 0.707 {pageW * 0.28:F1} {pageH * 0.35:F1} Tm (DRAFT) Tj ET Q"));
+                sb.AppendLine(Invariant($"q 0.90 0.92 0.95 rg BT /F2 64 Tf 0.707 0.707 -0.707 0.707 {pageW * 0.28:F1} {pageH * 0.35:F1} Tm {EncodeText("DRAFT", "/F2")} Tj ET Q"));
             }
 
             // Header & Footer (hidden on cover page)
@@ -126,19 +156,20 @@ public sealed class AcademicPdfExporter : IPdfDocumentExporter
             {
                 if (!string.IsNullOrWhiteSpace(page.HeaderText))
                 {
-                    sb.AppendLine(Invariant($"q 0.39 0.45 0.55 rg BT /F1 9 Tf {marginL:F2} {pageH - marginT * 0.55:F2} Td ({PdfEsc(page.HeaderText)}) Tj ET Q"));
+                    sb.AppendLine(Invariant($"q 0.39 0.45 0.55 rg BT /F1 9 Tf {marginL:F2} {pageH - marginT * 0.55:F2} Td {EncodeText(page.HeaderText, "/F1")} Tj ET Q"));
                 }
 
                 var footerY = marginB * 0.5;
                 if (!string.IsNullOrWhiteSpace(page.FooterText))
                 {
-                    sb.AppendLine(Invariant($"q 0.39 0.45 0.55 rg BT /F1 9 Tf {marginL:F2} {footerY:F2} Td ({PdfEsc(page.FooterText)}) Tj ET Q"));
+                    sb.AppendLine(Invariant($"q 0.39 0.45 0.55 rg BT /F1 9 Tf {marginL:F2} {footerY:F2} Td {EncodeText(page.FooterText, "/F1")} Tj ET Q"));
                 }
 
                 if (!string.IsNullOrWhiteSpace(page.FormattedPageNumber))
                 {
-                    var numX = pageW / 2.0 - page.FormattedPageNumber.Length * 2.8;
-                    sb.AppendLine(Invariant($"q 0.12 0.16 0.23 rg BT /F1 10 Tf {numX:F2} {footerY:F2} Td ({PdfEsc(page.FormattedPageNumber)}) Tj ET Q"));
+                    var numW = MeasureText(page.FormattedPageNumber, "/F1", 10.0);
+                    var numX = pageW / 2.0 - numW / 2.0;
+                    sb.AppendLine(Invariant($"q 0.12 0.16 0.23 rg BT /F1 10 Tf {numX:F2} {footerY:F2} Td {EncodeText(page.FormattedPageNumber, "/F1")} Tj ET Q"));
                 }
             }
 
@@ -167,18 +198,26 @@ public sealed class AcademicPdfExporter : IPdfDocumentExporter
                     }
 
                     // Figure caption
-                    DrawWrappedText(sb, blk.Text, marginL, ref cursorY, usableW, blk.FontSizePt, 1.2, "/F2", "Center", bottomLimit, 0.08, 0.13, 0.22);
+                    DrawWrappedText(sb, blk.Text, marginL, ref cursorY, usableW, blk.FontSizePt, 1.2, "/F2", "Center", bottomLimit, 0.08, 0.13, 0.22, EncodeText, MeasureText);
                     if (!string.IsNullOrWhiteSpace(blk.Figure.SourceAttribution))
                     {
-                        DrawWrappedText(sb, blk.Figure.SourceAttribution, marginL, ref cursorY, usableW, Math.Max(8.5, blk.FontSizePt - 1.5), 1.15, "/F3", "Center", bottomLimit, 0.35, 0.42, 0.50);
+                        DrawWrappedText(sb, blk.Figure.SourceAttribution, marginL, ref cursorY, usableW, Math.Max(8.5, blk.FontSizePt - 1.5), 1.15, "/F3", "Center", bottomLimit, 0.35, 0.42, 0.50, EncodeText, MeasureText);
                     }
                     cursorY -= 8.0;
                 }
                 else if (blk.Kind == "table" && blk.Table is not null)
                 {
-                    DrawWrappedText(sb, blk.Text, marginL, ref cursorY, usableW, blk.FontSizePt, 1.2, "/F2", "Left", bottomLimit, 0.08, 0.13, 0.22);
-                    cursorY -= 4.0;
-                    DrawPdfTable(sb, blk.Table, blk.TableStartRowIndex, blk.TableRowCount, marginL, ref cursorY, usableW, bottomLimit);
+                    if (!string.IsNullOrWhiteSpace(blk.Text))
+                    {
+                        DrawWrappedText(sb, blk.Text, marginL, ref cursorY, usableW, blk.FontSizePt, 1.2, "/F2", "Left", bottomLimit, 0.08, 0.13, 0.22, EncodeText, MeasureText);
+                        cursorY -= 4.0;
+                    }
+                    DrawPdfTable(sb, blk.Table, blk.TableStartRowIndex, blk.TableRowCount, marginL, ref cursorY, usableW, bottomLimit, EncodeText, MeasureText);
+                    if (blk.TableStartRowIndex + blk.TableRowCount >= blk.Table.Rows.Count && !string.IsNullOrWhiteSpace(blk.Table.SourceAttribution))
+                    {
+                        cursorY -= 3.0;
+                        DrawWrappedText(sb, blk.Table.SourceAttribution, marginL, ref cursorY, usableW, Math.Max(8.0, blk.FontSizePt - 1.5), 1.15, "/F3", "Left", bottomLimit, 0.35, 0.42, 0.50, EncodeText, MeasureText);
+                    }
                     cursorY -= 8.0;
                 }
                 else if (blk.Kind is "toc_row" or "lof_row" or "lot_row")
@@ -186,15 +225,15 @@ public sealed class AcademicPdfExporter : IPdfDocumentExporter
                     var indentX = marginL + blk.IndentLevel * 16.0;
                     var font = blk.Bold ? "/F2" : "/F1";
                     var rightText = blk.RightLabel ?? string.Empty;
-                    var leftText = TruncateToWidth(blk.Text, usableW - blk.IndentLevel * 16.0 - 45.0, blk.FontSizePt);
+                    var leftText = TruncateToWidth(blk.Text, usableW - blk.IndentLevel * 16.0 - 45.0, blk.FontSizePt, font, MeasureText);
                     var rowY = cursorY - blk.FontSizePt;
 
-                    sb.AppendLine(Invariant($"q 0.06 0.09 0.16 rg BT {font} {blk.FontSizePt:F1} Tf {indentX:F2} {rowY:F2} Td ({PdfEsc(leftText)}) Tj ET Q"));
-                    var rightX = marginL + usableW - rightText.Length * (blk.FontSizePt * 0.52);
-                    sb.AppendLine(Invariant($"q 0.06 0.09 0.16 rg BT {font} {blk.FontSizePt:F1} Tf {rightX:F2} {rowY:F2} Td ({PdfEsc(rightText)}) Tj ET Q"));
+                    sb.AppendLine(Invariant($"q 0.06 0.09 0.16 rg BT {font} {blk.FontSizePt:F1} Tf {indentX:F2} {rowY:F2} Td {EncodeText(leftText, font)} Tj ET Q"));
+                    var rightX = marginL + usableW - MeasureText(rightText, font, blk.FontSizePt);
+                    sb.AppendLine(Invariant($"q 0.06 0.09 0.16 rg BT {font} {blk.FontSizePt:F1} Tf {rightX:F2} {rowY:F2} Td {EncodeText(rightText, font)} Tj ET Q"));
 
                     // Subtle dot leader line
-                    var dotsStart = indentX + leftText.Length * (blk.FontSizePt * 0.50) + 6.0;
+                    var dotsStart = indentX + MeasureText(leftText, font, blk.FontSizePt) + 6.0;
                     if (dotsStart < rightX - 8.0)
                     {
                         sb.AppendLine(Invariant($"q 0.72 0.76 0.82 RG 0.5 w [1 3] 0 d {dotsStart:F2} {rowY + 2:F2} m {rightX - 6:F2} {rowY + 2:F2} l S Q"));
@@ -215,9 +254,10 @@ public sealed class AcademicPdfExporter : IPdfDocumentExporter
                     var font = blk.Bold ? "/F2" : blk.Italic ? "/F3" : "/F1";
                     var (r, g, b) = blk.Kind.StartsWith("heading", StringComparison.Ordinal) ? (0.08, 0.13, 0.22) : (0.06, 0.09, 0.16);
                     var spacing = blk.Kind == "paragraph" ? p.LineSpacing : 1.25;
+                    var hangingIndent = blk.Kind == "reference" ? 18.0 : 0.0;
                     foreach (var line in blk.Text.Replace("\r\n", "\n").Split('\n'))
                     {
-                        DrawWrappedText(sb, line, marginL, ref cursorY, usableW, blk.FontSizePt, spacing, font, blk.Alignment, bottomLimit, r, g, b);
+                        DrawWrappedText(sb, line, marginL, ref cursorY, usableW, blk.FontSizePt, spacing, font, blk.Alignment, bottomLimit, r, g, b, EncodeText, MeasureText, hangingIndent);
                     }
                     cursorY -= blk.SpaceAfterPt;
                 }
@@ -249,7 +289,35 @@ public sealed class AcademicPdfExporter : IPdfDocumentExporter
             var targetPageObj = pageObjIds[Math.Clamp(toc.PhysicalPageIndex - 1, 0, pageObjIds.Length - 1)];
             var prev = i > 0 ? $" /Prev {outlineItemIds[i - 1]} 0 R" : string.Empty;
             var next = i + 1 < outlineItemIds.Count ? $" /Next {outlineItemIds[i + 1]} 0 R" : string.Empty;
-            SetObj(outlineItemIds[i], Ascii($"<< /Title ({PdfEsc(toc.Label)}) /Parent {outlinesId} 0 R{prev}{next} /Dest [{targetPageObj} 0 R /Fit] >>"));
+            SetObj(outlineItemIds[i], Ascii($"<< /Title {EncodeUtf16BeHex(toc.Label)} /Parent {outlinesId} 0 R{prev}{next} /Dest [{targetPageObj} 0 R /Fit] >>"));
+        }
+
+        // Finalize embedded TrueType Type0 CIDFont objects now that all used glyphs & widths are known
+        if (ttFonts is not null)
+        {
+            void EmitEmbeddedFont(int type0ObjId, TrueTypePdfFont font)
+            {
+                var compressedTtf = ZlibCompress(font.RawBytes);
+                var fontFileHeader = $"<< /Length1 {font.RawBytes.Length} /Filter /FlateDecode /Length {compressedTtf.Length} >>\nstream\n";
+                var fontFileObjId = AddObj(Concat(Ascii(fontFileHeader), compressedTtf, Ascii("\nendstream")));
+
+                var descObjId = AddObj(Ascii(Invariant(
+                    $"<< /Type /FontDescriptor /FontName /{font.PostScriptName} /Flags 32 /FontBBox {font.FontBBox} /ItalicAngle {font.ItalicAngle:F1} /Ascent {font.Ascent1000} /Descent {font.Descent1000} /CapHeight {font.CapHeight1000} /StemV 80 /FontFile2 {fontFileObjId} 0 R >>")));
+
+                var cidObjId = AddObj(Ascii(
+                    $"<< /Type /Font /Subtype /CIDFontType2 /BaseFont /{font.PostScriptName} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor {descObjId} 0 R /CIDToGIDMap /Identity /DW 500 /W {font.BuildCidWidthsArray()} >>"));
+
+                var cmapBytes = ZlibCompress(Encoding.ASCII.GetBytes(font.BuildToUnicodeCMap()));
+                var toUnicodeHeader = $"<< /Filter /FlateDecode /Length {cmapBytes.Length} >>\nstream\n";
+                var toUnicodeObjId = AddObj(Concat(Ascii(toUnicodeHeader), cmapBytes, Ascii("\nendstream")));
+
+                SetObj(type0ObjId, Ascii(
+                    $"<< /Type /Font /Subtype /Type0 /BaseFont /{font.PostScriptName} /Encoding /Identity-H /DescendantFonts [{cidObjId} 0 R] /ToUnicode {toUnicodeObjId} 0 R >>"));
+            }
+
+            EmitEmbeddedFont(fRegId, ttFonts.Regular);
+            EmitEmbeddedFont(fBoldId, ttFonts.Bold);
+            EmitEmbeddedFont(fItalId, ttFonts.Italic);
         }
 
         SetObj(outlinesId, outlineItemIds.Count > 0
@@ -285,38 +353,57 @@ public sealed class AcademicPdfExporter : IPdfDocumentExporter
     private static void DrawWrappedText(
         StringBuilder sb, string text, double leftX, ref double cursorY, double maxWidth,
         double fontSize, double lineSpacing, string fontKey, string alignment, double bottomLimit,
-        double r, double g, double b)
+        double r, double g, double b,
+        Func<string, string, string> encodeText,
+        Func<string, string, double, double> measureText,
+        double hangingIndentPt = 0.0)
     {
-        var isBold = fontKey == "/F2";
-        var charFactor = isBold ? 0.62 : 0.50;
-        var maxChars = Math.Max(18, (int)(maxWidth / (fontSize * charFactor)));
-        var lines = WrapLines(text, maxChars);
+        var lines = WrapLinesByWidth(text, maxWidth, fontSize, fontKey, measureText, hangingIndentPt);
         var step = fontSize * lineSpacing;
 
-        foreach (var line in lines)
+        for (var i = 0; i < lines.Count; i++)
         {
+            var line = lines[i];
             if (cursorY - fontSize < bottomLimit) break;
             cursorY -= fontSize;
-            var estLineW = line.Length * fontSize * (isBold ? 0.58 : 0.48);
+            var lineLeft = i > 0 ? leftX + hangingIndentPt : leftX;
+            var availW = i > 0 ? Math.Max(40, maxWidth - hangingIndentPt) : maxWidth;
+            var estLineW = measureText(line, fontKey, fontSize);
             var x = alignment switch
             {
-                "Center" => leftX + Math.Max(0, (maxWidth - estLineW) / 2.0),
-                "Right" => leftX + Math.Max(0, maxWidth - estLineW),
-                _ => leftX
+                "Center" => lineLeft + Math.Max(0, (availW - estLineW) / 2.0),
+                "Right" => lineLeft + Math.Max(0, availW - estLineW),
+                _ => lineLeft
             };
-            sb.AppendLine(Invariant($"q {r:F2} {g:F2} {b:F2} rg BT {fontKey} {fontSize:F1} Tf {x:F2} {cursorY:F2} Td ({PdfEsc(line)}) Tj ET Q"));
+            sb.AppendLine(Invariant($"q {r:F2} {g:F2} {b:F2} rg BT {fontKey} {fontSize:F1} Tf {x:F2} {cursorY:F2} Td {encodeText(line, fontKey)} Tj ET Q"));
             cursorY -= (step - fontSize);
         }
     }
 
     private static void DrawPdfTable(
         StringBuilder sb, CompiledTableItem tbl, int startRow, int rowCount,
-        double leftX, ref double cursorY, double usableW, double bottomLimit)
+        double leftX, ref double cursorY, double usableW, double bottomLimit,
+        Func<string, string, string> encodeText,
+        Func<string, string, double, double> measureText)
     {
         var colCount = Math.Max(1, tbl.Headers.Count);
         var colW = usableW / colCount;
-        var headerH = 22.0;
-        var rowH = 20.0;
+        const double cellFontPt = 8.5;
+        const double cellLineH = 11.5;
+        const double cellPadX = 4.0;
+        const double cellPadY = 4.0;
+        var maxCellTextW = Math.Max(24.0, colW - cellPadX * 2);
+
+        // Wrap header cells so multi-word or long academic headers never clip
+        var wrappedHeaders = new List<List<string>>(colCount);
+        var headerMaxLines = 1;
+        for (var c = 0; c < colCount; c++)
+        {
+            var lines = WrapCellText(tbl.Headers[c], maxCellTextW, cellFontPt, "/F2", measureText);
+            wrappedHeaders.Add(lines);
+            if (lines.Count > headerMaxLines) headerMaxLines = lines.Count;
+        }
+        var headerH = Math.Max(22.0, headerMaxLines * cellLineH + cellPadY * 2);
 
         // Shaded header bar (#142238)
         var headerY = cursorY - headerH;
@@ -324,28 +411,61 @@ public sealed class AcademicPdfExporter : IPdfDocumentExporter
         sb.AppendLine(Invariant($"q 0.08 0.13 0.22 rg {leftX:F2} {headerY:F2} {usableW:F2} {headerH:F2} re f Q"));
         for (var c = 0; c < colCount; c++)
         {
-            var cellText = TruncateToWidth(tbl.Headers[c], colW - 8, 8.5);
-            sb.AppendLine(Invariant($"q 1 1 1 rg BT /F2 8.5 Tf {leftX + c * colW + 4:F2} {headerY + 7:F2} Td ({PdfEsc(cellText)}) Tj ET Q"));
+            var lines = wrappedHeaders[c];
+            for (var li = 0; li < lines.Count; li++)
+            {
+                var textY = cursorY - cellPadY - (li + 1) * cellLineH + 2.5;
+                sb.AppendLine(Invariant($"q 1 1 1 rg BT /F2 {cellFontPt:F1} Tf {leftX + c * colW + cellPadX:F2} {textY:F2} Td {encodeText(lines[li], "/F2")} Tj ET Q"));
+            }
         }
         cursorY = headerY;
 
         var endRow = Math.Min(tbl.Rows.Count, startRow + rowCount);
         for (var r = startRow; r < endRow; r++)
         {
+            var rowCells = tbl.Rows[r];
+            var wrappedRow = new List<List<string>>(colCount);
+            var maxLines = 1;
+            for (var c = 0; c < colCount; c++)
+            {
+                var val = c < rowCells.Count ? rowCells[c] : string.Empty;
+                var lines = WrapCellText(val, maxCellTextW, cellFontPt, "/F1", measureText);
+                wrappedRow.Add(lines);
+                if (lines.Count > maxLines) maxLines = lines.Count;
+            }
+
+            var rowH = Math.Max(20.0, maxLines * cellLineH + cellPadY * 2);
+            var availableH = cursorY - bottomLimit;
+            if (rowH > availableH)
+            {
+                // Always render at least the first row of a slice (clipping extra lines safely if oversized) so no row silently vanishes
+                if (r > startRow || availableH < 18.0) break;
+                var maxFitLines = Math.Max(1, (int)((availableH - cellPadY * 2) / cellLineH));
+                for (var c = 0; c < colCount; c++)
+                {
+                    if (wrappedRow[c].Count > maxFitLines)
+                    {
+                        wrappedRow[c] = wrappedRow[c].Take(maxFitLines).ToList();
+                    }
+                }
+                rowH = Math.Max(18.0, maxFitLines * cellLineH + cellPadY * 2);
+            }
+
             var y = cursorY - rowH;
-            if (y < bottomLimit) break;
             if (r % 2 == 1)
             {
                 sb.AppendLine(Invariant($"q 0.97 0.98 0.99 rg {leftX:F2} {y:F2} {usableW:F2} {rowH:F2} re f Q"));
             }
             sb.AppendLine(Invariant($"q 0.80 0.84 0.88 RG 0.5 w {leftX:F2} {y:F2} {usableW:F2} {rowH:F2} re S Q"));
 
-            var rowCells = tbl.Rows[r];
             for (var c = 0; c < colCount; c++)
             {
-                var val = c < rowCells.Count ? rowCells[c] : string.Empty;
-                var cellText = TruncateToWidth(val, colW - 8, 8.5);
-                sb.AppendLine(Invariant($"q 0.06 0.09 0.16 rg BT /F1 8.5 Tf {leftX + c * colW + 4:F2} {y + 6:F2} Td ({PdfEsc(cellText)}) Tj ET Q"));
+                var lines = wrappedRow[c];
+                for (var li = 0; li < lines.Count; li++)
+                {
+                    var textY = cursorY - cellPadY - (li + 1) * cellLineH + 2.5;
+                    sb.AppendLine(Invariant($"q 0.06 0.09 0.16 rg BT /F1 {cellFontPt:F1} Tf {leftX + c * colW + cellPadX:F2} {textY:F2} Td {encodeText(lines[li], "/F1")} Tj ET Q"));
+                }
                 if (c > 0)
                 {
                     sb.AppendLine(Invariant($"q 0.80 0.84 0.88 RG 0.5 w {leftX + c * colW:F2} {y:F2} m {leftX + c * colW:F2} {y + rowH:F2} l S Q"));
@@ -353,6 +473,75 @@ public sealed class AcademicPdfExporter : IPdfDocumentExporter
             }
             cursorY = y;
         }
+    }
+
+    /// <summary>
+    /// Wraps cell text across multiple lines within <paramref name="maxW"/>, hard-breaking long
+    /// unbroken tokens (such as DOIs, URLs, or technical identifiers) so cells never overflow columns.
+    /// </summary>
+    private static List<string> WrapCellText(
+        string? raw, double maxW, double fontPt, string fontKey,
+        Func<string, string, double, double> measureText)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return [string.Empty];
+        var result = new List<string>();
+        foreach (var para in raw.Replace("\r\n", "\n").Split('\n'))
+        {
+            var words = para.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (words.Length == 0)
+            {
+                result.Add(string.Empty);
+                continue;
+            }
+
+            var current = string.Empty;
+            foreach (var word in words)
+            {
+                if (measureText(word, fontKey, fontPt) > maxW)
+                {
+                    if (!string.IsNullOrEmpty(current))
+                    {
+                        result.Add(current);
+                        current = string.Empty;
+                    }
+                    // Hard-wrap long unbroken token (DOI/URL/identifier)
+                    var chunk = string.Empty;
+                    foreach (var ch in word)
+                    {
+                        var candidate = chunk + ch;
+                        if (chunk.Length > 0 && measureText(candidate, fontKey, fontPt) > maxW)
+                        {
+                            result.Add(chunk);
+                            chunk = ch.ToString();
+                        }
+                        else
+                        {
+                            chunk = candidate;
+                        }
+                    }
+                    current = chunk;
+                    continue;
+                }
+
+                var next = string.IsNullOrEmpty(current) ? word : $"{current} {word}";
+                if (!string.IsNullOrEmpty(current) && measureText(next, fontKey, fontPt) > maxW)
+                {
+                    result.Add(current);
+                    current = word;
+                }
+                else
+                {
+                    current = next;
+                }
+            }
+
+            if (!string.IsNullOrEmpty(current))
+            {
+                result.Add(current);
+            }
+        }
+
+        return result.Count == 0 ? [string.Empty] : result;
     }
 
     // ─── Minimal PNG -> Raw RGB Decoder (handles RGBA/RGB non-interlaced PNGs) ─
@@ -458,30 +647,70 @@ public sealed class AcademicPdfExporter : IPdfDocumentExporter
         return pb <= pc ? b : c;
     }
 
-    private static List<string> WrapLines(string text, int maxChars)
+    private static List<string> WrapLinesByWidth(
+        string text, double maxWidth, double fontSize, string fontKey,
+        Func<string, string, double, double> measureText, double hangingIndentPt)
     {
         if (string.IsNullOrWhiteSpace(text)) return [string.Empty];
         var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var lines = new List<string>();
         var current = new StringBuilder();
+        var spaceW = measureText(" ", fontKey, fontSize);
+        var currentW = 0.0;
         foreach (var w in words)
         {
-            if (current.Length > 0 && current.Length + 1 + w.Length > maxChars)
+            var limit = lines.Count > 0 ? Math.Max(40, maxWidth - hangingIndentPt) : maxWidth;
+            var wordW = measureText(w, fontKey, fontSize);
+            if (current.Length > 0 && currentW + spaceW + wordW > limit)
             {
                 lines.Add(current.ToString());
                 current.Clear();
+                currentW = 0.0;
             }
-            if (current.Length > 0) current.Append(' ');
+            if (current.Length > 0)
+            {
+                current.Append(' ');
+                currentW += spaceW;
+            }
             current.Append(w);
+            currentW += wordW;
         }
         if (current.Length > 0) lines.Add(current.ToString());
         return lines;
     }
 
-    private static string TruncateToWidth(string text, double maxW, double fontSize)
+    private static string TruncateToWidth(
+        string text, double maxW, double fontSize, string fontKey,
+        Func<string, string, double, double> measureText)
     {
-        var maxChars = Math.Max(4, (int)(maxW / (fontSize * 0.50)));
-        return text.Length <= maxChars ? text : text[..Math.Max(1, maxChars - 3)] + "...";
+        if (string.IsNullOrEmpty(text) || measureText(text, fontKey, fontSize) <= maxW) return text;
+        var ellipsisW = measureText("...", fontKey, fontSize);
+        var targetW = Math.Max(0, maxW - ellipsisW);
+        int lo = 1, hi = text.Length, best = 1;
+        while (lo <= hi)
+        {
+            var mid = (lo + hi) / 2;
+            if (measureText(text[..mid], fontKey, fontSize) <= targetW)
+            {
+                best = mid;
+                lo = mid + 1;
+            }
+            else
+            {
+                hi = mid - 1;
+            }
+        }
+        return text[..best] + "...";
+    }
+
+    private static string EncodeUtf16BeHex(string s)
+    {
+        var bytes = Encoding.BigEndianUnicode.GetBytes(s ?? string.Empty);
+        var sb = new StringBuilder(bytes.Length * 2 + 6);
+        sb.Append("<FEFF");
+        foreach (var b in bytes) sb.Append(b.ToString("X2"));
+        sb.Append('>');
+        return sb.ToString();
     }
 
     private static string PdfEsc(string s)

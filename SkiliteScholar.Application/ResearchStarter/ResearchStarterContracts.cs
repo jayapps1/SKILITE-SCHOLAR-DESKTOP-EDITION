@@ -58,7 +58,8 @@ public sealed record ResearchStarterExtendedProfileDto(
     string? ProjectDepartment = null,
     string? ProjectProgramme = null,
     string? ProjectAcademicLevel = null,
-    string? PreferredCitationStyle = null)
+    string? PreferredCitationStyle = null,
+    IReadOnlyList<SkiliteScholar.Application.Writer.ResearchDecisionRecordDto>? GovernedDecisions = null)
 {
     public static ResearchStarterExtendedProfileDto Empty { get; } = new();
 }
@@ -134,7 +135,10 @@ public sealed record SaveResearchStarterRequest(
     IReadOnlyList<ResearchObjectiveDto> Objectives,
     IReadOnlyList<ResearchQuestionDto> Questions,
     IReadOnlyList<ResearchCustomFieldDto> CustomFields,
-    ResearchStarterExtendedProfileDto? ExtendedProfile = null);
+    ResearchStarterExtendedProfileDto? ExtendedProfile = null,
+    string? AlignmentImpactFingerprint = null,
+    bool ApproveAlignmentAmendment = false,
+    string? AlignmentAmendmentReason = null);
 
 public sealed record ContextCustomFieldEntry(
     Guid FieldId,
@@ -191,6 +195,22 @@ public interface IResearchStarterService
     Task<ResearchStarterDto> ReopenAsDraftAsync(Guid workspaceId, CancellationToken cancellationToken = default);
 
     Task<ResearchStarterStatus> GetStatusAsync(Guid workspaceId, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<SkiliteScholar.Application.Writer.ResearchDecisionRecordDto>> GetGovernedDecisionsAsync(
+        Guid workspaceId,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<SkiliteScholar.Application.Writer.ResearchDecisionRecordDto>> SaveGovernedDecisionsAsync(
+        Guid workspaceId,
+        IReadOnlyList<SkiliteScholar.Application.Writer.ResearchDecisionRecordDto> decisions,
+        CancellationToken cancellationToken = default);
+
+    Task<SkiliteScholar.Application.Writer.DecisionImpactAssessmentDto> AssessDecisionChangeImpactAsync(
+        Guid workspaceId,
+        SkiliteScholar.Application.Writer.ResearchDecisionRecordDto existingDecision,
+        string newValue,
+        string? reasoning = null,
+        CancellationToken cancellationToken = default);
 }
 
 public interface IResearchStarterContextService

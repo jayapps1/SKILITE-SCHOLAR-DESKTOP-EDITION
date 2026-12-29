@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -173,6 +173,26 @@ public sealed partial class NativeDiagramRenderingEngine : IDiagramRenderingEngi
             var pts = definition.ChartPoints ?? [];
             if (pts.Count == 0) errors.Add("Charts and Gantt timelines require at least one real data point.");
             if (pts.Count > MaxChartPointsLimit) errors.Add($"Chart exceeds maximum limit of {MaxChartPointsLimit} data points.");
+            if (definition.DiagramType == DiagramType.GanttChart && pts.Any(point => !double.IsFinite(point.Value)
+                || point.Value < 0 || (point.SecondaryValue.HasValue && !double.IsFinite(point.SecondaryValue.Value))
+                || point.Label.Length > 2000)) errors.Add("Gantt tasks require finite, non-negative durations and labels within the local renderer limit.");
+            if (definition.DiagramType == DiagramType.GanttChart && pts.Any(point => point.Label.Any(character => character > 127)))
+                warnings.Add("Review native PNG glyphs for non-ASCII task labels. SVG text and editable source retain the complete labels.");
+            if (definition.DiagramType == DiagramType.GanttChart)
+            {
+                var cursor = 0.0;
+                var minimum = 0.0;
+                var maximum = 0.0;
+                foreach (var point in pts)
+                {
+                    var start = point.SecondaryValue ?? cursor;
+                    cursor = start + point.Value;
+                    minimum = Math.Min(minimum, start);
+                    maximum = Math.Max(maximum, cursor);
+                    if (!double.IsFinite(cursor) || !double.IsFinite(maximum - minimum))
+                    { errors.Add("Gantt coordinates exceed the finite local layout range."); break; }
+                }
+            }
             if (definition.DiagramType == DiagramType.PieChart && pts.Any(p => p.Value < 0))
                 errors.Add("Pie chart values cannot be negative.");
         }
@@ -251,6 +271,14 @@ public sealed partial class NativeDiagramRenderingEngine : IDiagramRenderingEngi
         if (string.IsNullOrWhiteSpace(sourceSyntax)) return null;
         var lines = sourceSyntax.Replace("\r\n", "\n").Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
+        var firstNonComment = lines.Select(l => l.Trim()).FirstOrDefault(l => !string.IsNullOrWhiteSpace(l) && !l.StartsWith("%%", StringComparison.Ordinal)) ?? string.Empty;
+
+        // 0. True Gantt chart parsing into ChartPoints (start offset, duration, section, milestones) when DiagramType.GanttChart
+        if (type == DiagramType.GanttChart && firstNonComment.StartsWith("gantt", StringComparison.OrdinalIgnoreCase))
+        {
+            return MermaidGanttParser.Parse(sourceSyntax, MaxChartPointsLimit);
+        }
+
         if (IsChartType(type))
         {
             var points = new List<ChartDataPointModel>();
@@ -277,40 +305,238 @@ public sealed partial class NativeDiagramRenderingEngine : IDiagramRenderingEngi
         var edges = new List<DiagramEdgeModel>();
         var edgeIdx = 1;
 
+        // 1. Gantt chart Mermaid syntax -> structured phase/task timeline flow
+        if (firstNonComment.StartsWith("gantt", StringComparison.OrdinalIgnoreCase))
+        {
+            dir = DiagramLayoutDirection.LeftToRight;
+            string? currentSection = null;
+            string? prevTaskId = null;
+            var taskIdx = 1;
+            foreach (var raw in lines)
+            {
+                var line = raw.Trim();
+                if (string.IsNullOrWhiteSpace(line) || line.StartsWith("%%", StringComparison.Ordinal)
+                    || line.StartsWith("gantt", StringComparison.OrdinalIgnoreCase)
+                    || line.StartsWith("title ", StringComparison.OrdinalIgnoreCase)
+                    || line.StartsWith("dateFormat", StringComparison.OrdinalIgnoreCase)
+                    || line.StartsWith("axisFormat", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (line.StartsWith("section ", StringComparison.OrdinalIgnoreCase))
+                {
+                    currentSection = line[8..].Trim();
+                    continue;
+                }
+
+                var colonIdx = line.IndexOf(':');
+                if (colonIdx > 0)
+                {
+                    var taskLabel = line[..colonIdx].Trim();
+                    var taskMeta = line[(colonIdx + 1)..].Trim();
+                    var id = $"T{taskIdx++}";
+                    var fullLabel = string.IsNullOrWhiteSpace(currentSection) ? taskLabel : $"{currentSection}: {taskLabel}";
+                    var shape = taskMeta.Contains("milestone", StringComparison.OrdinalIgnoreCase) ? "diamond" : "rounded";
+                    nodes[id] = new DiagramNodeModel(id, fullLabel, shape);
+                    if (prevTaskId is not null)
+                    {
+                        edges.Add(new DiagramEdgeModel($"e{edgeIdx++}", prevTaskId, id, null, "arrow"));
+                    }
+                    prevTaskId = id;
+                }
+            }
+
+            return nodes.Count > 0 ? new DiagramDefinitionModel(1, type, dir, nodes.Values.ToList(), edges) : null;
+        }
+
+        // 2. Sequence diagram Mermaid syntax
+        if (firstNonComment.StartsWith("sequenceDiagram", StringComparison.OrdinalIgnoreCase))
+        {
+            dir = DiagramLayoutDirection.LeftToRight;
+            foreach (var raw in lines)
+            {
+                var line = raw.Trim();
+                if (string.IsNullOrWhiteSpace(line) || line.StartsWith("%%", StringComparison.Ordinal) || line.StartsWith("sequenceDiagram", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var partMatch = Regex.Match(line, @"^(participant|actor)\s+([A-Za-z0-9_]+)(?:\s+as\s+(.+))?$", RegexOptions.IgnoreCase);
+                if (partMatch.Success)
+                {
+                    var kind = partMatch.Groups[1].Value;
+                    var id = partMatch.Groups[2].Value;
+                    var lbl = partMatch.Groups[3].Success ? partMatch.Groups[3].Value.Trim() : id;
+                    nodes[id] = new DiagramNodeModel(id, lbl, kind.Equals("actor", StringComparison.OrdinalIgnoreCase) ? "actor" : "rounded");
+                    continue;
+                }
+
+                var msgMatch = Regex.Match(line, @"^([A-Za-z0-9_]+)\s*(-->>|->>|-->|->)\s*([A-Za-z0-9_]+)\s*:\s*(.+)$");
+                if (msgMatch.Success)
+                {
+                    var from = msgMatch.Groups[1].Value;
+                    var op = msgMatch.Groups[2].Value;
+                    var to = msgMatch.Groups[3].Value;
+                    var lbl = msgMatch.Groups[4].Value.Trim();
+                    if (!nodes.ContainsKey(from)) nodes[from] = new DiagramNodeModel(from, from, "rounded");
+                    if (!nodes.ContainsKey(to)) nodes[to] = new DiagramNodeModel(to, to, "rounded");
+                    edges.Add(new DiagramEdgeModel($"e{edgeIdx++}", from, to, lbl, op.StartsWith("--", StringComparison.Ordinal) ? "dashed" : "arrow"));
+                }
+            }
+
+            return nodes.Count > 0 ? new DiagramDefinitionModel(1, type, dir, nodes.Values.ToList(), edges) : null;
+        }
+
+        // 3. ER Diagram Mermaid syntax (preserves entity shape, attributes inside { ... }, and cardinality labels)
+        if (firstNonComment.StartsWith("erDiagram", StringComparison.OrdinalIgnoreCase))
+        {
+            string? activeEntityId = null;
+            var entityAttrs = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var raw in lines)
+            {
+                var line = raw.Trim();
+                if (string.IsNullOrWhiteSpace(line) || line.StartsWith("%%", StringComparison.Ordinal) || line.StartsWith("erDiagram", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                if (activeEntityId is not null)
+                {
+                    if (line == "}")
+                    {
+                        activeEntityId = null;
+                        continue;
+                    }
+                    entityAttrs[activeEntityId].Add(line);
+                    continue;
+                }
+
+                var erRel = Regex.Match(line, @"^([A-Za-z0-9_\-]+)\s+([\|\}o][\|\}o\-]+)[\.\-]+([\|\{o][\|\{o\-]+)\s+([A-Za-z0-9_\-]+)\s*:\s*""?([^""]+)""?$");
+                if (erRel.Success)
+                {
+                    var from = erRel.Groups[1].Value;
+                    var leftCard = MapErCardinality(erRel.Groups[2].Value);
+                    var rightCard = MapErCardinality(erRel.Groups[3].Value);
+                    var to = erRel.Groups[4].Value;
+                    var lbl = erRel.Groups[5].Value.Trim();
+                    if (!nodes.ContainsKey(from)) nodes[from] = new DiagramNodeModel(from, from.Replace('_', ' '), "entity");
+                    if (!nodes.ContainsKey(to)) nodes[to] = new DiagramNodeModel(to, to.Replace('_', ' '), "entity");
+                    edges.Add(new DiagramEdgeModel($"e{edgeIdx++}", from, to, lbl, "cardinality", leftCard, rightCard));
+                    continue;
+                }
+
+                var entityDecl = Regex.Match(line, @"^([A-Za-z0-9_\-]+)\s*\{$");
+                if (entityDecl.Success)
+                {
+                    var id = entityDecl.Groups[1].Value;
+                    if (!nodes.ContainsKey(id)) nodes[id] = new DiagramNodeModel(id, id.Replace('_', ' '), "entity");
+                    if (!entityAttrs.ContainsKey(id)) entityAttrs[id] = [];
+                    activeEntityId = id;
+                }
+            }
+
+            foreach (var (id, attrs) in entityAttrs)
+            {
+                if (nodes.TryGetValue(id, out var existing) && attrs.Count > 0)
+                {
+                    nodes[id] = existing with { Attributes = attrs };
+                }
+            }
+
+            return nodes.Count > 0 ? new DiagramDefinitionModel(1, type, dir, nodes.Values.ToList(), edges) : null;
+
+            static string MapErCardinality(string sym)
+            {
+                if (sym.Contains('{') || sym.Contains('}'))
+                    return sym.Contains('o') ? "0..*" : "1..*";
+                return sym.Contains('o') ? "0..1" : "1";
+            }
+        }
+
+        // 4. Class / State Diagram Mermaid syntax
+        if (firstNonComment.StartsWith("classDiagram", StringComparison.OrdinalIgnoreCase)
+            || firstNonComment.StartsWith("stateDiagram", StringComparison.OrdinalIgnoreCase))
+        {
+            foreach (var raw in lines)
+            {
+                var line = raw.Trim();
+                if (string.IsNullOrWhiteSpace(line) || line.StartsWith("%%", StringComparison.Ordinal)
+                    || line.StartsWith("classDiagram", StringComparison.OrdinalIgnoreCase)
+                    || line.StartsWith("stateDiagram", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var relMatch = Regex.Match(line, @"^([A-Za-z0-9_\*\[\]]+)\s*(<\|--|\*--|o--|-->|\.\.>|\.\.\|>|--)\s*([A-Za-z0-9_\*\[\]]+)(?:\s*:\s*(.+))?$");
+                if (relMatch.Success)
+                {
+                    var from = relMatch.Groups[1].Value.Replace("[*]", "Start");
+                    var op = relMatch.Groups[2].Value;
+                    var to = relMatch.Groups[3].Value.Replace("[*]", "End");
+                    var lbl = relMatch.Groups[4].Success ? relMatch.Groups[4].Value.Trim() : null;
+                    if (!nodes.ContainsKey(from)) nodes[from] = new DiagramNodeModel(from, from, DefaultShapeForType(type));
+                    if (!nodes.ContainsKey(to)) nodes[to] = new DiagramNodeModel(to, to, DefaultShapeForType(type));
+                    edges.Add(new DiagramEdgeModel($"e{edgeIdx++}", from, to, lbl, op.Contains('.') ? "dashed" : "arrow"));
+                    continue;
+                }
+
+                var clsDecl = Regex.Match(line, @"^class\s+([A-Za-z0-9_]+)");
+                if (clsDecl.Success)
+                {
+                    var id = clsDecl.Groups[1].Value;
+                    if (!nodes.ContainsKey(id)) nodes[id] = new DiagramNodeModel(id, id, "rect");
+                }
+            }
+
+            return nodes.Count > 0 ? new DiagramDefinitionModel(1, type, dir, nodes.Values.ToList(), edges) : null;
+        }
+
+        // 5. Flowchart / Graph Mermaid syntax (supports both standalone node declarations and inline labeled edges)
         foreach (var raw in lines)
         {
             var line = raw.Trim();
-            if (line.StartsWith("%%", StringComparison.Ordinal)) continue;
+            if (line.StartsWith("%%", StringComparison.Ordinal) || line.StartsWith("subgraph ", StringComparison.OrdinalIgnoreCase) || line.Equals("end", StringComparison.OrdinalIgnoreCase))
+                continue;
             if (line.StartsWith("flowchart LR", StringComparison.OrdinalIgnoreCase) || line.StartsWith("graph LR", StringComparison.OrdinalIgnoreCase))
             {
                 dir = DiagramLayoutDirection.LeftToRight;
                 continue;
             }
+            if (line.StartsWith("flowchart ", StringComparison.OrdinalIgnoreCase) || line.StartsWith("graph ", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
 
-            var edgeMatch = Regex.Match(line, @"^([A-Za-z0-9_]+)\s*(-->|-.->|==>|--)\s*(?:\|([^|]+)\|)?\s*([A-Za-z0-9_]+)");
+            // Inline edge with optional inline node labels: e.g. A[User App] -->|HTTP| B[(SQLite DB)]
+            var edgeMatch = Regex.Match(line,
+                @"^([A-Za-z0-9_]+)(?:\[\(?""?([^""\]\)]+)""?\)?\]|\(""([^""]+)""\)|\(([^\)]+)\)|\{""?([^""\}]+)""?\})?\s*(-->|-.->|==>|--)\s*(?:\|([^|]+)\|)?\s*([A-Za-z0-9_]+)(?:\[\(?""?([^""\]\)]+)""?\)?\]|\(""([^""]+)""\)|\(([^\)]+)\)|\{""?([^""\}]+)""?\})?");
             if (edgeMatch.Success)
             {
                 var from = edgeMatch.Groups[1].Value;
-                var op = edgeMatch.Groups[2].Value;
-                var lbl = edgeMatch.Groups[3].Success ? edgeMatch.Groups[3].Value.Trim() : null;
-                var to = edgeMatch.Groups[4].Value;
-                if (!nodes.ContainsKey(from)) nodes[from] = new DiagramNodeModel(from, from, DefaultShapeForType(type));
-                if (!nodes.ContainsKey(to)) nodes[to] = new DiagramNodeModel(to, to, DefaultShapeForType(type));
+                var fromLabel = FirstNonEmpty(edgeMatch.Groups[2].Value, edgeMatch.Groups[3].Value, edgeMatch.Groups[4].Value, edgeMatch.Groups[5].Value);
+                var op = edgeMatch.Groups[6].Value;
+                var lbl = edgeMatch.Groups[7].Success ? edgeMatch.Groups[7].Value.Trim() : null;
+                var to = edgeMatch.Groups[8].Value;
+                var toLabel = FirstNonEmpty(edgeMatch.Groups[9].Value, edgeMatch.Groups[10].Value, edgeMatch.Groups[11].Value, edgeMatch.Groups[12].Value);
+
+                if (!nodes.ContainsKey(from) || !string.IsNullOrWhiteSpace(fromLabel))
+                    nodes[from] = new DiagramNodeModel(from, string.IsNullOrWhiteSpace(fromLabel) ? from : fromLabel.Trim(), DefaultShapeForType(type));
+                if (!nodes.ContainsKey(to) || !string.IsNullOrWhiteSpace(toLabel))
+                    nodes[to] = new DiagramNodeModel(to, string.IsNullOrWhiteSpace(toLabel) ? to : toLabel.Trim(), DefaultShapeForType(type));
                 edges.Add(new DiagramEdgeModel($"e{edgeIdx++}", from, to, lbl, op == "-.->" ? "dashed" : "arrow"));
                 continue;
             }
 
-            var nodeMatch = Regex.Match(line, @"^([A-Za-z0-9_]+)\[""?([^""\]]+)""?\](?:\s*%%\s*shape:([a-z]+))?");
+            var nodeMatch = Regex.Match(line, @"^([A-Za-z0-9_]+)(?:\[\(?""?([^""\]\)]+)""?\)?\]|\(""([^""]+)""\)|\(([^\)]+)\)|\{""?([^""\}]+)""?\})(?:\s*%%\s*shape:([a-z]+))?");
             if (nodeMatch.Success)
             {
                 var id = nodeMatch.Groups[1].Value;
-                var label = nodeMatch.Groups[2].Value.Trim();
-                var shape = nodeMatch.Groups[3].Success ? nodeMatch.Groups[3].Value.Trim() : DefaultShapeForType(type);
+                var label = FirstNonEmpty(nodeMatch.Groups[2].Value, nodeMatch.Groups[3].Value, nodeMatch.Groups[4].Value, nodeMatch.Groups[5].Value)?.Trim() ?? id;
+                var shape = nodeMatch.Groups[6].Success ? nodeMatch.Groups[6].Value.Trim() : DefaultShapeForType(type);
                 nodes[id] = new DiagramNodeModel(id, label, shape);
             }
         }
 
         return nodes.Count > 0 ? new DiagramDefinitionModel(1, type, dir, nodes.Values.ToList(), edges) : null;
+
+        static string? FirstNonEmpty(params string[] candidates)
+            => candidates.FirstOrDefault(c => !string.IsNullOrWhiteSpace(c));
     }
 
     public string SanitizeSvg(string rawSvg)
@@ -333,7 +559,11 @@ public sealed partial class NativeDiagramRenderingEngine : IDiagramRenderingEngi
         string rawSvg;
         int width, height;
 
-        if (IsChartType(definition.DiagramType))
+        if (definition.DiagramType == DiagramType.GanttChart)
+        {
+            (rawSvg, width, height) = RenderGanttSvg(definition);
+        }
+        else if (IsChartType(definition.DiagramType))
         {
             (rawSvg, width, height) = RenderChartSvg(definition);
         }
@@ -347,9 +577,13 @@ public sealed partial class NativeDiagramRenderingEngine : IDiagramRenderingEngi
         }
 
         var safeSvg = SanitizeSvg(rawSvg);
-        var png = includePng ? DiagramPngRasterizer.RenderToPng(definition, width, height) : null;
+        var warnings = validation.Warnings.ToList();
+        var canRasterize = width > 0 && height > 0 && width <= 16384 && height <= 16384 && (long)width * height <= 16_000_000;
+        if (includePng && !canRasterize)
+            warnings.Add("The complete SVG exceeds the local PNG pixel budget. SVG and editable source are preserved; split the diagram before PNG insertion. No clipped bitmap was generated.");
+        var png = includePng && canRasterize ? DiagramPngRasterizer.RenderToPng(definition, width, height) : null;
 
-        return new RenderedDiagramOutput(true, safeSvg, png, width, height, RendererVersion, validation.Warnings);
+        return new RenderedDiagramOutput(true, safeSvg, png, width, height, RendererVersion, warnings);
     }
 
     private static (string Svg, int Width, int Height) RenderGraphSvg(DiagramDefinitionModel def)
@@ -398,14 +632,11 @@ public sealed partial class NativeDiagramRenderingEngine : IDiagramRenderingEngi
             sb.AppendLine($"<rect x=\"{pad + nodeW + 30}\" y=\"{pad - 18}\" width=\"{Math.Max(220, width - pad * 2 - nodeW - 30)}\" height=\"{height - pad * 2 + 36}\" fill=\"#F8FAFC\" stroke=\"#94A3B8\" stroke-width=\"1.5\" rx=\"6\" />");
         }
 
-        // Render edges first
+        // Render edges first with border-clipped endpoints so SVG arrowheads are NEVER hidden behind opaque node boxes
         foreach (var e in def.Edges)
         {
             if (!positions.TryGetValue(e.FromNodeId, out var a) || !positions.TryGetValue(e.ToNodeId, out var b)) continue;
-            var x1 = a.X + a.W / 2;
-            var y1 = a.Y + a.H / 2;
-            var x2 = b.X + b.W / 2;
-            var y2 = b.Y + b.H / 2;
+            var (x1, y1, x2, y2) = ComputeSvgBorderClippedEdge(a, b);
             var dash = e.RelationKind == "dashed" ? " stroke-dasharray=\"6,4\"" : string.Empty;
             sb.AppendLine($"<line x1=\"{x1}\" y1=\"{y1}\" x2=\"{x2}\" y2=\"{y2}\" stroke=\"#334155\" stroke-width=\"1.6\"{dash} marker-end=\"url(#arrow)\" />");
             if (!string.IsNullOrWhiteSpace(e.Label))
@@ -414,6 +645,20 @@ public sealed partial class NativeDiagramRenderingEngine : IDiagramRenderingEngi
                 var my = (y1 + y2) / 2 - 6;
                 sb.AppendLine($"<rect x=\"{mx - 48}\" y=\"{my - 12}\" width=\"96\" height=\"16\" fill=\"#FFFFFF\" opacity=\"0.9\" rx=\"3\" />");
                 sb.AppendLine($"<text x=\"{mx}\" y=\"{my}\" text-anchor=\"middle\" font-family=\"{Esc(def.FontFamily)}\" font-size=\"11\" fill=\"#475569\">{Esc(e.Label)}</text>");
+            }
+            if (!string.IsNullOrWhiteSpace(e.SourceMultiplicity))
+            {
+                var sx = x1 + (int)((x2 - x1) * 0.22);
+                var sy = y1 + (int)((y2 - y1) * 0.22) - 8;
+                sb.AppendLine($"<rect x=\"{sx - 16}\" y=\"{sy - 11}\" width=\"32\" height=\"14\" fill=\"#FFFFFF\" opacity=\"0.92\" rx=\"2\" />");
+                sb.AppendLine($"<text x=\"{sx}\" y=\"{sy}\" text-anchor=\"middle\" font-family=\"{Esc(def.FontFamily)}\" font-size=\"10.5\" font-weight=\"700\" fill=\"#1E3A5F\">{Esc(e.SourceMultiplicity)}</text>");
+            }
+            if (!string.IsNullOrWhiteSpace(e.TargetMultiplicity))
+            {
+                var tx = x1 + (int)((x2 - x1) * 0.78);
+                var ty = y1 + (int)((y2 - y1) * 0.78) - 8;
+                sb.AppendLine($"<rect x=\"{tx - 16}\" y=\"{ty - 11}\" width=\"32\" height=\"14\" fill=\"#FFFFFF\" opacity=\"0.92\" rx=\"2\" />");
+                sb.AppendLine($"<text x=\"{tx}\" y=\"{ty}\" text-anchor=\"middle\" font-family=\"{Esc(def.FontFamily)}\" font-size=\"10.5\" font-weight=\"700\" fill=\"#1E3A5F\">{Esc(e.TargetMultiplicity)}</text>");
             }
         }
 
@@ -508,7 +753,7 @@ public sealed partial class NativeDiagramRenderingEngine : IDiagramRenderingEngi
         const int colW = 190;
         const int pad = 40;
         var width = Math.Max(640, pad * 2 + def.Nodes.Count * colW);
-        var height = Math.Max(340, 140 + def.Edges.Count * 54);
+        var height = Math.Max(360, 170 + def.Edges.Count * 54);
         var sb = new StringBuilder();
         sb.AppendLine($"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\">");
         sb.AppendLine("<defs><marker id=\"arrow\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\"><path d=\"M 0 1 L 10 5 L 0 9 z\" fill=\"#1E3A5F\" /></marker></defs>");
@@ -520,21 +765,56 @@ public sealed partial class NativeDiagramRenderingEngine : IDiagramRenderingEngi
             var n = def.Nodes[i];
             var cx = pad + i * colW + colW / 2;
             xMap[n.Id] = cx;
-            sb.AppendLine($"<rect x=\"{cx - 72}\" y=\"24\" width=\"144\" height=\"38\" fill=\"#142238\" rx=\"5\" />");
-            sb.AppendLine($"<text x=\"{cx}\" y=\"47\" text-anchor=\"middle\" font-family=\"{Esc(def.FontFamily)}\" font-size=\"12\" font-weight=\"600\" fill=\"#FFFFFF\">{Esc(n.Label)}</text>");
-            sb.AppendLine($"<line x1=\"{cx}\" y1=\"62\" x2=\"{cx}\" y2=\"{height - 28}\" stroke=\"#94A3B8\" stroke-width=\"1.4\" stroke-dasharray=\"5,5\" />");
+            if (string.Equals(n.Shape, "actor", StringComparison.OrdinalIgnoreCase))
+            {
+                sb.AppendLine($"<circle cx=\"{cx}\" cy=\"22\" r=\"9\" fill=\"none\" stroke=\"#142238\" stroke-width=\"2\" />");
+                sb.AppendLine($"<line x1=\"{cx}\" y1=\"31\" x2=\"{cx}\" y2=\"49\" stroke=\"#142238\" stroke-width=\"2\" />");
+                sb.AppendLine($"<line x1=\"{cx - 12}\" y1=\"38\" x2=\"{cx + 12}\" y2=\"38\" stroke=\"#142238\" stroke-width=\"2\" />");
+                sb.AppendLine($"<line x1=\"{cx}\" y1=\"49\" x2=\"{cx - 10}\" y2=\"60\" stroke=\"#142238\" stroke-width=\"2\" />");
+                sb.AppendLine($"<line x1=\"{cx}\" y1=\"49\" x2=\"{cx + 10}\" y2=\"60\" stroke=\"#142238\" stroke-width=\"2\" />");
+                sb.AppendLine($"<text x=\"{cx}\" y=\"74\" text-anchor=\"middle\" font-family=\"{Esc(def.FontFamily)}\" font-size=\"12\" font-weight=\"600\" fill=\"#142238\">{Esc(n.Label)}</text>");
+                sb.AppendLine($"<line x1=\"{cx}\" y1=\"80\" x2=\"{cx}\" y2=\"{height - 52}\" stroke=\"#94A3B8\" stroke-width=\"1.4\" stroke-dasharray=\"5,5\" />");
+            }
+            else
+            {
+                sb.AppendLine($"<rect x=\"{cx - 72}\" y=\"24\" width=\"144\" height=\"38\" fill=\"#142238\" rx=\"5\" />");
+                sb.AppendLine($"<text x=\"{cx}\" y=\"47\" text-anchor=\"middle\" font-family=\"{Esc(def.FontFamily)}\" font-size=\"12\" font-weight=\"600\" fill=\"#FFFFFF\">{Esc(n.Label)}</text>");
+                sb.AppendLine($"<line x1=\"{cx}\" y1=\"62\" x2=\"{cx}\" y2=\"{height - 52}\" stroke=\"#94A3B8\" stroke-width=\"1.4\" stroke-dasharray=\"5,5\" />");
+            }
+            // Bottom lifeline footer box
+            sb.AppendLine($"<rect x=\"{cx - 60}\" y=\"{height - 48}\" width=\"120\" height=\"28\" fill=\"#F1F5F9\" stroke=\"#CBD5E1\" stroke-width=\"1\" rx=\"4\" />");
+            sb.AppendLine($"<text x=\"{cx}\" y=\"{height - 30}\" text-anchor=\"middle\" font-family=\"{Esc(def.FontFamily)}\" font-size=\"11\" font-weight=\"600\" fill=\"#334155\">{Esc(n.Label)}</text>");
         }
 
-        var y = 104;
+        var y = 112;
         foreach (var e in def.Edges)
         {
             if (xMap.TryGetValue(e.FromNodeId, out var x1) && xMap.TryGetValue(e.ToNodeId, out var x2))
             {
                 var dash = e.RelationKind == "dashed" ? " stroke-dasharray=\"5,4\"" : string.Empty;
-                sb.AppendLine($"<line x1=\"{x1}\" y1=\"{y}\" x2=\"{x2}\" y2=\"{y}\" stroke=\"#1E3A5F\" stroke-width=\"1.6\"{dash} marker-end=\"url(#arrow)\" />");
-                if (!string.IsNullOrWhiteSpace(e.Label))
+                // Activation bar on receiving lifeline
+                sb.AppendLine($"<rect x=\"{x2 - 5}\" y=\"{y - 4}\" width=\"10\" height=\"28\" fill=\"#DBEAFE\" stroke=\"#2563EB\" stroke-width=\"1\" rx=\"2\" />");
+
+                if (x1 == x2)
                 {
-                    sb.AppendLine($"<text x=\"{(x1 + x2) / 2}\" y=\"{y - 7}\" text-anchor=\"middle\" font-family=\"{Esc(def.FontFamily)}\" font-size=\"11.5\" fill=\"#0F172A\">{Esc(e.Label)}</text>");
+                    // Self-message loop
+                    sb.AppendLine($"<path d=\"M {x1} {y} L {x1 + 42} {y} L {x1 + 42} {y + 22} L {x1 + 6} {y + 22}\" fill=\"none\" stroke=\"#1E3A5F\" stroke-width=\"1.6\"{dash} marker-end=\"url(#arrow)\" />");
+                    if (!string.IsNullOrWhiteSpace(e.Label))
+                    {
+                        sb.AppendLine($"<rect x=\"{x1 + 10}\" y=\"{y - 16}\" width=\"130\" height=\"15\" fill=\"#FFFFFF\" opacity=\"0.92\" rx=\"3\" />");
+                        sb.AppendLine($"<text x=\"{x1 + 14}\" y=\"{y - 5}\" text-anchor=\"start\" font-family=\"{Esc(def.FontFamily)}\" font-size=\"11\" fill=\"#0F172A\">{Esc(e.Label)}</text>");
+                    }
+                }
+                else
+                {
+                    sb.AppendLine($"<line x1=\"{x1}\" y1=\"{y}\" x2=\"{x2}\" y2=\"{y}\" stroke=\"#1E3A5F\" stroke-width=\"1.6\"{dash} marker-end=\"url(#arrow)\" />");
+                    if (!string.IsNullOrWhiteSpace(e.Label))
+                    {
+                        var mx = (x1 + x2) / 2;
+                        var pillW = Math.Clamp(e.Label.Length * 7 + 16, 60, 220);
+                        sb.AppendLine($"<rect x=\"{mx - pillW / 2}\" y=\"{y - 18}\" width=\"{pillW}\" height=\"15\" fill=\"#FFFFFF\" opacity=\"0.94\" rx=\"3\" />");
+                        sb.AppendLine($"<text x=\"{mx}\" y=\"{y - 7}\" text-anchor=\"middle\" font-family=\"{Esc(def.FontFamily)}\" font-size=\"11.5\" fill=\"#0F172A\">{Esc(e.Label)}</text>");
+                    }
                 }
                 y += 50;
             }
@@ -542,6 +822,59 @@ public sealed partial class NativeDiagramRenderingEngine : IDiagramRenderingEngi
 
         sb.AppendLine("</svg>");
         return (sb.ToString(), width, height);
+    }
+
+    private static (string Svg, int Width, int Height) RenderGanttSvg(DiagramDefinitionModel def)
+    {
+        var layout = GanttTimelineLayout.Create(def);
+        var width = GanttTimelineLayout.Width;
+        var height = layout.Height;
+        var source = new StringBuilder();
+        source.AppendLine($"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\">");
+        source.AppendLine($"<rect width=\"{width}\" height=\"{height}\" fill=\"#FFFFFF\" rx=\"8\" />");
+        source.AppendLine($"<rect width=\"{width}\" height=\"48\" fill=\"#142238\" rx=\"6\" />");
+        source.AppendLine($"<text x=\"16\" y=\"28\" font-family=\"{Esc(def.FontFamily)}\" font-size=\"12\" fill=\"#FFFFFF\">{Esc(def.YAxisLabel ?? "Activities")}</text>");
+        source.AppendLine($"<text x=\"{GanttTimelineLayout.Left + layout.PlotWidth / 2}\" y=\"18\" text-anchor=\"middle\" font-family=\"{Esc(def.FontFamily)}\" font-size=\"11\" fill=\"#FFFFFF\">{Esc(def.XAxisLabel ?? "Elapsed weeks")}</text>");
+        var ticks = (int)Math.Clamp(Math.Ceiling(layout.Range), 1, 12);
+        for (var tick = 0; tick <= ticks; tick++)
+        {
+            var week = layout.Minimum + tick * layout.Range / ticks;
+            var x = layout.X(week);
+            source.AppendLine($"<line x1=\"{x}\" y1=\"48\" x2=\"{x}\" y2=\"{height - GanttTimelineLayout.Bottom}\" stroke=\"#E2E8F0\" stroke-width=\"1\" />");
+            source.AppendLine($"<text x=\"{x}\" y=\"40\" text-anchor=\"middle\" font-family=\"{Esc(def.FontFamily)}\" font-size=\"10\" fill=\"#FFFFFF\">W{week:G3}</text>");
+        }
+        for (var i = 0; i < layout.Points.Count; i++)
+        {
+            var point = layout.Points[i];
+            var rowTop = layout.RowTops[i];
+            var rowHeight = layout.RowHeights[i];
+            var center = rowTop + rowHeight / 2;
+            var color = layout.Color(i);
+            if (i % 2 == 1) source.AppendLine($"<rect x=\"8\" y=\"{rowTop}\" width=\"{width - 16}\" height=\"{rowHeight}\" fill=\"#F8FAFC\" />");
+            source.AppendLine($"<g><title>{Esc(point.Label)}</title>");
+            for (var line = 0; line < layout.Labels[i].Count; line++)
+            {
+                var y = center - layout.Labels[i].Count * 7 + 12 + line * 14;
+                source.AppendLine($"<text x=\"16\" y=\"{y}\" font-family=\"{Esc(def.FontFamily)}\" font-size=\"11\" fill=\"#0F172A\">{Esc(layout.Labels[i][line])}</text>");
+            }
+            var start = point.SecondaryValue!.Value;
+            var x = layout.X(start);
+            var barWidth = layout.BarWidth(point.Value);
+            if (point.SeriesName == "milestone")
+                source.AppendLine($"<polygon points=\"{x},{center - 9} {x + 9},{center} {x},{center + 9} {x - 9},{center}\" fill=\"{color}\" stroke=\"#92400E\" stroke-width=\"1\" />");
+            else
+            {
+                source.AppendLine($"<rect x=\"{x}\" y=\"{center - 10}\" width=\"{barWidth}\" height=\"20\" fill=\"{color}\" rx=\"3\" />");
+                var textX = Math.Min(width - 12, x + barWidth + 76);
+                var textY = barWidth >= 90 ? center + 4 : rowTop + rowHeight - 2;
+                var textColor = barWidth >= 90 ? "#FFFFFF" : "#475569";
+                if (barWidth >= 90) textX = x + barWidth - 4;
+                source.AppendLine($"<text x=\"{textX}\" y=\"{textY}\" text-anchor=\"end\" font-family=\"{Esc(def.FontFamily)}\" font-size=\"9\" fill=\"{textColor}\">W{start:G3}-W{start + point.Value:G3}</text>");
+            }
+            source.AppendLine("</g>");
+        }
+        source.AppendLine("</svg>");
+        return (source.ToString(), width, height);
     }
 
     private static (string Svg, int Width, int Height) RenderChartSvg(DiagramDefinitionModel def)
@@ -630,6 +963,29 @@ public sealed partial class NativeDiagramRenderingEngine : IDiagramRenderingEngi
         DiagramType.DataFlowDiagram => "rounded",
         _ => "rectangle"
     };
+
+    private static (int X1, int Y1, int X2, int Y2) ComputeSvgBorderClippedEdge(
+        (int X, int Y, int W, int H) a,
+        (int X, int Y, int W, int H) b)
+    {
+        double ax = a.X + a.W / 2.0, ay = a.Y + a.H / 2.0;
+        double bx = b.X + b.W / 2.0, by = b.Y + b.H / 2.0;
+        double dx = bx - ax, dy = by - ay;
+        if (Math.Abs(dx) < 0.001 && Math.Abs(dy) < 0.001)
+            return ((int)ax, (int)ay, (int)bx, (int)by);
+
+        static (double X, double Y) ClipToRect(double cx, double cy, double hw, double hh, double vx, double vy)
+        {
+            var tx = Math.Abs(vx) > 0.001 ? hw / Math.Abs(vx) : double.PositiveInfinity;
+            var ty = Math.Abs(vy) > 0.001 ? hh / Math.Abs(vy) : double.PositiveInfinity;
+            var t = Math.Min(tx, ty);
+            return (cx + vx * t, cy + vy * t);
+        }
+
+        var (sx, sy) = ClipToRect(ax, ay, a.W / 2.0 + 2, a.H / 2.0 + 2, dx, dy);
+        var (ex, ey) = ClipToRect(bx, by, b.W / 2.0 + 3, b.H / 2.0 + 3, -dx, -dy);
+        return ((int)Math.Round(sx), (int)Math.Round(sy), (int)Math.Round(ex), (int)Math.Round(ey));
+    }
 
     private static string Esc(string? s) => WebUtility.HtmlEncode(s ?? string.Empty);
 }

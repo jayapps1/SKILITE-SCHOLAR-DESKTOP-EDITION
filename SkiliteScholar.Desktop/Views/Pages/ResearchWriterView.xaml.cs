@@ -41,6 +41,7 @@ public partial class ResearchWriterView : UserControl
             _vm.InsertFormattedTextRequested -= OnInsertFormattedTextRequested;
             _vm.InsertLiveCitationRunRequested -= OnInsertLiveCitationRunRequested;
             _vm.RefreshLiveCitationRunsRequested -= OnRefreshLiveCitationRunsRequested;
+            _vm.RemoveLiveCitationRunRequested -= OnRemoveLiveCitationRunRequested;
         }
 
         _vm = e.NewValue as ResearchWriterViewModel;
@@ -54,6 +55,7 @@ public partial class ResearchWriterView : UserControl
             _vm.InsertFormattedTextRequested += OnInsertFormattedTextRequested;
             _vm.InsertLiveCitationRunRequested += OnInsertLiveCitationRunRequested;
             _vm.RefreshLiveCitationRunsRequested += OnRefreshLiveCitationRunsRequested;
+            _vm.RemoveLiveCitationRunRequested += OnRemoveLiveCitationRunRequested;
             ApplyPaperAppearance();
             ApplyZoom();
         }
@@ -69,6 +71,7 @@ public partial class ResearchWriterView : UserControl
             _vm.InsertFormattedTextRequested -= OnInsertFormattedTextRequested;
             _vm.InsertLiveCitationRunRequested -= OnInsertLiveCitationRunRequested;
             _vm.RefreshLiveCitationRunsRequested -= OnRefreshLiveCitationRunsRequested;
+            _vm.RemoveLiveCitationRunRequested -= OnRemoveLiveCitationRunRequested;
         }
     }
 
@@ -82,15 +85,19 @@ public partial class ResearchWriterView : UserControl
             EditorRichTextBox.Document.Blocks.Add(paragraph);
         }
 
-        var citeRun = new Run(item.FormattedLabel)
-        {
-            Tag = item.AnchorId,
-            Foreground = new SolidColorBrush(Color.FromRgb(29, 78, 216)),
-            Background = new SolidColorBrush(Color.FromArgb(40, 37, 99, 235))
-        };
-        paragraph.Inlines.Add(new Run(" "));
-        paragraph.Inlines.Add(citeRun);
+        var insertion = EditorRichTextBox.CaretPosition?.GetInsertionPosition(LogicalDirection.Forward);
+        var citeRun = insertion is null ? new Run(item.FormattedLabel) : new Run(item.FormattedLabel, insertion);
+        citeRun.Foreground = new SolidColorBrush(Color.FromRgb(29, 78, 216));
+        citeRun.Background = new SolidColorBrush(Color.FromArgb(40, 37, 99, 235));
+        citeRun.Tag = item.AnchorId;
+        if (insertion is null) paragraph.Inlines.Add(citeRun);
         EditorRichTextBox.Focus();
+    }
+
+    private void OnRemoveLiveCitationRunRequested(object? sender, Guid anchorId)
+    {
+        if (EditorRichTextBox?.Document is null) return;
+        FlowDocumentStructuredSerializer.RemoveCitationAnchorRuns(EditorRichTextBox.Document, anchorId);
     }
 
     private void OnRefreshLiveCitationRunsRequested(object? sender, IReadOnlyDictionary<Guid, string> labelMap)
@@ -298,21 +305,25 @@ public partial class ResearchWriterView : UserControl
         switch (tag)
         {
             case "h1":
+                paragraph.Tag = "heading1";
                 paragraph.FontSize = 24;
                 paragraph.FontWeight = FontWeights.Bold;
                 paragraph.Margin = new Thickness(0, 12, 0, 6);
                 break;
             case "h2":
+                paragraph.Tag = "heading2";
                 paragraph.FontSize = 19;
                 paragraph.FontWeight = FontWeights.Bold;
                 paragraph.Margin = new Thickness(0, 10, 0, 4);
                 break;
             case "h3":
+                paragraph.Tag = "heading3";
                 paragraph.FontSize = 16;
                 paragraph.FontWeight = FontWeights.SemiBold;
                 paragraph.Margin = new Thickness(0, 8, 0, 4);
                 break;
             default:
+                paragraph.Tag = "paragraph";
                 var baseSize = (_vm?.SelectedFontSize ?? 12.0) * (96.0 / 72.0);
                 paragraph.FontSize = baseSize;
                 paragraph.FontWeight = FontWeights.Normal;
@@ -450,6 +461,42 @@ public partial class ResearchWriterView : UserControl
         EditorRichTextBox.Focus();
     }
 
+    private int? TryGetHeadingBlockIndexAtCaret()
+    {
+        var para = EditorRichTextBox.CaretPosition?.Paragraph;
+        if (para is null || EditorRichTextBox.Document is null) return null;
+        var tag = FlowDocumentStructuredSerializer.DetectHeadingTag(para);
+        if (tag is not ("heading1" or "heading2" or "heading3")) return null;
+
+        var idx = 0;
+        foreach (var blk in EditorRichTextBox.Document.Blocks)
+        {
+            if (ReferenceEquals(blk, para)) return idx;
+            idx++;
+        }
+        return null;
+    }
+
+    private void OnEditorContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (ConvertHeadingMenuItem is not null)
+        {
+            var headingIdx = TryGetHeadingBlockIndexAtCaret();
+            ConvertHeadingMenuItem.IsEnabled = headingIdx.HasValue && _vm is not null && !_vm.IsReadOnly;
+            ConvertHeadingMenuItem.Visibility = headingIdx.HasValue ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    private async void OnConvertHeadingToSubsectionClick(object sender, RoutedEventArgs e)
+    {
+        if (_vm is null) return;
+        var headingIdx = TryGetHeadingBlockIndexAtCaret();
+        if (headingIdx.HasValue)
+        {
+            await _vm.ConvertInternalHeadingAtBlockIndexAsync(headingIdx.Value);
+        }
+    }
+
     private async void OnInsertImageClick(object sender, RoutedEventArgs e)
     {
         if (_vm is null || _vm.IsReadOnly || EditorRichTextBox.Document is null) return;
@@ -511,11 +558,12 @@ public partial class ResearchWriterView : UserControl
     {
         if (_vm is null || _vm.IsReadOnly || string.IsNullOrEmpty(_vm.FindQuery)) return;
         if (!EditorRichTextBox.Selection.IsEmpty &&
-            string.Equals(EditorRichTextBox.Selection.Text, _vm.FindQuery, StringComparison.OrdinalIgnoreCase))
+            string.Equals(EditorRichTextBox.Selection.Text, _vm.FindQuery, StringComparison.OrdinalIgnoreCase) &&
+            !(EditorRichTextBox.Selection.Start.Parent is Run selRun && selRun.Tag is Guid))
         {
             EditorRichTextBox.Selection.Text = _vm.ReplaceQuery ?? string.Empty;
         }
-        FindAndSelectNext(_vm.FindQuery);
+        FindAndSelectNext(_vm.FindQuery, wrapAround: true, skipCitationRuns: true);
     }
 
     private void OnReplaceAllClick(object sender, RoutedEventArgs e)
@@ -523,21 +571,21 @@ public partial class ResearchWriterView : UserControl
         if (_vm is null || _vm.IsReadOnly || string.IsNullOrEmpty(_vm.FindQuery)) return;
         _lastFindPointer = EditorRichTextBox.Document.ContentStart;
         var guard = 0;
-        while (guard++ < 500 && FindAndSelectNext(_vm.FindQuery, wrapAround: false))
+        while (guard++ < 500 && FindAndSelectNext(_vm.FindQuery, wrapAround: false, skipCitationRuns: true))
         {
             EditorRichTextBox.Selection.Text = _vm.ReplaceQuery ?? string.Empty;
         }
     }
 
-    private bool FindAndSelectNext(string? query, bool wrapAround = true)
+    private bool FindAndSelectNext(string? query, bool wrapAround = true, bool skipCitationRuns = false)
     {
         if (string.IsNullOrEmpty(query) || EditorRichTextBox.Document is null) return false;
 
         var start = _lastFindPointer ?? EditorRichTextBox.Document.ContentStart;
-        var found = FindFromPointer(start, query);
+        var found = FindFromPointer(start, query, skipCitationRuns);
         if (found is null && wrapAround)
         {
-            found = FindFromPointer(EditorRichTextBox.Document.ContentStart, query);
+            found = FindFromPointer(EditorRichTextBox.Document.ContentStart, query, skipCitationRuns);
         }
 
         if (found is null) return false;
@@ -548,11 +596,12 @@ public partial class ResearchWriterView : UserControl
         return true;
     }
 
-    private static (TextPointer Start, TextPointer End)? FindFromPointer(TextPointer start, string query)
+    private static (TextPointer Start, TextPointer End)? FindFromPointer(TextPointer start, string query, bool skipCitationRuns = false)
     {
         for (var p = start; p is not null; p = p.GetNextContextPosition(LogicalDirection.Forward))
         {
             if (p.GetPointerContext(LogicalDirection.Forward) != TextPointerContext.Text) continue;
+            if (skipCitationRuns && p.Parent is Run r && r.Tag is Guid) continue;
             var runText = p.GetTextInRun(LogicalDirection.Forward);
             var idx = runText.IndexOf(query, StringComparison.OrdinalIgnoreCase);
             if (idx >= 0)

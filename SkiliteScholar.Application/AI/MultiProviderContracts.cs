@@ -203,6 +203,20 @@ public interface IAiProviderAdapter
         TimeSpan timeout,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Optional incremental streaming generation hook. Providers that support streaming (e.g., OpenAI-compatible SSE,
+    /// Ollama NDJSON) invoke <paramref name="onDelta"/> as content arrives and preserve received partial text on
+    /// interruption. Non-streaming providers cleanly fall back to <see cref="GenerateTextAsync"/>.
+    /// </summary>
+    Task<AiGenerationResponse> GenerateTextStreamingAsync(
+        AiProviderProfileDto profile,
+        string? credential,
+        AiGenerationRequest request,
+        TimeSpan timeout,
+        Func<string, CancellationToken, Task>? onDelta,
+        CancellationToken cancellationToken = default) =>
+        GenerateTextAsync(profile, credential, request, timeout, cancellationToken);
+
     Task<AiEmbeddingResponse> GenerateEmbeddingsAsync(
         AiProviderProfileDto profile,
         string? credential,

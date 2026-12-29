@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -98,6 +98,10 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
     private readonly IDialogService _dialogService;
     private readonly INotificationService _notifications;
     private readonly ILogger<ResearchWriterViewModel> _logger;
+    private readonly SkiliteScholar.Application.Analysis.IStatisticalAnalysisService? _statisticalAnalysisService;
+    private readonly SkiliteScholar.Application.Analysis.IResearchAnalysisReportService? _analysisReportService;
+    private readonly SkiliteScholar.Application.Export.IManuscriptRecoveryService? _manuscriptRecoveryService;
+    private readonly IDiagramRenderingEngine? _diagramRenderingEngine;
 
     private readonly DispatcherTimer _autosaveTimer;
     private ResearchTemplateDto? _activeTemplate;
@@ -130,7 +134,13 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         INavigationService navigationService,
         IDialogService dialogService,
         INotificationService notifications,
-        ILogger<ResearchWriterViewModel> logger)
+        ILogger<ResearchWriterViewModel> logger,
+        SkiliteScholar.Application.Analysis.IStatisticalAnalysisService? statisticalAnalysisService = null,
+        SkiliteScholar.Application.Analysis.IResearchAnalysisReportService? analysisReportService = null,
+        SkiliteScholar.Application.Export.IManuscriptRecoveryService? manuscriptRecoveryService = null,
+        IDiagramRenderingEngine? diagramRenderingEngine = null,
+        ReferenceMetadataChanges? metadataChanges = null,
+        ReferenceReviewNavigation? referenceReviewNavigation = null)
         : base(AppRoutes.ResearchWriter)
     {
         _workspaceContext = workspaceContext;
@@ -157,6 +167,13 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         _dialogService = dialogService;
         _notifications = notifications;
         _logger = logger;
+        _statisticalAnalysisService = statisticalAnalysisService;
+        _analysisReportService = analysisReportService;
+        _manuscriptRecoveryService = manuscriptRecoveryService;
+        _diagramRenderingEngine = diagramRenderingEngine;
+        _metadataChanges = metadataChanges;
+        _referenceReviewNavigation = referenceReviewNavigation;
+        if (_metadataChanges is not null) _metadataChanges.Changed += OnReferenceMetadataChanged;
 
         _autosaveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
         _autosaveTimer.Tick += OnAutosaveTimerTick;
@@ -225,7 +242,16 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
     [ObservableProperty] public partial string RecoveryBannerMessage { get; set; } = string.Empty;
     private DocumentRecoverySnapshotDto? _pendingRecoverySnapshot;
 
+    // Phase 7E.3: Main Chapter AI Generation Toggle (MAIN CHAPTER HEADINGS ONLY)
+    [ObservableProperty] public partial bool IsSelectedSectionMainChapter { get; set; }
+    [ObservableProperty] public partial bool IsSelectedChapterAiGenerationEnabled { get; set; } = true;
+    [ObservableProperty] public partial string ChapterAiGenerationExplanation { get; set; } = string.Empty;
+    [ObservableProperty] public partial bool HasExistingContentUnderDisabledChapter { get; set; }
+    [ObservableProperty] public partial string SelectedChapterWordBreakdownText { get; set; } = string.Empty;
+    private bool _suppressChapterToggleCallback;
+
     public bool IsGuestMode => _currentUser.IsGuest;
+    public bool IsEditable => !IsReadOnly;
     public bool CanUseSavedAiDrafts => _featureAccess.Evaluate(AppFeature.AiResearchAssistant).IsAllowed;
     public string GuestDraftRestrictionMessage => FeatureAccessPolicy.GuestAiRestrictionMessage;
     public DocumentFormattingSettingsDto CurrentFormatting => new(
@@ -238,6 +264,7 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
     public void NotifyEditorContentModified(int liveWords, int liveChars)
     {
         if (IsReadOnly || SelectedSectionId is null) return;
+        _editorRevision++;
         SectionWordCount = liveWords;
         SectionCharacterCount = liveChars;
         HasUnsavedChanges = true;
@@ -300,9 +327,10 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
             await LoadProjectContextAsync(active.Id);
             await LoadSavedDraftsAsync(active.Id);
             await LoadWorkspaceReferencesForWriterAsync();
+            await LoadSavedStatisticalRunsAsync();
 
             var recoverySnaps = await _documentService.GetPendingRecoverySnapshotsAsync(active.Id);
-            _pendingRecoverySnapshot = recoverySnaps.FirstOrDefault();
+            _pendingRecoverySnapshot = recoverySnaps.FirstOrDefault(s => s.State == DocumentRecoveryState.UnsavedEdits);
             HasPendingRecovery = _pendingRecoverySnapshot is not null;
             if (_pendingRecoverySnapshot is not null)
             {
@@ -326,7 +354,17 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         if (node is null || _workspaceContext.Current is null) return;
         if (SelectedSectionId == node.SectionId) return;
 
+        // Cancel any in-flight AI draft for the departing section and clear stale preview cards
+        CancelAiDraftGeneration();
+        CurrentAiPreview = null;
+        PopulateStructuredDraftReviewFromPreview(null);
+
         await FlushPendingSaveAsync();
+        if (HasUnsavedChanges)
+        {
+            _notifications.ShowWarning("Save required", "Your edits remain in the editor. Retry saving before changing sections.");
+            return;
+        }
         await LoadSectionInternalAsync(_workspaceContext.Current.Id, node.SectionId);
     }
 
@@ -412,6 +450,10 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
     private async Task RestoreRecoveryAsync()
     {
         if (_pendingRecoverySnapshot is null || _workspaceContext.Current is null) return;
+        if (SelectedSectionId.HasValue && SelectedSectionId.Value != _pendingRecoverySnapshot.SectionId)
+        {
+            await FlushPendingSaveAsync();
+        }
         await LoadSectionInternalAsync(_workspaceContext.Current.Id, _pendingRecoverySnapshot.SectionId);
         if (_loadedSection is not null)
         {
@@ -426,7 +468,7 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
             SaveStatusText = "Recovered unsaved edits — press Ctrl+S to save";
         }
         HasPendingRecovery = false;
-        _notifications.ShowSuccess("Edits recovered", "Restored your interrupted edits into the editor. Save to commit them.");
+        _notifications.ShowSuccess("Edits recovered", "Restored your interrupted edits into the editor. Automatic saving is pending.");
     }
 
     [RelayCommand]
@@ -514,6 +556,12 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         }
     }
 
+    public override async Task<bool> PrepareToLeaveAsync()
+    {
+        await FlushPendingSaveAsync();
+        return !HasUnsavedChanges;
+    }
+
     private async Task InsertSelectedDraftCoreAsync(DraftInsertionMode mode, bool confirmedReplace)
     {
         if (IsReadOnly || _workspaceContext.Current is null || !SelectedSectionId.HasValue || SelectedDraft is null) return;
@@ -540,22 +588,35 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         }
     }
 
+    private readonly SemaphoreSlim _saveGate = new(1, 1);
+    private long _editorRevision;
+    private Guid? _loadedWorkspaceId;
+
     private async Task SaveCurrentSectionCoreAsync(bool showToast)
     {
+        await _saveGate.WaitAsync();
+        try
+        {
         if (IsReadOnly || _workspaceContext.Current is null || _loadedSection is null || _editorContentProvider is null) return;
         _autosaveTimer.Stop();
+        var workspaceId = _loadedWorkspaceId ?? _workspaceContext.Current.Id;
+        var section = _loadedSection;
+        var revision = _editorRevision;
+        var (content, plainText) = _editorContentProvider();
+        SaveStatusText = "Saving changes…";
 
         try
         {
-            var (content, plainText) = _editorContentProvider();
             var result = await _documentService.SaveSectionContentAsync(new SaveSectionContentRequest(
-                _workspaceContext.Current.Id,
-                _loadedSection.Id,
+                workspaceId,
+                section.Id,
                 content,
                 plainText,
-                _loadedSection.ConcurrencyVersion));
+                section.ConcurrencyVersion));
 
-            _loadedSection = _loadedSection with
+            if (_loadedWorkspaceId != workspaceId || _loadedSection?.Id != section.Id) return;
+
+            _loadedSection = section with
             {
                 Content = content,
                 PlainTextSnapshot = plainText,
@@ -565,14 +626,28 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
                 LastSavedUtc = result.SavedUtc
             };
 
+            if (revision != _editorRevision)
+            {
+                HasUnsavedChanges = true;
+                SaveStatusText = "Unsaved changes…";
+                _autosaveTimer.Start();
+                return;
+            }
             SectionWordCount = result.SectionWordCount;
             SectionCharacterCount = result.SectionCharacterCount;
             DocumentTotalWordCount = result.DocumentTotalWordCount;
             DocumentTotalCharacterCount = result.DocumentTotalCharacterCount;
             HasUnsavedChanges = false;
+            if (_pendingRecoverySnapshot?.SectionId == section.Id && _pendingRecoverySnapshot.CapturedUtc <= result.SavedUtc)
+            {
+                _pendingRecoverySnapshot = null;
+                HasPendingRecovery = false;
+                RecoveryBannerMessage = string.Empty;
+            }
             SaveStatusText = "All changes saved";
             LastSavedDisplay = $"Last saved {result.SavedUtc.ToLocalTime():HH:mm:ss}";
             UpdateOutlineNodeMetrics(_loadedSection.Id, result.SectionWordCount, SelectedSectionStatus);
+            if (_workspaceContext.Current?.Id == workspaceId) _ = RefreshIntegrityDashboardAsync();
 
             if (showToast)
             {
@@ -581,20 +656,30 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         }
         catch (DocumentConcurrencyException ex)
         {
+            if (_loadedWorkspaceId != workspaceId || _loadedSection?.Id != section.Id) return;
             SaveStatusText = "Save conflict — refresh required";
             _notifications.ShowWarning("Concurrency conflict", ex.Message);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Could not save section; capturing recovery snapshot.");
-            SaveStatusText = "Save failed — recovery snapshot stored";
+            if (_loadedWorkspaceId != workspaceId || _loadedSection?.Id != section.Id) return;
+            SaveStatusText = "Save failed — retry save";
             if (_editorContentProvider is not null)
             {
                 var (c, p) = _editorContentProvider();
-                try { await _documentService.SaveRecoverySnapshotAsync(_workspaceContext.Current.Id, _loadedSection.Id, c, p); } catch { }
+                try
+                {
+                    await _documentService.SaveRecoverySnapshotAsync(workspaceId, section.Id, c, p);
+                    if (_loadedWorkspaceId == workspaceId && _loadedSection?.Id == section.Id)
+                        SaveStatusText = "Save failed — recovery snapshot stored; retry save";
+                }
+                catch { }
             }
             if (showToast) _notifications.ShowWarning("Save failed", ex.Message);
         }
+        }
+        finally { _saveGate.Release(); }
     }
 
     private async Task LoadSectionInternalAsync(Guid workspaceId, Guid sectionId)
@@ -602,6 +687,7 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         var detail = await _documentService.GetSectionAsync(workspaceId, sectionId);
         if (detail is null) return;
 
+        _loadedWorkspaceId = workspaceId;
         _loadedSection = detail;
         SelectedSectionId = detail.Id;
         SelectedSectionHeading = string.IsNullOrWhiteSpace(detail.DisplayNumber) ? detail.Title : $"{detail.DisplayNumber} {detail.Title}";
@@ -609,6 +695,7 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         SectionWordCount = detail.WordCount;
         SectionCharacterCount = detail.CharacterCount;
         HasUnsavedChanges = false;
+        UpdateMainChapterToggleState(detail);
         SaveStatusText = "All changes saved";
         LastSavedDisplay = detail.LastSavedUtc.HasValue
             ? $"Last saved {detail.LastSavedUtc.Value.ToLocalTime():HH:mm:ss}"
@@ -623,6 +710,89 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         await RefreshSectionCitationsAndBibliographyAsync(workspaceId);
         await LoadReviewAndVersionsAsync(workspaceId);
         await LoadFiguresAndDiagramsAsync(workspaceId);
+        await CheckInterruptedDraftCheckpointAsync();
+    }
+
+    private void UpdateMainChapterToggleState(ResearchDocumentSectionDetailDto detail)
+    {
+        _suppressChapterToggleCallback = true;
+        try
+        {
+            IsSelectedSectionMainChapter = detail.IsMainChapterHeading;
+            IsSelectedChapterAiGenerationEnabled = detail.IsAiGenerationEnabled;
+            ChapterAiGenerationExplanation = detail.IsAiGenerationEnabled
+                ? "AI may generate chapter-level content while avoiding material assigned to its subsections."
+                : "AI generation is disabled for this chapter heading. Its subsections can still be generated normally.";
+            HasExistingContentUnderDisabledChapter = detail.IsMainChapterHeading
+                && !detail.IsAiGenerationEnabled
+                && (detail.WordCount > 0 || !string.IsNullOrWhiteSpace(detail.PlainTextSnapshot));
+
+            if (detail.IsMainChapterHeading)
+            {
+                var node = Flatten(OutlineRoots).FirstOrDefault(n => n.SectionId == detail.Id);
+                var descendantWords = node is not null ? SumDescendantWords(node) : 0;
+                SelectedChapterWordBreakdownText = $"Direct heading: {detail.WordCount:N0} words  •  Subsections: {descendantWords:N0} words";
+            }
+            else
+            {
+                SelectedChapterWordBreakdownText = string.Empty;
+            }
+        }
+        finally
+        {
+            _suppressChapterToggleCallback = false;
+        }
+    }
+
+    private static int SumDescendantWords(WriterOutlineNodeViewModel node)
+    {
+        var total = 0;
+        foreach (var child in node.Children)
+        {
+            total += child.WordCount + SumDescendantWords(child);
+        }
+        return total;
+    }
+
+    partial void OnIsSelectedChapterAiGenerationEnabledChanged(bool value)
+    {
+        if (_suppressChapterToggleCallback || !IsSelectedSectionMainChapter) return;
+        _ = PersistSelectedChapterAiGenerationAsync(value);
+    }
+
+    private async Task PersistSelectedChapterAiGenerationAsync(bool enabled)
+    {
+        if (IsReadOnly || _workspaceContext.Current is null || !SelectedSectionId.HasValue || !IsSelectedSectionMainChapter)
+        {
+            return;
+        }
+
+        try
+        {
+            var updated = await _documentService.SetChapterAiGenerationEnabledAsync(
+                _workspaceContext.Current.Id,
+                SelectedSectionId.Value,
+                enabled);
+
+            if (_loadedSection is not null && _loadedSection.Id == updated.Id)
+            {
+                _loadedSection = _loadedSection with { IsAiGenerationEnabled = updated.IsAiGenerationEnabled };
+                UpdateMainChapterToggleState(_loadedSection);
+            }
+
+            _notifications.Show(
+                updated.IsAiGenerationEnabled ? "Chapter AI generation enabled" : "Chapter AI generation disabled",
+                updated.IsAiGenerationEnabled
+                    ? $"AI may now generate chapter-level framing under \"{updated.DisplayHeading}\" while respecting its subsections."
+                    : $"AI generation is disabled for \"{updated.DisplayHeading}\" (0 AI credits). Existing content is preserved and subsections remain enabled.");
+        }
+        catch (Exception ex)
+        {
+            _suppressChapterToggleCallback = true;
+            IsSelectedChapterAiGenerationEnabled = !enabled;
+            _suppressChapterToggleCallback = false;
+            _notifications.ShowWarning("Could not update chapter setting", ex.Message);
+        }
     }
 
     [RelayCommand]
@@ -750,6 +920,11 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         DiscardCurrentPreview();
         SubsectionResults.Clear();
         await FlushPendingSaveAsync();
+        if (HasUnsavedChanges)
+        {
+            _notifications.ShowWarning("Workspace switch paused", "The previous workspace still has unsaved edits. Retry Save before opening another manuscript.");
+            return;
+        }
         await LoadWorkspaceDocumentAsync();
     }
 
@@ -764,6 +939,9 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         if (_disposed) return;
         _disposed = true;
         CancelPendingAiDraft();
+        _integrityScanCts?.Cancel();
+        _integrityScanCts?.Dispose();
+        if (_metadataChanges is not null) _metadataChanges.Changed -= OnReferenceMetadataChanged;
         _autosaveTimer.Stop();
         _autosaveTimer.Tick -= OnAutosaveTimerTick;
         _workspaceContext.Changed -= OnWorkspaceChanged;

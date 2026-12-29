@@ -142,6 +142,59 @@ public sealed class AiExecutionService(
             cancellationToken).ConfigureAwait(false);
     }
 
+    public Task<AiGenerationResponse> GenerateTextStreamingAsync(
+        AiExecutionRouteOverride? routeOverride,
+        string systemInstruction,
+        string userPrompt,
+        IReadOnlyList<AiImageAttachment>? imageAttachments,
+        Func<string, CancellationToken, Task>? onDelta,
+        Guid? workspaceId = null,
+        int? maxOutputTokens = null,
+        float? temperature = null,
+        bool expectJsonObject = false,
+        CancellationToken cancellationToken = default) =>
+        GenerateTextCoreWithOptionalStreamingAsync(
+            routeOverride, systemInstruction, userPrompt, imageAttachments, onDelta,
+            workspaceId, maxOutputTokens, temperature, expectJsonObject, cancellationToken);
+
+    private async Task<AiGenerationResponse> GenerateTextCoreWithOptionalStreamingAsync(
+        AiExecutionRouteOverride? routeOverride,
+        string systemInstruction,
+        string userPrompt,
+        IReadOnlyList<AiImageAttachment>? imageAttachments,
+        Func<string, CancellationToken, Task>? onDelta,
+        Guid? workspaceId,
+        int? maxOutputTokens,
+        float? temperature,
+        bool expectJsonObject,
+        CancellationToken cancellationToken)
+    {
+        if (routingService is not null && profileService is not null && providerFactory is not null)
+        {
+            var dynamicResult = await TryExecuteDynamicGenerationAsync(
+                routeOverride,
+                AiOperationType.TextGeneration,
+                systemInstruction,
+                userPrompt,
+                imageAttachments,
+                workspaceId,
+                maxOutputTokens,
+                temperature,
+                expectJsonObject,
+                cancellationToken,
+                onDelta).ConfigureAwait(false);
+
+            if (dynamicResult is not null)
+            {
+                return dynamicResult;
+            }
+        }
+
+        return await GenerateTextAsync(
+            routeOverride, systemInstruction, userPrompt, imageAttachments,
+            workspaceId, maxOutputTokens, temperature, expectJsonObject, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<AiEmbeddingResponse> GenerateEmbeddingsAsync(
         IReadOnlyList<string> inputs,
         Guid? workspaceId = null,
@@ -323,7 +376,8 @@ public sealed class AiExecutionService(
         int? maxOutputTokens,
         float? temperature,
         bool expectJsonObject,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<string, CancellationToken, Task>? onDelta = null)
     {
         var originatingResearcherId = EnsureAuthenticatedResearcher();
         var requestId = Guid.NewGuid();
@@ -472,7 +526,8 @@ public sealed class AiExecutionService(
         int? maxOutputTokens,
         float? temperature,
         bool expectJsonObject,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<string, CancellationToken, Task>? onDelta = null)
     {
         var originatingResearcherId = EnsureAuthenticatedResearcher();
         var requestId = Guid.NewGuid();
@@ -587,7 +642,9 @@ public sealed class AiExecutionService(
         var timeout = TimeSpan.FromSeconds(Math.Clamp(profile.TimeoutSeconds, AiProviderConfiguration.MinTimeoutSeconds, AiProviderConfiguration.MaxTimeoutSeconds));
 
         using var lease = await requestPolicy.AcquireConcurrencySlotAsync(originatingResearcherId, profile.MaxConcurrentRequests, cancellationToken).ConfigureAwait(false);
-        var response = await adapter.GenerateTextAsync(profile, credential, req, timeout, cancellationToken).ConfigureAwait(false);
+        var response = onDelta is not null
+            ? await adapter.GenerateTextStreamingAsync(profile, credential, req, timeout, onDelta, cancellationToken).ConfigureAwait(false)
+            : await adapter.GenerateTextAsync(profile, credential, req, timeout, cancellationToken).ConfigureAwait(false);
 
         await usageService.RecordUsageAsync(new AiUsageRecord
         {

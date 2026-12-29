@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
@@ -57,12 +57,15 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
     private readonly ICitationFormattingEngine _formattingEngine;
     private readonly IScholarlyMetadataEnrichmentService _enrichmentService;
     private readonly IReferenceReconciliationService _reconciliationService;
+    private readonly IScholarlyCitationFinderService? _citationFinderService;
     private readonly IFolderLauncher _folderLauncher;
     private readonly INavigationService _navigationService;
     private readonly IDialogService _dialogService;
     private readonly INotificationService _notifications;
     private readonly ILogger<ReferencesCitationsViewModel> _logger;
     private bool _disposed;
+    private int? _editReferenceRevision;
+    private string? _loadedReferenceEditorSnapshot;
 
     public ReferencesCitationsViewModel(
         IWorkspaceContext workspaceContext,
@@ -76,7 +79,10 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
         INavigationService navigationService,
         IDialogService dialogService,
         INotificationService notifications,
-        ILogger<ReferencesCitationsViewModel> logger)
+        ILogger<ReferencesCitationsViewModel> logger,
+        IScholarlyCitationFinderService? citationFinderService = null,
+        ReferenceMetadataChanges? metadataChanges = null,
+        ReferenceReviewNavigation? referenceReviewNavigation = null)
         : base(AppRoutes.ReferencesCitations)
     {
         _workspaceContext = workspaceContext;
@@ -86,11 +92,15 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
         _formattingEngine = formattingEngine;
         _enrichmentService = enrichmentService;
         _reconciliationService = reconciliationService;
+        _citationFinderService = citationFinderService;
         _folderLauncher = folderLauncher;
         _navigationService = navigationService;
         _dialogService = dialogService;
         _notifications = notifications;
         _logger = logger;
+        _metadataChanges = metadataChanges;
+        _referenceReviewNavigation = referenceReviewNavigation;
+        if (_metadataChanges is not null) _metadataChanges.Changed += OnReferenceMetadataChanged;
 
         _workspaceContext.Changed += OnWorkspaceChanged;
     }
@@ -98,7 +108,7 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
     public IReadOnlyList<AcademicSourceType> SourceTypes { get; } = Enum.GetValues<AcademicSourceType>();
     public IReadOnlyList<EvidenceVerificationStatus> VerificationStatuses { get; } = Enum.GetValues<EvidenceVerificationStatus>();
     public IReadOnlyList<CitationStyleOption> CitationStyles { get; } =
-        [CitationStyleOption.APA, CitationStyleOption.IEEE, CitationStyleOption.Harvard, CitationStyleOption.Chicago, CitationStyleOption.Vancouver, CitationStyleOption.MLA, CitationStyleOption.Numbered];
+        CitationStyleCatalog.AllStyles;
 
     public ObservableCollection<WorkspaceReferenceDto> References { get; } = [];
     public ObservableCollection<DuplicateReferenceGroupDto> DuplicateGroups { get; } = [];
@@ -148,6 +158,7 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
     [ObservableProperty] public partial string EditEdition { get; set; } = string.Empty;
     [ObservableProperty] public partial string EditVolume { get; set; } = string.Empty;
     [ObservableProperty] public partial string EditIssue { get; set; } = string.Empty;
+    [ObservableProperty] public partial string EditArticleNumber { get; set; } = string.Empty;
     [ObservableProperty] public partial string EditPageRange { get; set; } = string.Empty;
     [ObservableProperty] public partial string EditDoi { get; set; } = string.Empty;
     [ObservableProperty] public partial string EditIsbn { get; set; } = string.Empty;
@@ -174,24 +185,72 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
     [ObservableProperty] public partial string EnrichmentQuery { get; set; } = string.Empty;
     [ObservableProperty] public partial string EnrichmentStatusText { get; set; } = string.Empty;
 
+    private CancellationTokenSource? _searchDebounceCts;
+    private CancellationTokenSource? _enrichmentCts;
+    private long _enrichmentRequestVersion;
+
+    public bool HasSelectedReference => SelectedReference is not null;
+    public bool HasNoMatchingReferences => References.Count == 0;
+
     protected override async Task OnNavigatedToAsync()
     {
+        if (HasPendingReferenceEditorChanges)
+        {
+            _notifications.ShowWarning("Reference form has unsaved edits", "Your edits are preserved. Save or discard them before reopening another reference.");
+            return;
+        }
         await LoadWorkspaceDataAsync();
+        await OpenRequestedReferenceReviewAsync();
     }
 
     partial void OnSearchQueryChanged(string value)
     {
-        _ = LoadWorkspaceDataAsync();
+        _searchDebounceCts?.Cancel();
+        _searchDebounceCts?.Dispose();
+        _searchDebounceCts = new CancellationTokenSource();
+        var token = _searchDebounceCts.Token;
+        _ = DebouncedSearchReloadAsync(token);
+    }
+
+    private async Task DebouncedSearchReloadAsync(CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(180, ct);
+            if (!ct.IsCancellationRequested)
+            {
+                await LoadWorkspaceDataAsync();
+            }
+        }
+        catch (OperationCanceledException) { }
     }
 
     partial void OnSelectedReferenceChanged(WorkspaceReferenceDto? value)
     {
+        // Phase 7B.6A.1 (UAT-REF-05 / UAT-REF-06): Cancel any in-flight lookup and clear stale candidates/proposals
+        // whenever selection changes so metadata from Reference A can NEVER leak onto Reference B!
+        _enrichmentCts?.Cancel();
+        _enrichmentRequestVersion++;
+        EnrichmentCandidates.Clear();
+        EnrichmentStatusText = string.Empty;
+        ActiveReviewProposal = null;
+        HasActiveReviewProposal = false;
+        ReviewFieldDiffs.Clear();
+        ReviewProposalSummary = string.Empty;
+
+        OnPropertyChanged(nameof(HasSelectedReference));
+
         if (value is null)
         {
+            ClearReferenceEditorFields();
             SelectedReferenceIeeePreview = string.Empty;
             SelectedReferenceApaPreview = string.Empty;
             SelectedReferenceHarvardPreview = string.Empty;
             SelectedReferenceVancouverPreview = string.Empty;
+            RefreshSelectedReferencePreviews(null);
+            EditorModeBanner = References.Count == 0
+                ? "No references match the current search or filter. Clear filters or add a reference."
+                : "Select a reference to inspect or edit its metadata.";
             return;
         }
 
@@ -202,7 +261,44 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
         SelectedReferenceHarvardPreview = _formattingEngine.FormatBibliographyEntry(CitationStyleOption.Harvard, value);
         SelectedReferenceVancouverPreview = _formattingEngine.FormatBibliographyEntry(CitationStyleOption.Vancouver, value, 1);
         EnrichmentQuery = !string.IsNullOrWhiteSpace(value.Doi) ? value.Doi : value.Title;
-        EditorModeBanner = $"Editing reference ({value.AttachmentBadge} · {value.RagEligibilityBadge} · {value.Completeness.ScorePercent}% metadata)";
+
+        var hasDoiConflict = DuplicateGroups.Any(g =>
+            g.Classification == DuplicateClassification.ConflictingDoiIdentity &&
+            g.References.Any(r => r.Id == value.Id));
+        var conflictNote = hasDoiConflict ? " · ⚠ DOI Identity Conflict (Review Required)" : string.Empty;
+        EditorModeBanner = $"{value.AttachmentBadge} · {value.Completeness.ScorePercent}% fields filled · Verification: {value.VerificationStatus} · {value.ReadinessBadge}{conflictNote}";
+    }
+
+    private void ClearReferenceEditorFields()
+    {
+        _loadedReferenceEditorSnapshot = null;
+        EditReferenceId = null;
+        EditTitle = string.Empty;
+        EditAuthorsText = string.Empty;
+        EditSourceType = AcademicSourceType.JournalArticle;
+        EditYear = string.Empty;
+        EditJournal = string.Empty;
+        EditPublisher = string.Empty;
+        EditEdition = string.Empty;
+        EditVolume = string.Empty;
+        EditIssue = string.Empty;
+        EditPageRange = string.Empty;
+        EditArticleNumber = string.Empty;
+        _editReferenceRevision = null;
+        EditDoi = string.Empty;
+        EditIsbn = string.Empty;
+        EditIssn = string.Empty;
+        EditUrl = string.Empty;
+        EditAccessDate = string.Empty;
+        EditInstitution = string.Empty;
+        EditKeywords = string.Empty;
+        EditAbstract = string.Empty;
+        EditVerificationStatus = EvidenceVerificationStatus.Unverified;
+        EditCitationKey = string.Empty;
+        EditGroundsResearchDesign = true;
+        EditActiveInReportCitations = true;
+        EditProjectRelevance = ReferenceRelevanceStatus.Unreviewed;
+        ScopeWarningNotice = string.Empty;
     }
 
     [RelayCommand]
@@ -225,16 +321,25 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
         HasActiveWorkspace = true;
         WorkspaceTitle = active.Name;
 
+        var requestVersion = System.Threading.Interlocked.Increment(ref _loadWorkspaceRequestVersion);
         await RunBusyAsync(async () =>
         {
-            var allList = await _referenceLibrary.ListForWorkspaceAsync(active.Id, SearchQuery);
-            UpdateLibraryMetricsAndFilter(allList);
-            var filtered = ApplyReferenceFilter(allList);
+            var allUnfiltered = await _referenceLibrary.ListForWorkspaceAsync(active.Id);
+            if (requestVersion != _loadWorkspaceRequestVersion) return;
+            UpdateLibraryMetricsAndFilter(allUnfiltered);
+
+            var searchList = string.IsNullOrWhiteSpace(SearchQuery)
+                ? allUnfiltered
+                : await _referenceLibrary.ListForWorkspaceAsync(active.Id, SearchQuery);
+            if (requestVersion != _loadWorkspaceRequestVersion) return;
+            var filtered = ApplyReferenceFilter(searchList);
             var selectedId = SelectedReference?.Id;
             References.Clear();
             foreach (var r in filtered) References.Add(r);
+            OnPropertyChanged(nameof(HasNoMatchingReferences));
 
             var report = await _citationService.BuildBibliographyReportAsync(active.Id);
+            if (requestVersion != _loadWorkspaceRequestVersion) return;
             ActiveCitationStyle = report.CitationStyle;
             FormattedBibliographyText = string.IsNullOrWhiteSpace(report.FormattedBibliographyText)
                 ? "No references cited in this workspace's manuscript yet."
@@ -255,7 +360,9 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
             DuplicateGroups.Clear();
             foreach (var d in report.DuplicateGroups) DuplicateGroups.Add(d);
 
-            LibrarySummaryText = $"{allList.Count} total · {ActiveResearchDesignCount} research design · {ActiveReportCitationsCount} report citations · {NeedsMetadataReviewCount} need review · {report.DuplicateGroups.Count} duplicate group(s)";
+            var conflictCount = report.DuplicateGroups.Count(d => d.Classification == DuplicateClassification.ConflictingDoiIdentity);
+            var conflictSuffix = conflictCount > 0 ? $" · {conflictCount} DOI conflict(s)" : string.Empty;
+            LibrarySummaryText = $"Showing {References.Count} of {allUnfiltered.Count} total · {ActiveResearchDesignCount} research design · {ActiveReportCitationsCount} report citations · {NeedsMetadataReviewCount} need review · {report.DuplicateGroups.Count} duplicate/conflict group(s){conflictSuffix}";
             SelectedReference = selectedId.HasValue ? References.FirstOrDefault(r => r.Id == selectedId.Value) : References.FirstOrDefault();
         }, "Loading reference library…", "Could not load references for this workspace.", _logger);
     }
@@ -537,7 +644,7 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
         try
         {
             var proposal = await _reconciliationService.BuildRescanReviewProposalAsync(_workspaceContext.Current.Id, SelectedReference.Id);
-            _pendingProposalAuthors = null;
+            _pendingProposalAuthors = proposal.ProposedAuthors?.ToList();
             PresentReviewProposal(proposal);
         }
         catch (Exception ex)
@@ -550,6 +657,14 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
     private async Task ApplyRecommendedMetadataProposalAsync()
     {
         if (_workspaceContext.Current is null || ActiveReviewProposal is null) return;
+        if (HasPendingReferenceEditorChanges)
+        {
+            _notifications.ShowWarning("Reference form has unsaved edits", "Save or discard the form edits before applying this metadata proposal.");
+            return;
+        }
+        var proposal = ActiveReviewProposal;
+        var workspaceId = _workspaceContext.Current.Id;
+        WorkspaceReferenceDto? persisted = null;
         try
         {
             // Explicit confirmation if identity differs or DOI conflicts
@@ -573,29 +688,51 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
 
             var selectedFields = selectedItems.ToDictionary(d => d.Diff.FieldName, d => d.Diff.ProposedValue, StringComparer.OrdinalIgnoreCase);
             var applyAuthors = selectedItems.Any(i => string.Equals(i.Diff.FieldName, "authors", StringComparison.OrdinalIgnoreCase))
-                ? _pendingProposalAuthors
+                ? (_pendingProposalAuthors ?? ActiveReviewProposal.ProposedAuthors)
                 : null;
 
-            await _reconciliationService.ApplyMetadataReviewAsync(new ApplyMetadataReviewRequest(
-                _workspaceContext.Current.Id,
+            var target = await _referenceLibrary.GetByIdAsync(workspaceId, proposal.ReferenceId)
+                ?? throw new InvalidOperationException("Reference not found.");
+            string? Proposed(string field) => proposal.FieldDiffs.FirstOrDefault(diff =>
+                diff.FieldName.Equals(field, StringComparison.OrdinalIgnoreCase))?.ProposedValue;
+            var evidence = new BibliographicIdentitySnapshot(Proposed("title") ?? target.Title,
+                proposal.ProposedAuthors ?? target.Authors.Select(a => new ReferenceAuthorInput(a.DisplayName, a.FamilyName,
+                    a.GivenName, a.IsOrganization, a.IsEditor)).ToArray(),
+                int.TryParse(Proposed("year"), out var year) ? year : target.PublicationYear,
+                Proposed("journalOrConference") ?? target.JournalOrConference, Proposed("publisher") ?? target.Publisher,
+                Proposed("doi") ?? target.Doi, target.SourceType);
+            persisted = await _reconciliationService.ApplyMetadataReviewAsync(new ApplyMetadataReviewRequest(
+                workspaceId,
                 ActiveReviewProposal.ReferenceId,
                 ActiveReviewProposal.ExpectedConcurrencyVersion,
                 selectedFields,
                 ProposedAuthors: applyAuthors,
                 AppliedOrigin: selectedItems[0].Diff.ProposedOrigin,
-                MarkAsResearcherConfirmed: true));
+                MarkAsResearcherConfirmed: true,
+                AllowReplaceProtectedMetadata: AllowReplaceProtectedMetadata,
+                OperationId: proposal.ProposalId, EvidenceProvider: proposal.ProposalSourceLabel, EvidenceIdentity: evidence));
 
-            await _citationService.RefreshInlineCitationsAsync(_workspaceContext.Current.Id);
+            if (_workspaceContext.Current?.Id != workspaceId) return;
             HasActiveReviewProposal = false;
             ActiveReviewProposal = null;
             ReviewFieldDiffs.Clear();
             _pendingProposalAuthors = null;
-            await LoadWorkspaceDataAsync();
+            var previous = References.FirstOrDefault(r => r.Id == persisted.Id);
+            if (previous is not null) References[References.IndexOf(previous)] = persisted;
+            SelectedReference = persisted;
+            var bibliography = await _citationService.BuildBibliographyReportAsync(workspaceId);
+            if (_workspaceContext.Current?.Id != workspaceId) return;
+            FormattedBibliographyText = bibliography.FormattedBibliographyText;
+            CitationInventorySummaryText = bibliography.Inventory?.SummaryText ?? "Citation inventory not available.";
             _notifications.ShowSuccess("Metadata updated", $"Updated {selectedFields.Count} field(s) on the existing reference and refreshed citations.");
         }
         catch (Exception ex)
         {
-            _notifications.ShowWarning("Could not apply proposal", ex.Message);
+            _logger.LogWarning(ex, "Metadata correction or refresh failed");
+            var saved = persisted is not null || ex is ReferenceMetadataSavedRefreshException;
+            _notifications.ShowWarning(!saved ? "Correction not saved" : "Reference saved; refresh pending",
+                !saved ? "Reload the reference, check selected fields and protected values, then try again."
+                    : "Your correction is saved. Reopen the reference to refresh its previews.");
         }
     }
 
@@ -669,6 +806,8 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
         EditVolume = string.Empty;
         EditIssue = string.Empty;
         EditPageRange = string.Empty;
+        EditArticleNumber = string.Empty;
+        _editReferenceRevision = null;
         EditDoi = string.Empty;
         EditIsbn = string.Empty;
         EditIssn = string.Empty;
@@ -751,6 +890,8 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
                 Volume: EditVolume,
                 Issue: EditIssue,
                 PageRange: EditPageRange,
+                ArticleNumber: EditArticleNumber,
+                ExpectedConcurrencyVersion: EditReferenceId.HasValue ? _editReferenceRevision : null,
                 Doi: EditDoi,
                 Isbn: EditIsbn,
                 Issn: EditIssn,
@@ -926,19 +1067,61 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
     private async Task SearchScholarlyEnrichmentAsync()
     {
         if (string.IsNullOrWhiteSpace(EnrichmentQuery)) return;
-        EnrichmentStatusText = "Querying Crossref & OpenAlex with only your search query…";
+
+        _enrichmentCts?.Cancel();
+        _enrichmentCts?.Dispose();
+        _enrichmentCts = new CancellationTokenSource();
+        var ct = _enrichmentCts.Token;
+        var reqVersion = ++_enrichmentRequestVersion;
+        var targetRefId = SelectedReference?.Id;
+        var query = EnrichmentQuery.Trim();
+
+        var normalizedDoi = AcademicSource.NormalizeDoi(query);
+        var isExactDoi = !string.IsNullOrWhiteSpace(normalizedDoi) && normalizedDoi.StartsWith("10.", StringComparison.Ordinal);
+
+        EnrichmentStatusText = isExactDoi
+            ? $"Looking up exact DOI {normalizedDoi} via Crossref, DataCite & OpenAlex…"
+            : "Searching Crossref & OpenAlex by title/author…";
         EnrichmentCandidates.Clear();
+
         try
         {
-            var results = await _enrichmentService.SearchAsync(EnrichmentQuery);
+            IReadOnlyList<ScholarlyMetadataCandidateDto> results;
+            if (isExactDoi)
+            {
+                var exact = await _enrichmentService.LookupExactDoiAsync(normalizedDoi!, ct);
+                results = exact is not null ? [exact] : [];
+            }
+            else
+            {
+                results = await _enrichmentService.SearchAsync(query, ct);
+            }
+
+            // Reject stale asynchronous response if user switched selected reference or started a newer lookup
+            if (ct.IsCancellationRequested || reqVersion != _enrichmentRequestVersion || SelectedReference?.Id != targetRefId)
+            {
+                return;
+            }
+
             foreach (var c in results) EnrichmentCandidates.Add(c);
             EnrichmentStatusText = results.Count > 0
-                ? $"Found {results.Count} candidate(s). Review before applying or adding."
-                : "No matching records returned by Crossref or OpenAlex.";
+                ? (isExactDoi
+                    ? $"Found exact DOI match for {normalizedDoi}. Review before applying."
+                    : $"Found {results.Count} candidate(s). Review before applying or adding.")
+                : (isExactDoi
+                    ? $"No exact match found for DOI \"{normalizedDoi}\". Verify the DOI or run a separate title search."
+                    : "No matching records returned by Crossref or OpenAlex.");
+        }
+        catch (OperationCanceledException)
+        {
+            // Expected when user changes selection or issues a newer query
         }
         catch (Exception ex)
         {
-            EnrichmentStatusText = $"Lookup unavailable: {ex.Message}";
+            if (reqVersion == _enrichmentRequestVersion)
+            {
+                EnrichmentStatusText = $"Lookup unavailable: {ex.Message}";
+            }
         }
     }
 
@@ -952,17 +1135,39 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
             return;
         }
 
+        // Bind target workspace, reference identity, and enrichment request version BEFORE dialog await
+        // so rapid navigation cannot cross-apply a candidate onto a different publication.
+        var targetWorkspaceId = _workspaceContext.Current.Id;
+        var targetRefId = SelectedReference.Id;
+        var targetRefTitle = SelectedReference.Title;
+        var capturedRequestVersion = _enrichmentRequestVersion;
+
         var ok = await _dialogService.ConfirmAsync(
             "Apply enriched metadata?",
-            $"Fill missing bibliographic fields on \"{SelectedReference.Title}\" using {candidate.ProviderName} result \"{candidate.Title}\"?",
+            $"Fill missing bibliographic fields on \"{targetRefTitle}\" using {candidate.ProviderName} result \"{candidate.Title}\"?",
             "Apply Candidate",
             "Cancel");
         if (!ok) return;
 
-        await _referenceLibrary.ApplyEnrichmentCandidateAsync(_workspaceContext.Current.Id, SelectedReference.Id, candidate, overwriteNonEmptyFields: false);
-        await _citationService.RefreshInlineCitationsAsync(_workspaceContext.Current.Id);
-        _notifications.ShowSuccess("Metadata enriched", "Updated reference record and marked verified.");
-        await LoadWorkspaceDataAsync();
+        if (_workspaceContext.Current?.Id != targetWorkspaceId
+            || SelectedReference?.Id != targetRefId
+            || _enrichmentRequestVersion != capturedRequestVersion)
+        {
+            _notifications.ShowWarning("Selection changed", "The selected reference changed before enrichment was applied. Re-run lookup for the active publication.");
+            return;
+        }
+
+        try
+        {
+            await _referenceLibrary.ApplyEnrichmentCandidateAsync(targetWorkspaceId, targetRefId, candidate, overwriteNonEmptyFields: false);
+            await _citationService.RefreshInlineCitationsAsync(targetWorkspaceId);
+            _notifications.ShowSuccess("Metadata enriched", "Updated reference record and refreshed citations.");
+            await LoadWorkspaceDataAsync();
+        }
+        catch (Exception ex)
+        {
+            _notifications.ShowWarning("Enrichment blocked", ex.Message);
+        }
     }
 
     [RelayCommand]
@@ -984,6 +1189,13 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
     [RelayCommand] private void OpenSourcesEvidence() => _navigationService.NavigateTo(AppRoutes.SourcesEvidence);
     [RelayCommand] private void OpenResearchWriter() => _navigationService.NavigateTo(AppRoutes.ResearchWriter);
 
+    private string CaptureReferenceEditorSnapshot() => System.Text.Json.JsonSerializer.Serialize(new object?[]
+    { EditTitle, EditAuthorsText, EditSourceType, EditYear, EditJournal, EditPublisher, EditEdition, EditVolume, EditIssue,
+      EditPageRange, EditArticleNumber, EditDoi, EditIsbn, EditIssn, EditUrl, EditAccessDate, EditInstitution, EditKeywords,
+      EditAbstract, EditVerificationStatus });
+    private bool HasPendingReferenceEditorChanges => _loadedReferenceEditorSnapshot is not null
+        && _loadedReferenceEditorSnapshot != CaptureReferenceEditorSnapshot();
+
     private void LoadReferenceIntoEditor(WorkspaceReferenceDto r)
     {
         EditReferenceId = r.Id;
@@ -997,6 +1209,8 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
         EditVolume = r.Volume ?? string.Empty;
         EditIssue = r.Issue ?? string.Empty;
         EditPageRange = r.PageRange ?? string.Empty;
+        EditArticleNumber = r.ArticleNumber ?? string.Empty;
+        _editReferenceRevision = r.MetadataRevision;
         EditDoi = r.Doi ?? string.Empty;
         EditIsbn = r.Isbn ?? string.Empty;
         EditIssn = r.Issn ?? string.Empty;
@@ -1006,6 +1220,7 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
         EditKeywords = r.Keywords ?? string.Empty;
         EditAbstract = r.Abstract ?? string.Empty;
         EditVerificationStatus = r.VerificationStatus;
+        _loadedReferenceEditorSnapshot = CaptureReferenceEditorSnapshot();
         IsEditingReference = true;
     }
 
@@ -1018,10 +1233,16 @@ public sealed partial class ReferencesCitationsViewModel : PageViewModel, IDispo
         await LoadWorkspaceDataAsync();
     }
 
+    private int _loadWorkspaceRequestVersion;
+
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
+        try { _searchDebounceCts?.Cancel(); _searchDebounceCts?.Dispose(); } catch { }
+        try { _enrichmentCts?.Cancel(); _enrichmentCts?.Dispose(); } catch { }
+        CancelCitationFinderInternal();
         _workspaceContext.Changed -= OnWorkspaceChanged;
+        if (_metadataChanges is not null) _metadataChanges.Changed -= OnReferenceMetadataChanged;
     }
 }

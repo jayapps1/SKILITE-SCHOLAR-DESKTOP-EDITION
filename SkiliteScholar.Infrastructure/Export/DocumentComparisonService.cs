@@ -87,10 +87,8 @@ public sealed class DocumentComparisonService(
             .ConfigureAwait(false)
             ?? throw new InvalidOperationException("Research document has not been initialized yet.");
 
-        var activeSections = doc.Sections
-            .Where(s => !s.IsArchivedByTemplateSync)
-            .OrderBy(s => s.DisplayOrder)
-            .ToList();
+        var activeSections = DocumentHierarchyHelper.OrderHierarchically(
+            doc.Sections.Where(s => !s.IsArchivedByTemplateSync));
 
         // Attempt genuine three-way baseline recovery from immutable Export Snapshot
         DocumentExportSnapshot? baselineSnap = null;
@@ -380,8 +378,8 @@ public sealed class DocumentComparisonService(
         }
         else
         {
-            rightText = string.Join("\n\n", doc.Sections.Where(s => !s.IsArchivedByTemplateSync)
-                .OrderBy(s => s.DisplayOrder)
+            rightText = string.Join("\n\n", DocumentHierarchyHelper.OrderHierarchically(
+                doc.Sections.Where(s => !s.IsArchivedByTemplateSync))
                 .Where(s => !string.IsNullOrWhiteSpace(s.PlainTextSnapshot))
                 .Select(s => $"## {BuildFullHeading(s)}\n{s.PlainTextSnapshot}"));
             rightLabel = $"Current Manuscript (Rev {doc.ConcurrencyVersion})";

@@ -83,6 +83,77 @@ public sealed record AiGenerationRequest(
     bool ExpectJsonObject = false,
     IReadOnlyList<AiImageAttachment>? ImageAttachments = null);
 
+public enum AiCompletionStatus
+{
+    Completed = 0,
+    CompletedWithWarnings = 1,
+    OutputLimitReached = 2,
+    Interrupted = 3,
+    Cancelled = 4,
+    TimedOut = 5,
+    ProviderError = 6,
+    InvalidResponse = 7,
+    ContentFiltered = 8,
+    IncompleteContent = 9,
+    RequiresResearcherReview = 10,
+    UnknownTermination = 11
+}
+
+public static class AiCompletionStatusMapper
+{
+    /// <summary>
+    /// Maps provider-specific finish/stop reasons (OpenAI, Gemini, Anthropic, Ollama, OpenAI-compatible)
+    /// into a consistent internal <see cref="AiCompletionStatus"/>. An HTTP 200 response with empty text or
+    /// length/max_tokens exhaustion is NEVER classified as <see cref="AiCompletionStatus.Completed"/>.
+    /// </summary>
+    public static (AiCompletionStatus Status, string? IncompleteReason) MapProviderFinishReason(
+        string? providerFinishReason,
+        bool succeeded,
+        AiErrorCategory errorCategory,
+        string? content,
+        bool? streamCompleted = null)
+    {
+        if (!succeeded)
+        {
+            return errorCategory switch
+            {
+                AiErrorCategory.Cancelled => (AiCompletionStatus.Cancelled, "Generation was cancelled by the researcher."),
+                AiErrorCategory.Timeout => (AiCompletionStatus.TimedOut, "AI provider request timed out before completion."),
+                AiErrorCategory.InvalidParameters => (AiCompletionStatus.InvalidResponse, "Invalid request parameters or response payload."),
+                AiErrorCategory.NetworkUnavailable => (AiCompletionStatus.Interrupted, "Network connection was interrupted before completion."),
+                _ => (AiCompletionStatus.ProviderError, "AI provider reported an error before completing the response.")
+            };
+        }
+
+        if (streamCompleted == false)
+        {
+            return (AiCompletionStatus.Interrupted, "Streaming response ended without a terminal completion event.");
+        }
+
+        if (string.IsNullOrWhiteSpace(content))
+        {
+            return (AiCompletionStatus.InvalidResponse, "AI provider returned an empty response body.");
+        }
+
+        if (string.IsNullOrWhiteSpace(providerFinishReason))
+        {
+            return (AiCompletionStatus.UnknownTermination, "Provider did not report an explicit completion reason; verify content completeness.");
+        }
+
+        var normalized = providerFinishReason.Trim().ToLowerInvariant();
+        return normalized switch
+        {
+            "stop" or "end_turn" or "stop_sequence" or "completed" => (AiCompletionStatus.Completed, null),
+            "length" or "max_tokens" or "max_output_tokens" => (AiCompletionStatus.OutputLimitReached, $"AI provider stopped because the output token limit was reached (finish reason: {providerFinishReason})."),
+            "content_filter" or "safety" or "recitation" or "refusal" or "prohibited_content" or "blocklist" =>
+                (AiCompletionStatus.ContentFiltered, $"AI provider stopped due to content safety/policy filtering (finish reason: {providerFinishReason})."),
+            "cancelled" or "canceled" => (AiCompletionStatus.Cancelled, "Generation was cancelled."),
+            "incomplete" or "interrupted" => (AiCompletionStatus.Interrupted, $"Provider reported an incomplete response ({providerFinishReason})."),
+            _ => (AiCompletionStatus.UnknownTermination, $"Provider terminated with unrecognized finish reason \"{providerFinishReason}\".")
+        };
+    }
+}
+
 public sealed record AiGenerationResponse(
     bool Succeeded,
     Guid RequestId,
@@ -97,7 +168,11 @@ public sealed record AiGenerationResponse(
     long DurationMs,
     AiErrorCategory ErrorCategory,
     string? ErrorMessage,
-    DateTime CompletedUtc);
+    DateTime CompletedUtc,
+    AiCompletionStatus CompletionStatus = AiCompletionStatus.Completed,
+    string? FinishReason = null,
+    string? IncompleteReason = null,
+    int? ConfiguredMaxOutputTokens = null);
 
 public sealed record AiEmbeddingRequest(
     Guid ResearcherId,
@@ -282,6 +357,31 @@ public interface IAiGenerationService
             routeOverride,
             systemInstruction,
             userPrompt,
+            workspaceId,
+            maxOutputTokens,
+            temperature,
+            expectJsonObject,
+            cancellationToken);
+
+    /// <summary>
+    /// Incremental streaming text generation preserving exactly-once usage accounting and non-streaming fallback.
+    /// </summary>
+    Task<AiGenerationResponse> GenerateTextStreamingAsync(
+        AiExecutionRouteOverride? routeOverride,
+        string systemInstruction,
+        string userPrompt,
+        IReadOnlyList<AiImageAttachment>? imageAttachments,
+        Func<string, CancellationToken, Task>? onDelta,
+        Guid? workspaceId = null,
+        int? maxOutputTokens = null,
+        float? temperature = null,
+        bool expectJsonObject = false,
+        CancellationToken cancellationToken = default) =>
+        GenerateTextAsync(
+            routeOverride,
+            systemInstruction,
+            userPrompt,
+            imageAttachments,
             workspaceId,
             maxOutputTokens,
             temperature,

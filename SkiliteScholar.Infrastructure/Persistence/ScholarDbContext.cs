@@ -46,6 +46,9 @@ public sealed class ScholarDbContext(DbContextOptions<ScholarDbContext> options)
 
     public DbSet<ResearchObjective> ResearchObjectives => Set<ResearchObjective>();
 
+    public DbSet<ResearchAlignmentEntry> ResearchAlignmentEntries => Set<ResearchAlignmentEntry>();
+    public DbSet<ResearchAlignmentRevision> ResearchAlignmentRevisions => Set<ResearchAlignmentRevision>();
+
     public DbSet<ResearchQuestion> ResearchQuestions => Set<ResearchQuestion>();
 
     public DbSet<ResearchCustomField> ResearchCustomFields => Set<ResearchCustomField>();
@@ -63,6 +66,8 @@ public sealed class ScholarDbContext(DbContextOptions<ScholarDbContext> options)
     public DbSet<TemplateRevision> TemplateRevisions => Set<TemplateRevision>();
 
     public DbSet<AcademicSource> AcademicSources => Set<AcademicSource>();
+
+    public DbSet<ReferenceMetadataRevision> ReferenceMetadataRevisions => Set<ReferenceMetadataRevision>();
 
     public DbSet<AcademicAuthor> AcademicAuthors => Set<AcademicAuthor>();
 

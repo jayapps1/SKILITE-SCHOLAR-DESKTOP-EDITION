@@ -28,7 +28,13 @@ public sealed record StructuredBlock(
     StructuredImageRef? Image = null,
     double SpaceBeforePt = 0.0,
     string? ListStyle = null, // "disc" | "decimal" | "upper_roman" | "lower_roman" | "upper_alpha" | "lower_alpha"
-    bool PageBreakBefore = false);
+    bool PageBreakBefore = false,
+    Guid? TableAnchorId = null,
+    string? TableCaption = null,
+    string? TableSourceAttribution = null,
+    Guid? AnalysisRunId = null,
+    int? DatasetRevisionAtRun = null,
+    string? ImportedTableBookmark = null);
 
 public sealed record StructuredInlineRun(
     string Text,
@@ -42,9 +48,58 @@ public sealed record StructuredInlineRun(
     Guid? CitationAnchorId = null,
     bool Strikethrough = false,
     bool Superscript = false,
-    bool Subscript = false);
+    bool Subscript = false,
+    string? ImportedCitationBookmark = null);
 
-public sealed record StructuredTableRow(IReadOnlyList<string> Cells);
+public sealed record StructuredTableRow(
+    IReadOnlyList<string> Cells,
+    IReadOnlyList<IReadOnlyList<StructuredInlineRun>>? RichCells = null)
+{
+    public IReadOnlyList<StructuredInlineRun> GetCellRuns(int index) =>
+        RichCells is not null && index < RichCells.Count ? RichCells[index] : [new(Cells[index])];
+
+    public IReadOnlyList<string> VisibleCells => Enumerable.Range(0, Cells.Count)
+        .Select(i => string.Concat(GetCellRuns(i).Select(r => r.Text))).ToArray();
+}
+
+/// <summary>Enumerates identity-bearing inline content; plain numeric text never implies a citation.</summary>
+public static class StructuredContentTraversal
+{
+    public static StructuredSectionContent EnsureTableIdentities(StructuredSectionContent content)
+    {
+        var seen = new HashSet<Guid>();
+        return content with { Blocks = content.Blocks.Select(block =>
+        {
+            if (block.BlockType != "table") return block;
+            var id = block.TableAnchorId;
+            if (!id.HasValue || !seen.Add(id.Value))
+            {
+                id = Guid.NewGuid();
+                seen.Add(id.Value);
+            }
+            return block with { TableAnchorId = id };
+        }).ToArray() };
+    }
+
+    public static string ExtractPlainText(IEnumerable<StructuredBlock> blocks) => string.Join("\n\n", blocks.Select(block =>
+        block.Runs is { Count: > 0 } ? string.Concat(block.Runs.Select(r => r.Text)) :
+        block.ListItems is { Count: > 0 } ? string.Join("\n", block.ListItems.Select(item => string.Concat(item.Select(r => r.Text)))) :
+        block.TableRows is { Count: > 0 } ? string.Join("\n", block.TableRows.Select(row => string.Join(" | ", row.VisibleCells))) : string.Empty)
+        .Where(text => !string.IsNullOrWhiteSpace(text)));
+
+    public static IEnumerable<StructuredInlineRun> EnumerateRuns(IEnumerable<StructuredBlock> blocks)
+    {
+        foreach (var block in blocks)
+        {
+            foreach (var run in block.Runs ?? []) yield return run;
+            foreach (var item in block.ListItems ?? [])
+                foreach (var run in item) yield return run;
+            foreach (var row in block.TableRows ?? [])
+                for (var i = 0; i < row.Cells.Count; i++)
+                    foreach (var run in row.GetCellRuns(i)) yield return run;
+        }
+    }
+}
 
 public sealed record StructuredImageRef(
     string RelativeWorkspacePath,
@@ -52,14 +107,18 @@ public sealed record StructuredImageRef(
     double WidthPx = 420,
     double HeightPx = 280,
     Guid? DiagramArtifactId = null,
-    Guid? FigureAnchorId = null);
+    Guid? FigureAnchorId = null,
+    Guid? AnalysisRunId = null,
+    int? DatasetRevisionAtRun = null);
 
 public sealed record DocumentFormattingSettingsDto(
     string FontFamily,
     double BodyFontSizePt,
     double LineSpacing,
     double ParagraphSpacingAfterPt,
-    DocumentPaperAppearance PaperAppearance)
+    DocumentPaperAppearance PaperAppearance,
+    IReadOnlyDictionary<Guid, bool>? ChapterAiGenerationOverrides = null,
+    IReadOnlyDictionary<Guid, bool>? TemplateChapterAiGenerationOverrides = null)
 {
     public static DocumentFormattingSettingsDto Default { get; } = new(
         "Times New Roman", 12.0, 1.5, 6.0, DocumentPaperAppearance.LightPaper);
@@ -86,9 +145,14 @@ public sealed record ResearchDocumentSectionSummaryDto(
     bool IsArchivedByTemplateSync,
     DateTime UpdatedUtc,
     DateTime? LastSavedUtc,
-    int ConcurrencyVersion)
+    int ConcurrencyVersion,
+    bool IsMainChapterHeading = false,
+    bool HasChildSubsections = false,
+    bool IsAiGenerationEnabled = true,
+    int AggregatedDescendantWordCount = 0)
 {
     public string DisplayHeading => string.IsNullOrWhiteSpace(DisplayNumber) ? Title : $"{DisplayNumber} {Title}";
+    public int TotalChapterWordCount => WordCount + AggregatedDescendantWordCount;
 }
 
 public sealed record ResearchDocumentSectionDetailDto(
@@ -111,7 +175,10 @@ public sealed record ResearchDocumentSectionDetailDto(
     DateTime CreatedUtc,
     DateTime UpdatedUtc,
     DateTime? LastSavedUtc,
-    int ConcurrencyVersion);
+    int ConcurrencyVersion,
+    bool IsMainChapterHeading = false,
+    bool HasChildSubsections = false,
+    bool IsAiGenerationEnabled = true);
 
 public sealed record ResearchDocumentDto(
     Guid Id,
@@ -149,6 +216,27 @@ public sealed record SaveSectionResult(
     DateTime SavedUtc,
     string? ErrorMessage = null);
 
+public sealed record SaveSectionBatchItem(
+    Guid SectionId,
+    StructuredSectionContent Content,
+    string PlainTextSnapshot,
+    int ExpectedConcurrencyVersion,
+    SectionCompletionStatus? CompletionStatusOverride = null);
+
+public sealed record SaveMultipleSectionsRequest(
+    Guid WorkspaceId,
+    IReadOnlyList<SaveSectionBatchItem> Sections);
+
+public sealed record SaveMultipleSectionsResult(
+    bool Succeeded,
+    int SavedSectionCount,
+    IReadOnlyDictionary<Guid, int> NewConcurrencyVersions,
+    int DocumentTotalWordCount,
+    int DocumentTotalCharacterCount,
+    int PrunedGhostAnchorCount,
+    DateTime SavedUtc,
+    string? ErrorMessage = null);
+
 public sealed record TemplateSyncPreviewDto(
     bool HasChanges,
     int SectionsToAdd,
@@ -163,6 +251,8 @@ public sealed record InsertSavedDraftRequest(
     DraftInsertionMode Mode,
     bool ConfirmedReplaceOverwrite = false);
 
+public enum DocumentRecoveryState { UnsavedEdits, HistoricalAcceptedRevision, AlreadyPersisted }
+
 public sealed record DocumentRecoverySnapshotDto(
     Guid SnapshotId,
     Guid SectionId,
@@ -170,7 +260,8 @@ public sealed record DocumentRecoverySnapshotDto(
     StructuredSectionContent Content,
     string PlainTextSnapshot,
     int WordCount,
-    DateTime CapturedUtc);
+    DateTime CapturedUtc,
+    DocumentRecoveryState State = DocumentRecoveryState.UnsavedEdits);
 
 public sealed record ValidatedImageAssetResult(
     bool Succeeded,
@@ -178,11 +269,38 @@ public sealed record ValidatedImageAssetResult(
     string? FullFilePath,
     string? ErrorMessage = null);
 
+public sealed record ConvertInternalHeadingPreviewDto(
+    bool CanConvert,
+    Guid ParentSectionId,
+    string ParentSectionHeading,
+    int HeadingBlockIndex,
+    string ProposedDisplayNumber,
+    string ProposedTitle,
+    int ProposedNestingLevel,
+    int BlocksToMoveCount,
+    int WordsToMoveCount,
+    bool HasDuplicateNumberConflict,
+    string? ValidationMessage);
+
+public sealed record ConvertInternalHeadingToSubsectionRequest(
+    Guid WorkspaceId,
+    Guid ParentSectionId,
+    int HeadingBlockIndex,
+    string? OverrideDisplayNumber = null,
+    string? OverrideTitle = null,
+    bool ResearcherConfirmed = false);
+
+public sealed record ConvertInternalHeadingResultDto(
+    bool Succeeded,
+    ResearchDocumentSectionSummaryDto? CreatedSubsection,
+    string? ErrorMessage = null);
+
 public interface IResearchDocumentService
 {
     Task<ResearchDocumentDto> GetOrInitializeForWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default);
     Task<ResearchDocumentSectionDetailDto?> GetSectionAsync(Guid workspaceId, Guid sectionId, CancellationToken cancellationToken = default);
     Task<SaveSectionResult> SaveSectionContentAsync(SaveSectionContentRequest request, CancellationToken cancellationToken = default);
+    Task<SaveMultipleSectionsResult> SaveMultipleSectionsAtomicallyAsync(SaveMultipleSectionsRequest request, CancellationToken cancellationToken = default);
     Task<ResearchDocumentSectionSummaryDto> UpdateSectionStatusAsync(Guid workspaceId, Guid sectionId, SectionCompletionStatus status, CancellationToken cancellationToken = default);
     Task<ResearchDocumentDto> UpdateDocumentMetadataAsync(Guid workspaceId, string title, DocumentFormattingSettingsDto formatting, CancellationToken cancellationToken = default);
 
@@ -196,6 +314,26 @@ public interface IResearchDocumentService
     Task DiscardRecoverySnapshotAsync(Guid workspaceId, Guid sectionId, CancellationToken cancellationToken = default);
 
     Task<ValidatedImageAssetResult> ImportValidatedImageAssetAsync(Guid workspaceId, string sourceFilePath, CancellationToken cancellationToken = default);
+
+    Task<ConvertInternalHeadingPreviewDto> PreviewConvertInternalHeadingAsync(
+        Guid workspaceId,
+        Guid parentSectionId,
+        int headingBlockIndex,
+        CancellationToken cancellationToken = default);
+
+    Task<ConvertInternalHeadingResultDto> ConvertInternalHeadingToSubsectionAsync(
+        ConvertInternalHeadingToSubsectionRequest request,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Persists the independent AI generation toggle for a main chapter heading without modifying or
+    /// deleting any existing manuscript content under that heading. Zero AI credits.
+    /// </summary>
+    Task<ResearchDocumentSectionSummaryDto> SetChapterAiGenerationEnabledAsync(
+        Guid workspaceId,
+        Guid sectionId,
+        bool enabled,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>

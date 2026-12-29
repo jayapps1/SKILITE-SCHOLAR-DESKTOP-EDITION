@@ -106,9 +106,9 @@ public sealed class Phase7B2JavaReferenceAlignmentTests : IDisposable
         // Harvard
         Assert.Equal("(Mensah and Boateng, 2024, p. 48)", engine.FormatInTextCitationGroup(CitationStyleOption.Harvard, items, isNarrative: false));
 
-        // Chicago Author-Date (no comma between author and year)
-        Assert.Equal("(Mensah and Boateng 2024, p. 48)", engine.FormatInTextCitationGroup(CitationStyleOption.Chicago, items, isNarrative: false));
-        Assert.Equal("Mensah and Boateng (2024, p. 48)", engine.FormatInTextCitationGroup(CitationStyleOption.Chicago, items, isNarrative: true));
+        // Chicago Author-Date (no comma between author and year; omits "p." before plain page numbers)
+        Assert.Equal("(Mensah and Boateng 2024, 48)", engine.FormatInTextCitationGroup(CitationStyleOption.Chicago, items, isNarrative: false));
+        Assert.Equal("Mensah and Boateng (2024, 48)", engine.FormatInTextCitationGroup(CitationStyleOption.Chicago, items, isNarrative: true));
         Assert.Contains("Mensah, Kwame, and Akosua Boateng. 2024.", engine.FormatBibliographyEntry(CitationStyleOption.Chicago, reference));
 
         // MLA 9 (author + page, no year)

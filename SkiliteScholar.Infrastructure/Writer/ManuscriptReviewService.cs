@@ -6,7 +6,10 @@ using SkiliteScholar.Application.AI;
 using SkiliteScholar.Application.Assistant;
 using SkiliteScholar.Application.Auth;
 using SkiliteScholar.Application.Citations;
+using SkiliteScholar.Application.Diagrams;
 using SkiliteScholar.Application.Writer;
+using SkiliteScholar.Application.ResearchStarter;
+using SkiliteScholar.Domain.ResearchStarter;
 using SkiliteScholar.Domain.AI;
 using SkiliteScholar.Domain.Assistant;
 using SkiliteScholar.Domain.Literature;
@@ -31,7 +34,9 @@ public sealed partial class ManuscriptReviewService(
     IAiGenerationService aiGenerationService,
     IAiProviderProfileService providerProfileService,
     TimeProvider timeProvider,
-    ILogger<ManuscriptReviewService> logger) : IManuscriptReviewService
+    ILogger<ManuscriptReviewService> logger,
+    IDocumentFigureService? figureService = null,
+    SkiliteScholar.Application.ResearchStarter.IResearchAlignmentService? alignmentService = null) : IManuscriptReviewService
 {
     [GeneratedRegex(@"\b[A-Z]{3,6}\b", RegexOptions.Compiled)]
     private static partial Regex AcronymRegex();
@@ -57,7 +62,7 @@ public sealed partial class ManuscriptReviewService(
             .ConfigureAwait(false)
             ?? throw new InvalidOperationException("Research document has not been initialized yet.");
 
-        var activeSections = doc.Sections.Where(s => !s.IsArchivedByTemplateSync).OrderBy(s => s.DisplayOrder).ToList();
+        var activeSections = DocumentHierarchyHelper.OrderHierarchically(doc.Sections.Where(s => !s.IsArchivedByTemplateSync));
         var scopedSections = FilterSectionsByScope(activeSections, scope, targetSectionId);
 
         var activeTemplate = await db.ResearchTemplates
@@ -80,6 +85,35 @@ public sealed partial class ManuscriptReviewService(
 
         var utcNow = timeProvider.GetUtcNow().UtcDateTime;
         var detected = new List<ManuscriptReviewFinding>();
+        if (alignmentService is not null)
+        {
+            IReadOnlyList<AlignmentIssue> alignmentIssues;
+            var hasInstrumentContext = await db.ResearchQuestionnaires.AnyAsync(q => q.WorkspaceId == workspaceId && q.ResearcherId == currentUser.ResearcherId, cancellationToken).ConfigureAwait(false)
+                || await db.ResearchAlignmentEntries.AnyAsync(e => e.WorkspaceId == workspaceId && e.ResearcherId == currentUser.ResearcherId, cancellationToken).ConfigureAwait(false);
+            if (hasInstrumentContext)
+                alignmentIssues = (await alignmentService.ReviewAsync(workspaceId, cancellationToken).ConfigureAwait(false)).Issues;
+            else
+            {
+                // Preflight already loaded this canonical Starter. Avoid repeating the full instrument/finding projection
+                // for ordinary documents with no questionnaire/planning records; use the same application audit rules.
+                var components = new List<AlignmentComponent>();
+                if (starter is not null)
+                {
+                    foreach (var (kind, text) in new[] { (AlignmentComponentKind.Aim, starter.ResearchAim), (AlignmentComponentKind.Problem, starter.ProblemDescription),
+                        (AlignmentComponentKind.Methodology, starter.ResearchMethodology), (AlignmentComponentKind.Population, starter.TargetPopulation) })
+                        if (!string.IsNullOrWhiteSpace(text)) components.Add(new(starter.Id, kind, text));
+                    components.AddRange(starter.Objectives.Select(o => new AlignmentComponent(o.Id, AlignmentComponentKind.Objective, o.Statement, starter.Id)));
+                    components.AddRange(starter.Questions.Select(q => new AlignmentComponent(q.Id, AlignmentComponentKind.Question, q.QuestionText, RelatedIds: q.GetRelatedObjectiveIds())));
+                }
+                alignmentIssues = LocalResearchAlignmentPlanner.Audit(new(workspaceId, currentUser.ResearcherId ?? Guid.Empty, "", starter?.ConcurrencyVersion ?? 0,
+                    starter?.ProjectTitle ?? doc.Title, starter?.ProjectDescription, starter?.Scope, starter?.ProjectType, false, components));
+            }
+            foreach (var issue in alignmentIssues.Take(12))
+                detected.Add(NewFinding(workspaceId, doc.Id, null, "Research planning", "Research Alignment",
+                    issue.Severity == "Serious inconsistency" ? ReviewSeverity.Error : issue.Severity == "Review required" ? ReviewSeverity.Warning : ReviewSeverity.Info,
+                    ReviewDetectionMethod.DeterministicOffline, issue.Message, null,
+                    "Review the affected component in Research Starter / Research planning and alignment.", null, utcNow));
+        }
 
         // 1. Duplicate headings check
         foreach (var dupGroup in scopedSections
@@ -93,7 +127,15 @@ public sealed partial class ManuscriptReviewService(
                 null, "Rename duplicate headings so each chapter/section has a distinct title.", first.ConcurrencyVersion, utcNow));
         }
 
-        // 2. Per-section deterministic checks
+        // 2. Per-section deterministic checks (batch-load cited section IDs in 1 query to avoid N+1 DB calls)
+        var citedSectionIds = (await db.DocumentCitationAnchors.AsNoTracking()
+            .Where(a => a.WorkspaceId == workspaceId && a.ResearchDocumentId == doc.Id)
+            .Select(a => a.ResearchDocumentSectionId)
+            .Distinct()
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false))
+            .ToHashSet();
+
         var fullManuscriptText = string.Join("\n", activeSections.Select(s => s.PlainTextSnapshot));
         foreach (var sec in scopedSections)
         {
@@ -114,8 +156,7 @@ public sealed partial class ManuscriptReviewService(
             // Missing citations where template guidance explicitly requires them
             if (sec.WordCount > 25 && (tplSec?.Guidance.RequireCitations ?? false))
             {
-                var secCitations = await citationService.ListSectionCitationsAsync(workspaceId, sec.Id, cancellationToken).ConfigureAwait(false);
-                if (secCitations.Count == 0)
+                if (!citedSectionIds.Contains(sec.Id))
                 {
                     detected.Add(NewFinding(workspaceId, doc.Id, sec.Id, heading, "Missing Citations",
                         ReviewSeverity.Warning, ReviewDetectionMethod.DeterministicOffline,
@@ -186,6 +227,9 @@ public sealed partial class ManuscriptReviewService(
             .Where(f => f.ResearchDocumentId == doc.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
         var diagramsById = await db.DiagramArtifacts.AsNoTracking()
             .Where(d => d.WorkspaceId == workspaceId).ToDictionaryAsync(d => d.Id, cancellationToken).ConfigureAwait(false);
+        var standaloneFigures = figureService is not null && docFigures.Any(f => !f.DiagramArtifactId.HasValue)
+            ? (await figureService.BuildListOfFiguresAsync(workspaceId, ct: cancellationToken).ConfigureAwait(false)).Entries.ToDictionary(f => f.Id)
+            : new Dictionary<Guid, DocumentFigureAnchorDto>();
 
         foreach (var fig in docFigures)
         {
@@ -201,7 +245,17 @@ public sealed partial class ManuscriptReviewService(
                     null, "Add a descriptive academic figure caption in Research Writer or Diagram Studio.", sec.ConcurrencyVersion, utcNow));
             }
 
-            if (!fig.DiagramArtifactId.HasValue || !diagramsById.TryGetValue(fig.DiagramArtifactId.Value, out var diag))
+            if (!fig.DiagramArtifactId.HasValue)
+            {
+                // Native statistical charts have a persisted image, not a Diagram Studio artifact.
+                // Reuse the figure service's file/anchor validation rather than exempting charts from integrity checks.
+                if (!standaloneFigures.TryGetValue(fig.Id, out var rendered) || rendered.IsBrokenArtifact)
+                    detected.Add(NewFinding(workspaceId, doc.Id, sec.Id, heading, "Broken Visual Artifact Reference",
+                        ReviewSeverity.Error, ReviewDetectionMethod.DeterministicOffline,
+                        $"Rendered figure \"{fig.Caption}\" in \"{heading}\" has a missing image or image anchor.",
+                        null, "Restore the chart image or explicitly remove the broken figure anchor.", sec.ConcurrencyVersion, utcNow));
+            }
+            else if (!diagramsById.TryGetValue(fig.DiagramArtifactId.Value, out var diag))
             {
                 detected.Add(NewFinding(workspaceId, doc.Id, sec.Id, heading, "Broken Visual Artifact Reference",
                     ReviewSeverity.Error, ReviewDetectionMethod.DeterministicOffline,
@@ -475,7 +529,7 @@ public sealed partial class ManuscriptReviewService(
             .FirstOrDefaultAsync(d => d.WorkspaceId == request.WorkspaceId, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Research document was not found.");
 
-        var activeSections = doc.Sections.Where(s => !s.IsArchivedByTemplateSync).OrderBy(s => s.DisplayOrder).ToList();
+        var activeSections = DocumentHierarchyHelper.OrderHierarchically(doc.Sections.Where(s => !s.IsArchivedByTemplateSync));
         var scoped = FilterSectionsByScope(activeSections, request.Scope, request.SectionId);
         var excerpt = string.Join("\n\n", scoped.Select(s => $"### {FormatHeading(s)}\n{s.PlainTextSnapshot}"));
         if (excerpt.Length > 5000) excerpt = excerpt[..5000] + "\n...[truncated]";

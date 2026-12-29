@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using SkiliteScholar.Application.Abstractions.Storage;
@@ -51,7 +51,7 @@ public sealed class ResearchDocumentService(
             var utcNow = timeProvider.GetUtcNow().UtcDateTime;
             var formatting = activeTemplate is not null
                 ? new DocumentFormattingSettingsDto(
-                    activeTemplate.Formatting.FontFamily,
+                    SkiliteScholar.Application.Export.AcademicFontNormalizer.Normalize(activeTemplate.Formatting.FontFamily),
                     activeTemplate.Formatting.BodyFontSizePt,
                     activeTemplate.Formatting.LineSpacing,
                     activeTemplate.Formatting.ParagraphSpacingAfterPt,
@@ -63,6 +63,7 @@ public sealed class ResearchDocumentService(
                 Id = Guid.NewGuid(),
                 WorkspaceId = workspaceId,
                 Title = workspace.Title,
+                CitationStyle = activeTemplate?.Formatting.CitationStyle ?? CitationStyleOption.IEEE,
                 ActiveTemplateId = activeTemplate?.Id,
                 ActiveTemplateRevision = activeTemplate?.Revision ?? 0,
                 FormattingJson = JsonSerializer.Serialize(formatting, JsonOpts),
@@ -145,13 +146,14 @@ public sealed class ResearchDocumentService(
         await AuthorizeWorkspaceAsync(workspaceId, requireWritable: false, cancellationToken).ConfigureAwait(false);
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
-        var sec = await db.ResearchDocumentSections
+        var doc = await db.ResearchDocuments
             .AsNoTracking()
-            .Include(s => s.ResearchDocument)
-            .FirstOrDefaultAsync(s => s.Id == sectionId && s.ResearchDocument!.WorkspaceId == workspaceId, cancellationToken)
+            .Include(d => d.Sections)
+            .FirstOrDefaultAsync(d => d.WorkspaceId == workspaceId, cancellationToken)
             .ConfigureAwait(false);
 
-        return sec is null ? null : MapSectionDetail(sec);
+        var sec = doc?.Sections.FirstOrDefault(s => s.Id == sectionId);
+        return sec is null ? null : MapSectionDetail(sec, doc);
     }
 
     public async Task<SaveSectionResult> SaveSectionContentAsync(
@@ -180,9 +182,10 @@ public sealed class ResearchDocumentService(
         var plain = request.PlainTextSnapshot ?? string.Empty;
         var wordCount = CountWords(plain);
         var charCount = plain.Length;
+        var content = StructuredContentTraversal.EnsureTableIdentities(request.Content ?? StructuredSectionContent.Empty);
 
         sec.ContentFormatVersion = 1;
-        sec.StructuredContentJson = JsonSerializer.Serialize(request.Content ?? StructuredSectionContent.Empty, JsonOpts);
+        sec.StructuredContentJson = JsonSerializer.Serialize(content, JsonOpts);
         sec.PlainTextSnapshot = plain;
         sec.WordCount = wordCount;
         sec.CharacterCount = charCount;
@@ -201,9 +204,16 @@ public sealed class ResearchDocumentService(
 
         RecalculateDocumentTotals(doc, utcNow);
 
+        // Phase 7B.5D: Reconcile stored citation anchors against the authoritative structured content
+        // inside the same atomic persistence transaction so deleted citations never become ghost bibliography entries.
+        await ReconcileSectionCitationAnchorsAsync(
+            db, request.WorkspaceId, doc.Id,
+            new Dictionary<Guid, StructuredSectionContent> { [sec.Id] = content },
+            utcNow, cancellationToken).ConfigureAwait(false);
+
         // Clear any pending crash-recovery snapshot for this section on clean save
         var staleRecovery = await db.ResearchDocumentRecoverySnapshots
-            .Where(r => r.ResearchDocumentId == doc.Id && r.SectionId == sec.Id)
+            .Where(r => r.ResearchDocumentId == doc.Id && r.SectionId == sec.Id && r.CapturedUtc <= utcNow)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
         if (staleRecovery.Count > 0)
@@ -216,6 +226,195 @@ public sealed class ResearchDocumentService(
         return new SaveSectionResult(
             true, sec.ConcurrencyVersion, sec.WordCount, sec.CharacterCount,
             doc.TotalWordCount, doc.TotalCharacterCount, utcNow);
+    }
+
+    public async Task<SaveMultipleSectionsResult> SaveMultipleSectionsAtomicallyAsync(
+        SaveMultipleSectionsRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        await AuthorizeWorkspaceAsync(request.WorkspaceId, requireWritable: true, cancellationToken).ConfigureAwait(false);
+
+        if (request.Sections is null || request.Sections.Count == 0)
+        {
+            return new SaveMultipleSectionsResult(
+                true, 0, new Dictionary<Guid, int>(), 0, 0, 0, timeProvider.GetUtcNow().UtcDateTime);
+        }
+
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using var tx = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+
+        var doc = await db.ResearchDocuments
+            .Include(d => d.Sections)
+            .FirstOrDefaultAsync(d => d.WorkspaceId == request.WorkspaceId, cancellationToken)
+            .ConfigureAwait(false)
+            ?? throw new InvalidOperationException("Research document not found for this workspace.");
+
+        var sectionsById = doc.Sections.ToDictionary(s => s.Id);
+
+        // Pre-validate every section existence & optimistic concurrency version BEFORE mutating any row
+        // so a mid-batch conflict rolls back cleanly with zero partial writes.
+        foreach (var item in request.Sections)
+        {
+            if (!sectionsById.TryGetValue(item.SectionId, out var sec))
+            {
+                throw new InvalidOperationException($"Research section '{item.SectionId}' was not found in this workspace.");
+            }
+            if (sec.ConcurrencyVersion != item.ExpectedConcurrencyVersion)
+            {
+                throw new DocumentConcurrencyException(
+                    $"Section '{sec.Title}' was modified elsewhere (expected rev {item.ExpectedConcurrencyVersion}, current rev {sec.ConcurrencyVersion}). Refresh before saving to avoid overwriting changes.");
+            }
+        }
+
+        var utcNow = timeProvider.GetUtcNow().UtcDateTime;
+        var newVersions = new Dictionary<Guid, int>(request.Sections.Count);
+        var savedContentBySectionId = new Dictionary<Guid, StructuredSectionContent>(request.Sections.Count);
+        var savedSectionIds = new List<Guid>(request.Sections.Count);
+
+        foreach (var item in request.Sections)
+        {
+            var sec = sectionsById[item.SectionId];
+            var plain = item.PlainTextSnapshot ?? string.Empty;
+            var wordCount = CountWords(plain);
+            var charCount = plain.Length;
+            var content = StructuredContentTraversal.EnsureTableIdentities(item.Content ?? StructuredSectionContent.Empty);
+
+            sec.ContentFormatVersion = 1;
+            sec.StructuredContentJson = JsonSerializer.Serialize(content, JsonOpts);
+            sec.PlainTextSnapshot = plain;
+            sec.WordCount = wordCount;
+            sec.CharacterCount = charCount;
+            sec.UpdatedUtc = utcNow;
+            sec.LastSavedUtc = utcNow;
+            sec.ConcurrencyVersion++;
+
+            if (item.CompletionStatusOverride.HasValue)
+            {
+                sec.CompletionStatus = item.CompletionStatusOverride.Value;
+            }
+            else if (sec.CompletionStatus == SectionCompletionStatus.NotStarted && wordCount > 0)
+            {
+                sec.CompletionStatus = SectionCompletionStatus.InProgress;
+            }
+
+            newVersions[sec.Id] = sec.ConcurrencyVersion;
+            savedContentBySectionId[sec.Id] = content;
+            savedSectionIds.Add(sec.Id);
+        }
+
+        RecalculateDocumentTotals(doc, utcNow);
+
+        var prunedGhostCount = await ReconcileSectionCitationAnchorsAsync(
+            db, request.WorkspaceId, doc.Id, savedContentBySectionId, utcNow, cancellationToken).ConfigureAwait(false);
+
+        var staleRecovery = await db.ResearchDocumentRecoverySnapshots
+            .Where(r => r.ResearchDocumentId == doc.Id && savedSectionIds.Contains(r.SectionId) && r.CapturedUtc <= utcNow)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (staleRecovery.Count > 0)
+        {
+            db.ResearchDocumentRecoverySnapshots.RemoveRange(staleRecovery);
+        }
+
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
+
+        return new SaveMultipleSectionsResult(
+            true,
+            savedSectionIds.Count,
+            newVersions,
+            doc.TotalWordCount,
+            doc.TotalCharacterCount,
+            prunedGhostCount,
+            utcNow);
+    }
+
+    private static async Task<int> ReconcileSectionCitationAnchorsAsync(
+        ScholarDbContext db,
+        Guid workspaceId,
+        Guid docId,
+        IReadOnlyDictionary<Guid, StructuredSectionContent> savedContentBySectionId,
+        DateTime utcNow,
+        CancellationToken ct)
+    {
+        if (savedContentBySectionId.Count == 0) return 0;
+
+        var sectionIds = savedContentBySectionId.Keys.ToList();
+        var existingAnchors = await db.DocumentCitationAnchors
+            .Where(a => a.WorkspaceId == workspaceId && a.ResearchDocumentId == docId && sectionIds.Contains(a.ResearchDocumentSectionId))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        if (existingAnchors.Count == 0) return 0;
+
+        var toRemove = new List<DocumentCitationAnchor>();
+        var affectedRefIds = new HashSet<Guid>();
+
+        foreach (var (secId, content) in savedContentBySectionId)
+        {
+            var secAnchors = existingAnchors.Where(a => a.ResearchDocumentSectionId == secId).ToList();
+            if (secAnchors.Count == 0) continue;
+
+            var visibleAnchorIds = StructuredContentTraversal.EnumerateRuns(content.Blocks)
+                .Where(r => r.CitationAnchorId.HasValue).Select(r => r.CitationAnchorId!.Value).ToHashSet();
+
+            // Preserve all co-members sharing a CitationGroupKey with any visibly referenced anchor in this section
+            var visibleGroupKeys = secAnchors
+                .Where(a => visibleAnchorIds.Contains(a.Id) && !string.IsNullOrWhiteSpace(a.CitationGroupKey))
+                .Select(a => a.CitationGroupKey)
+                .ToHashSet(StringComparer.Ordinal);
+
+            foreach (var anchor in secAnchors)
+            {
+                var isActive = visibleAnchorIds.Contains(anchor.Id) ||
+                    (!string.IsNullOrWhiteSpace(anchor.CitationGroupKey) && visibleGroupKeys.Contains(anchor.CitationGroupKey));
+                if (!isActive)
+                {
+                    toRemove.Add(anchor);
+                    if (anchor.ReferenceId.HasValue) affectedRefIds.Add(anchor.ReferenceId.Value);
+                }
+            }
+        }
+
+        if (toRemove.Count == 0) return 0;
+
+        var removedIds = toRemove.Select(a => a.Id).ToHashSet();
+        // Retain disconnected identities for historical restoration and explicit reconciliation.
+        // Absence in serialized content can also result from legacy table/editor data loss.
+        // Current bibliography visibility is computed independently from structured runs.
+
+        // Update AcademicSource.IsCitedInDocuments for any reference whose last anchor was just removed
+        // (NEVER delete the reference-library record itself).
+        if (affectedRefIds.Count > 0)
+        {
+            var stillCitedRefIds = await db.DocumentCitationAnchors
+                .AsNoTracking()
+                .Where(a => a.WorkspaceId == workspaceId
+                            && a.ReferenceId.HasValue
+                            && affectedRefIds.Contains(a.ReferenceId.Value)
+                            && !removedIds.Contains(a.Id))
+                .Select(a => a.ReferenceId!.Value)
+                .Distinct()
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+
+            var stillCitedSet = stillCitedRefIds.ToHashSet();
+            var uncitedRefIds = affectedRefIds.Where(id => !stillCitedSet.Contains(id)).ToList();
+            if (uncitedRefIds.Count > 0)
+            {
+                var sources = await db.AcademicSources
+                    .Where(s => s.WorkspaceId == workspaceId && uncitedRefIds.Contains(s.Id))
+                    .ToListAsync(ct)
+                    .ConfigureAwait(false);
+                foreach (var src in sources)
+                {
+                    src.IsCitedInDocuments = false;
+                    src.UpdatedUtc = utcNow;
+                }
+            }
+        }
+
+        return 0;
     }
 
     public async Task<ResearchDocumentSectionSummaryDto> UpdateSectionStatusAsync(
@@ -254,7 +453,14 @@ public sealed class ResearchDocumentService(
         {
             doc.Title = title.Trim();
         }
-        doc.FormattingJson = JsonSerializer.Serialize(formatting ?? DocumentFormattingSettingsDto.Default, JsonOpts);
+        var existingFormatting = DeserializeFormatting(doc.FormattingJson);
+        var incoming = formatting ?? DocumentFormattingSettingsDto.Default;
+        var mergedFormatting = incoming with
+        {
+            ChapterAiGenerationOverrides = incoming.ChapterAiGenerationOverrides ?? existingFormatting.ChapterAiGenerationOverrides,
+            TemplateChapterAiGenerationOverrides = incoming.TemplateChapterAiGenerationOverrides ?? existingFormatting.TemplateChapterAiGenerationOverrides
+        };
+        doc.FormattingJson = JsonSerializer.Serialize(mergedFormatting, JsonOpts);
         doc.UpdatedUtc = timeProvider.GetUtcNow().UtcDateTime;
         doc.ConcurrencyVersion++;
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -483,18 +689,25 @@ public sealed class ResearchDocumentService(
         }
 
         var existingContent = DeserializeContent(sec.StructuredContentJson);
-        var draftBlocks = ParsePlainTextToBlocks(draft.Content);
+        if (request.Mode == DraftInsertionMode.ReplaceSection && !string.IsNullOrWhiteSpace(sec.PlainTextSnapshot))
+            await SaveRecoverySnapshotAsync(request.WorkspaceId, sec.Id, existingContent, sec.PlainTextSnapshot, cancellationToken).ConfigureAwait(false);
+        var (sanitizedDraft, _) = SkiliteScholar.Application.Export.ManuscriptSanitizationAndCitationResolver.SeparateAiCommentaryFromManuscript(draft.Content);
+        var draftBlocks = SkiliteScholar.Application.Export.ManuscriptSanitizationAndCitationResolver.StripDuplicateLeadingHeading(
+            ParsePlainTextToBlocks(sanitizedDraft),
+            sec.DisplayNumber,
+            sec.Title).ToList();
 
         var mergedBlocks = request.Mode == DraftInsertionMode.ReplaceSection
             ? draftBlocks
             : existingContent.Blocks.Concat(draftBlocks).ToList();
 
-        var newContent = new StructuredSectionContent(1, mergedBlocks);
+        var newContent = StructuredContentTraversal.EnsureTableIdentities(new StructuredSectionContent(1, mergedBlocks));
+        var cleanPlain = sanitizedDraft.Trim();
         var newPlain = request.Mode == DraftInsertionMode.ReplaceSection
-            ? draft.Content.Trim()
+            ? cleanPlain
             : string.IsNullOrWhiteSpace(sec.PlainTextSnapshot)
-                ? draft.Content.Trim()
-                : $"{sec.PlainTextSnapshot.TrimEnd()}\n\n{draft.Content.Trim()}";
+                ? cleanPlain
+                : $"{sec.PlainTextSnapshot.TrimEnd()}\n\n{cleanPlain}";
 
         var utcNow = timeProvider.GetUtcNow().UtcDateTime;
         var provenance = DeserializeProvenance(sec.CitationProvenanceJson).ToList();
@@ -527,7 +740,9 @@ public sealed class ResearchDocumentService(
 
         var doc = await db.ResearchDocuments.AsNoTracking()
             .FirstOrDefaultAsync(d => d.WorkspaceId == workspaceId, cancellationToken).ConfigureAwait(false);
-        if (doc is null) return;
+        if (doc is null) throw new InvalidOperationException("Research document was not found.");
+        if (!await db.ResearchDocumentSections.AnyAsync(s => s.Id == sectionId && s.ResearchDocumentId == doc.Id, cancellationToken).ConfigureAwait(false))
+            throw new UnauthorizedAccessException("Recovery section does not belong to this workspace.");
 
         var existing = await db.ResearchDocumentRecoverySnapshots
             .FirstOrDefaultAsync(r => r.ResearchDocumentId == doc.Id && r.SectionId == sectionId, cancellationToken)
@@ -582,7 +797,14 @@ public sealed class ResearchDocumentService(
 
         return snaps.Select(s => new DocumentRecoverySnapshotDto(
             s.Id, s.SectionId, sectionNames.GetValueOrDefault(s.SectionId, "Section"),
-            DeserializeContent(s.StructuredContentJson), s.PlainTextSnapshot, s.WordCount, s.CapturedUtc)).ToList();
+            DeserializeContent(s.StructuredContentJson), s.PlainTextSnapshot, s.WordCount, s.CapturedUtc,
+            doc.Sections.FirstOrDefault(section => section.Id == s.SectionId) is { } current
+                ? string.Equals(current.StructuredContentJson, s.StructuredContentJson, StringComparison.Ordinal)
+                    ? DocumentRecoveryState.AlreadyPersisted
+                    : current.LastSavedUtc >= s.CapturedUtc
+                        ? DocumentRecoveryState.HistoricalAcceptedRevision
+                        : DocumentRecoveryState.UnsavedEdits
+                : DocumentRecoveryState.HistoricalAcceptedRevision)).ToList();
     }
 
     public async Task DiscardRecoverySnapshotAsync(Guid workspaceId, Guid sectionId, CancellationToken cancellationToken = default)
@@ -743,10 +965,272 @@ public sealed class ResearchDocumentService(
         catch { return StructuredSectionContent.Empty; }
     }
 
+    public async Task<ConvertInternalHeadingPreviewDto> PreviewConvertInternalHeadingAsync(
+        Guid workspaceId,
+        Guid parentSectionId,
+        int headingBlockIndex,
+        CancellationToken cancellationToken = default)
+    {
+        await AuthorizeWorkspaceAndLoadActiveTemplateAsync(workspaceId, requireWritable: false, cancellationToken).ConfigureAwait(false);
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        var doc = await db.ResearchDocuments
+            .Include(d => d.Sections)
+            .FirstOrDefaultAsync(d => d.WorkspaceId == workspaceId, cancellationToken)
+            .ConfigureAwait(false);
+        var parent = doc?.Sections.FirstOrDefault(s => s.Id == parentSectionId && !s.IsArchivedByTemplateSync);
+        if (doc is null || parent is null)
+        {
+            return new ConvertInternalHeadingPreviewDto(false, parentSectionId, string.Empty, headingBlockIndex, string.Empty, string.Empty, 0, 0, 0, false, "Parent section was not found.");
+        }
+
+        var content = DeserializeContent(parent.StructuredContentJson);
+        if (headingBlockIndex < 0 || headingBlockIndex >= content.Blocks.Count)
+        {
+            return new ConvertInternalHeadingPreviewDto(false, parent.Id, parent.Title, headingBlockIndex, string.Empty, string.Empty, parent.NestingLevel + 1, 0, 0, false, "Selected block index is out of range.");
+        }
+
+        var headingBlock = content.Blocks[headingBlockIndex];
+        if (headingBlock.BlockType is not ("heading1" or "heading2" or "heading3"))
+        {
+            return new ConvertInternalHeadingPreviewDto(false, parent.Id, parent.Title, headingBlockIndex, string.Empty, string.Empty, parent.NestingLevel + 1, 0, 0, false, "Selected block is not an internal heading.");
+        }
+
+        var rawHeading = headingBlock.Runs is { Count: > 0 } ? string.Concat(headingBlock.Runs.Select(r => r.Text)).Trim() : string.Empty;
+        if (string.IsNullOrWhiteSpace(rawHeading))
+        {
+            return new ConvertInternalHeadingPreviewDto(false, parent.Id, parent.Title, headingBlockIndex, string.Empty, string.Empty, parent.NestingLevel + 1, 0, 0, false, "Internal heading text is empty.");
+        }
+
+        var (parsedNumber, parsedTitle) = SplitLeadingNumberFromHeading(rawHeading);
+        var existingChildren = doc.Sections.Where(s => s.ParentSectionId == parent.Id && !s.IsArchivedByTemplateSync).ToList();
+        var proposedNumber = !string.IsNullOrWhiteSpace(parsedNumber)
+            ? parsedNumber
+            : (!string.IsNullOrWhiteSpace(parent.DisplayNumber)
+                ? $"{parent.DisplayNumber.Trim()}.{existingChildren.Count + 1}"
+                : string.Empty);
+        var proposedTitle = string.IsNullOrWhiteSpace(parsedTitle) ? rawHeading : parsedTitle;
+        var hasDuplicate = !string.IsNullOrWhiteSpace(proposedNumber)
+            && doc.Sections.Any(s => !s.IsArchivedByTemplateSync && string.Equals(s.DisplayNumber.Trim(), proposedNumber.Trim(), StringComparison.OrdinalIgnoreCase));
+
+        // Collect all blocks belonging to this internal heading up to the next internal heading of same/higher level
+        var endIdx = FindOwnedInternalHeadingEndIndex(content.Blocks, headingBlockIndex);
+        var ownedBlocks = content.Blocks.Skip(headingBlockIndex + 1).Take(Math.Max(0, endIdx - headingBlockIndex - 1)).ToList();
+        var wordsToMove = ownedBlocks
+            .Select(b => b.Runs is { Count: > 0 } ? string.Concat(b.Runs.Select(r => r.Text)) : string.Empty)
+            .Sum(t => string.IsNullOrWhiteSpace(t) ? 0 : t.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Length);
+
+        var parentHeading = string.IsNullOrWhiteSpace(parent.DisplayNumber) ? parent.Title : $"{parent.DisplayNumber} {parent.Title}";
+        return new ConvertInternalHeadingPreviewDto(
+            CanConvert: !hasDuplicate,
+            ParentSectionId: parent.Id,
+            ParentSectionHeading: parentHeading,
+            HeadingBlockIndex: headingBlockIndex,
+            ProposedDisplayNumber: proposedNumber,
+            ProposedTitle: proposedTitle,
+            ProposedNestingLevel: Math.Clamp(parent.NestingLevel + 1, 1, 4),
+            BlocksToMoveCount: ownedBlocks.Count,
+            WordsToMoveCount: wordsToMove,
+            HasDuplicateNumberConflict: hasDuplicate,
+            ValidationMessage: hasDuplicate
+                ? $"A structural section numbered '{proposedNumber}' already exists. Override the number before converting."
+                : $"Will create subsection '{proposedNumber} {proposedTitle}' under '{parentHeading}' and move {ownedBlocks.Count} block(s) ({wordsToMove:N0} words).");
+    }
+
+    public async Task<ConvertInternalHeadingResultDto> ConvertInternalHeadingToSubsectionAsync(
+        ConvertInternalHeadingToSubsectionRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (!request.ResearcherConfirmed)
+        {
+            return new ConvertInternalHeadingResultDto(false, null, "Researcher confirmation is required before converting an internal heading into a structural subsection.");
+        }
+
+        await AuthorizeWorkspaceAndLoadActiveTemplateAsync(request.WorkspaceId, requireWritable: true, cancellationToken).ConfigureAwait(false);
+        var preview = await PreviewConvertInternalHeadingAsync(request.WorkspaceId, request.ParentSectionId, request.HeadingBlockIndex, cancellationToken).ConfigureAwait(false);
+
+        var finalNumber = string.IsNullOrWhiteSpace(request.OverrideDisplayNumber) ? preview.ProposedDisplayNumber : request.OverrideDisplayNumber.Trim();
+        var finalTitle = string.IsNullOrWhiteSpace(request.OverrideTitle) ? preview.ProposedTitle : request.OverrideTitle.Trim();
+
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var doc = await db.ResearchDocuments
+            .Include(d => d.Sections)
+            .FirstOrDefaultAsync(d => d.WorkspaceId == request.WorkspaceId, cancellationToken)
+            .ConfigureAwait(false);
+        var parent = doc?.Sections.FirstOrDefault(s => s.Id == request.ParentSectionId && !s.IsArchivedByTemplateSync);
+        if (doc is null || parent is null)
+        {
+            return new ConvertInternalHeadingResultDto(false, null, "Parent section was not found.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(finalNumber)
+            && doc.Sections.Any(s => !s.IsArchivedByTemplateSync && string.Equals(s.DisplayNumber.Trim(), finalNumber.Trim(), StringComparison.OrdinalIgnoreCase)))
+        {
+            return new ConvertInternalHeadingResultDto(false, null, $"Duplicate heading number '{finalNumber}' already exists in this document.");
+        }
+
+        var parentContent = DeserializeContent(parent.StructuredContentJson);
+        if (request.HeadingBlockIndex < 0 || request.HeadingBlockIndex >= parentContent.Blocks.Count
+            || parentContent.Blocks[request.HeadingBlockIndex].BlockType is not ("heading1" or "heading2" or "heading3"))
+        {
+            return new ConvertInternalHeadingResultDto(false, null, "Target internal heading block could not be located.");
+        }
+
+        // Capture a recovery snapshot of the parent section BEFORE moving blocks
+        await SaveRecoverySnapshotAsync(request.WorkspaceId, parent.Id, parentContent, parent.PlainTextSnapshot, cancellationToken).ConfigureAwait(false);
+
+        var endIdx = FindOwnedInternalHeadingEndIndex(parentContent.Blocks, request.HeadingBlockIndex);
+        var movedBlocks = parentContent.Blocks.Skip(request.HeadingBlockIndex + 1).Take(Math.Max(0, endIdx - request.HeadingBlockIndex - 1)).ToList();
+        var remainingParentBlocks = parentContent.Blocks.Take(request.HeadingBlockIndex).Concat(parentContent.Blocks.Skip(endIdx)).ToList();
+
+        var utcNow = timeProvider.GetUtcNow().UtcDateTime;
+        var existingChildren = doc.Sections.Where(s => s.ParentSectionId == parent.Id && !s.IsArchivedByTemplateSync).ToList();
+        var nextDisplayOrder = existingChildren.Count > 0 ? existingChildren.Max(c => c.DisplayOrder) + 1 : parent.DisplayOrder + 1;
+
+        var movedPlain = BuildPlainTextFromBlocks(movedBlocks);
+        var newSub = new ResearchDocumentSection
+        {
+            Id = Guid.NewGuid(),
+            ResearchDocumentId = doc.Id,
+            TemplateSectionId = null, // Researcher-created structural subsection
+            ParentSectionId = parent.Id,
+            Title = finalTitle,
+            DisplayNumber = finalNumber,
+            Classification = parent.Classification,
+            DisplayOrder = nextDisplayOrder,
+            NestingLevel = Math.Clamp(parent.NestingLevel + 1, 1, 4),
+            StructuredContentJson = JsonSerializer.Serialize(new StructuredSectionContent(1, movedBlocks), JsonOpts),
+            PlainTextSnapshot = movedPlain,
+            WordCount = CountWords(movedPlain),
+            CharacterCount = movedPlain.Length,
+            CompletionStatus = movedPlain.Length > 0 ? SectionCompletionStatus.InProgress : SectionCompletionStatus.NotStarted,
+            IsArchivedByTemplateSync = false,
+            CreatedUtc = utcNow,
+            UpdatedUtc = utcNow,
+            LastSavedUtc = utcNow,
+            ConcurrencyVersion = 1
+        };
+
+        var remainingPlain = BuildPlainTextFromBlocks(remainingParentBlocks);
+        parent.StructuredContentJson = JsonSerializer.Serialize(new StructuredSectionContent(1, remainingParentBlocks), JsonOpts);
+        parent.PlainTextSnapshot = remainingPlain;
+        parent.WordCount = CountWords(remainingPlain);
+        parent.CharacterCount = remainingPlain.Length;
+        parent.UpdatedUtc = utcNow;
+        parent.LastSavedUtc = utcNow;
+        parent.ConcurrencyVersion++;
+
+        db.ResearchDocumentSections.Add(newSub);
+        doc.TotalWordCount = doc.Sections.Where(s => !s.IsArchivedByTemplateSync).Sum(s => s.WordCount) + newSub.WordCount;
+        doc.TotalCharacterCount = doc.Sections.Where(s => !s.IsArchivedByTemplateSync).Sum(s => s.CharacterCount) + newSub.CharacterCount;
+        doc.UpdatedUtc = utcNow;
+        doc.LastSavedUtc = utcNow;
+        doc.ConcurrencyVersion++;
+
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return new ConvertInternalHeadingResultDto(true, MapSectionSummary(newSub, doc));
+    }
+
+    public async Task<ResearchDocumentSectionSummaryDto> SetChapterAiGenerationEnabledAsync(
+        Guid workspaceId,
+        Guid sectionId,
+        bool enabled,
+        CancellationToken cancellationToken = default)
+    {
+        await AuthorizeWorkspaceAsync(workspaceId, requireWritable: true, cancellationToken).ConfigureAwait(false);
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+
+        var doc = await db.ResearchDocuments
+            .Include(d => d.Sections)
+            .FirstOrDefaultAsync(d => d.WorkspaceId == workspaceId, cancellationToken)
+            .ConfigureAwait(false)
+            ?? throw new InvalidOperationException("Research document not found.");
+
+        var sec = doc.Sections.FirstOrDefault(s => s.Id == sectionId)
+            ?? throw new InvalidOperationException("Section not found.");
+
+        var activeSections = doc.Sections.Where(s => !s.IsArchivedByTemplateSync).ToList();
+        if (!DocumentHierarchyHelper.IsMainChapterHeading(sec, activeSections))
+        {
+            throw new InvalidOperationException("AI generation toggle is only configurable for main chapter headings.");
+        }
+
+        // Persist preference keyed by stable section Id AND optional TemplateSectionId so it survives
+        // restarts, renames, reorders, navigation, logout/login, and template sync without modifying content.
+        var formatting = DeserializeFormatting(doc.FormattingJson);
+        var sectionOverrides = formatting.ChapterAiGenerationOverrides is not null
+            ? new Dictionary<Guid, bool>(formatting.ChapterAiGenerationOverrides)
+            : new Dictionary<Guid, bool>();
+        sectionOverrides[sec.Id] = enabled;
+
+        var templateOverrides = formatting.TemplateChapterAiGenerationOverrides is not null
+            ? new Dictionary<Guid, bool>(formatting.TemplateChapterAiGenerationOverrides)
+            : new Dictionary<Guid, bool>();
+        if (sec.TemplateSectionId.HasValue)
+        {
+            templateOverrides[sec.TemplateSectionId.Value] = enabled;
+        }
+
+        var updatedFormatting = formatting with
+        {
+            ChapterAiGenerationOverrides = sectionOverrides,
+            TemplateChapterAiGenerationOverrides = templateOverrides
+        };
+
+        doc.FormattingJson = JsonSerializer.Serialize(updatedFormatting, JsonOpts);
+        doc.UpdatedUtc = timeProvider.GetUtcNow().UtcDateTime;
+        doc.ConcurrencyVersion++;
+
+        // Turning AI generation off NEVER deletes, hides, or modifies existing manuscript content.
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        logger.LogInformation(
+            "Updated main chapter AI generation preference for workspace {WorkspaceId}, section {SectionId} ({Title}) to {Enabled}.",
+            workspaceId, sectionId, sec.Title, enabled);
+
+        return MapSectionSummary(sec, doc);
+    }
+
+    private static (string Number, string Title) SplitLeadingNumberFromHeading(string rawHeading)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(rawHeading.Trim(), @"^(?<num>\d+(?:\.\d+)+)\s*[:.\-\u2013\u2014]?\s*(?<title>.+)$");
+        return m.Success
+            ? (m.Groups["num"].Value.Trim(), m.Groups["title"].Value.Trim())
+            : (string.Empty, rawHeading.Trim());
+    }
+
+    private static int FindOwnedInternalHeadingEndIndex(IReadOnlyList<StructuredBlock> blocks, int headingBlockIndex)
+    {
+        var startLevel = blocks[headingBlockIndex].BlockType switch { "heading1" => 1, "heading2" => 2, _ => 3 };
+        for (var i = headingBlockIndex + 1; i < blocks.Count; i++)
+        {
+            if (blocks[i].BlockType is "heading1" or "heading2" or "heading3")
+            {
+                var lvl = blocks[i].BlockType switch { "heading1" => 1, "heading2" => 2, _ => 3 };
+                if (lvl <= startLevel) return i;
+            }
+        }
+        return blocks.Count;
+    }
+
+    private static string BuildPlainTextFromBlocks(IReadOnlyList<StructuredBlock> blocks)
+        => string.Join("\n\n", blocks
+            .Select(b => b.Runs is { Count: > 0 }
+                ? string.Concat(b.Runs.Select(r => r.Text))
+                : b.ListItems is { Count: > 0 }
+                    ? string.Join("\n", b.ListItems.Select(li => string.Concat(li.Select(r => r.Text))))
+                    : string.Empty)
+            .Where(s => !string.IsNullOrWhiteSpace(s)));
+
     private static DocumentFormattingSettingsDto DeserializeFormatting(string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return DocumentFormattingSettingsDto.Default;
-        try { return JsonSerializer.Deserialize<DocumentFormattingSettingsDto>(json, JsonOpts) ?? DocumentFormattingSettingsDto.Default; }
+        try
+        {
+            var dto = JsonSerializer.Deserialize<DocumentFormattingSettingsDto>(json, JsonOpts) ?? DocumentFormattingSettingsDto.Default;
+            return dto with { FontFamily = SkiliteScholar.Application.Export.AcademicFontNormalizer.Normalize(dto.FontFamily) };
+        }
         catch { return DocumentFormattingSettingsDto.Default; }
     }
 
@@ -759,25 +1243,60 @@ public sealed class ResearchDocumentService(
 
     private static ResearchDocumentDto MapDocumentDto(ResearchDocument d, bool isArchived, bool hasTemplateUpdate)
     {
+        var formatting = DeserializeFormatting(d.FormattingJson);
         var activeOrdered = DocumentHierarchyHelper.OrderHierarchically(d.Sections.Where(s => !s.IsArchivedByTemplateSync));
         var archivedOrdered = DocumentHierarchyHelper.OrderHierarchically(d.Sections.Where(s => s.IsArchivedByTemplateSync));
-        var allOrdered = activeOrdered.Concat(archivedOrdered).Select(MapSectionSummary).ToList();
+        var allOrdered = activeOrdered
+            .Concat(archivedOrdered)
+            .Select(s => MapSectionSummary(s, d, formatting))
+            .ToList();
 
         return new(
             d.Id, d.WorkspaceId, d.Title, d.Subtitle, d.ActiveTemplateId, d.ActiveTemplateRevision,
-            isArchived, hasTemplateUpdate, DeserializeFormatting(d.FormattingJson),
+            isArchived, hasTemplateUpdate, formatting,
             d.TotalWordCount, d.TotalCharacterCount, d.CreatedUtc, d.UpdatedUtc, d.LastSavedUtc, d.ConcurrencyVersion,
             allOrdered);
     }
 
-    private static ResearchDocumentSectionSummaryDto MapSectionSummary(ResearchDocumentSection s) => new(
-        s.Id, s.TemplateSectionId, s.ParentSectionId, s.Title, s.DisplayNumber, s.Classification,
-        s.DisplayOrder, s.NestingLevel, s.WordCount, s.CharacterCount, s.CompletionStatus,
-        s.IsArchivedByTemplateSync, s.UpdatedUtc, s.LastSavedUtc, s.ConcurrencyVersion);
+    private static ResearchDocumentSectionSummaryDto MapSectionSummary(
+        ResearchDocumentSection s,
+        ResearchDocument? doc = null,
+        DocumentFormattingSettingsDto? formatting = null)
+    {
+        var allSections = doc?.Sections ?? [];
+        var fmt = formatting ?? (doc is not null ? DeserializeFormatting(doc.FormattingJson) : null);
+        var isMainChapter = allSections.Count > 0 && DocumentHierarchyHelper.IsMainChapterHeading(s, allSections);
+        var hasChildren = allSections.Count > 0 && DocumentHierarchyHelper.HasActiveChildren(s.Id, allSections);
+        var isAiEnabled = allSections.Count == 0 || DocumentHierarchyHelper.ResolveChapterAiGenerationEnabled(
+            s, allSections, fmt?.ChapterAiGenerationOverrides, fmt?.TemplateChapterAiGenerationOverrides);
+        var descendantWords = isMainChapter
+            ? DocumentHierarchyHelper.GetAggregatedDescendantWordCount(s.Id, allSections)
+            : 0;
 
-    private static ResearchDocumentSectionDetailDto MapSectionDetail(ResearchDocumentSection s) => new(
-        s.Id, s.ResearchDocumentId, s.TemplateSectionId, s.ParentSectionId, s.Title, s.DisplayNumber,
-        s.Classification, s.DisplayOrder, s.NestingLevel, DeserializeContent(s.StructuredContentJson),
-        s.PlainTextSnapshot, s.WordCount, s.CharacterCount, s.CompletionStatus, s.IsArchivedByTemplateSync,
-        DeserializeProvenance(s.CitationProvenanceJson), s.CreatedUtc, s.UpdatedUtc, s.LastSavedUtc, s.ConcurrencyVersion);
+        return new(
+            s.Id, s.TemplateSectionId, s.ParentSectionId, s.Title, s.DisplayNumber, s.Classification,
+            s.DisplayOrder, s.NestingLevel, s.WordCount, s.CharacterCount, s.CompletionStatus,
+            s.IsArchivedByTemplateSync, s.UpdatedUtc, s.LastSavedUtc, s.ConcurrencyVersion,
+            isMainChapter, hasChildren, isAiEnabled, descendantWords);
+    }
+
+    private static ResearchDocumentSectionDetailDto MapSectionDetail(
+        ResearchDocumentSection s,
+        ResearchDocument? doc = null)
+    {
+        var ownerDoc = doc ?? s.ResearchDocument;
+        var allSections = ownerDoc?.Sections ?? [];
+        var fmt = ownerDoc is not null ? DeserializeFormatting(ownerDoc.FormattingJson) : null;
+        var isMainChapter = allSections.Count > 0 && DocumentHierarchyHelper.IsMainChapterHeading(s, allSections);
+        var hasChildren = allSections.Count > 0 && DocumentHierarchyHelper.HasActiveChildren(s.Id, allSections);
+        var isAiEnabled = allSections.Count == 0 || DocumentHierarchyHelper.ResolveChapterAiGenerationEnabled(
+            s, allSections, fmt?.ChapterAiGenerationOverrides, fmt?.TemplateChapterAiGenerationOverrides);
+
+        return new(
+            s.Id, s.ResearchDocumentId, s.TemplateSectionId, s.ParentSectionId, s.Title, s.DisplayNumber,
+            s.Classification, s.DisplayOrder, s.NestingLevel, DeserializeContent(s.StructuredContentJson),
+            s.PlainTextSnapshot, s.WordCount, s.CharacterCount, s.CompletionStatus, s.IsArchivedByTemplateSync,
+            DeserializeProvenance(s.CitationProvenanceJson), s.CreatedUtc, s.UpdatedUtc, s.LastSavedUtc, s.ConcurrencyVersion,
+            isMainChapter, hasChildren, isAiEnabled);
+    }
 }

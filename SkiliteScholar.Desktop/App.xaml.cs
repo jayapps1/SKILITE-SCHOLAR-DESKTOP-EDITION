@@ -49,7 +49,7 @@ public partial class App : System.Windows.Application
         IApplicationPaths paths;
         try
         {
-            paths = ApplicationPaths.CreateDefault();
+            paths = Hosting.StartupPaths.Resolve(e.Args);
             _logger = SerilogConfiguration.CreateLogger(paths);
             Serilog.Log.Logger = _logger;
         }

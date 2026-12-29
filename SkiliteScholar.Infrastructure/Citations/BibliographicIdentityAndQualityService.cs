@@ -28,7 +28,10 @@ public sealed class BibliographicIdentityAndQualityService(
     public int GetOriginRank(MetadataFieldOrigin origin) => origin switch
     {
         MetadataFieldOrigin.ResearcherConfirmed => 100,
+        MetadataFieldOrigin.ResearcherApprovedVerified => 99,
+        MetadataFieldOrigin.PublisherMetadata => 97,
         MetadataFieldOrigin.ScholarlyProvider => 95,
+        MetadataFieldOrigin.AiSuggested => 10,
         MetadataFieldOrigin.ImportedBibTex => 90,
         MetadataFieldOrigin.ImportedRis => 90,
         MetadataFieldOrigin.ImportedEndNote => 90,
@@ -36,6 +39,11 @@ public sealed class BibliographicIdentityAndQualityService(
         MetadataFieldOrigin.EmbeddedDocumentMetadata => 35,
         _ => 20
     };
+
+    public BibliographicIdentityComparisonDto Compare(BibliographicIdentitySnapshot left, BibliographicIdentitySnapshot right) =>
+        Compare(
+            left.Title, left.Authors.Select(a => a.DisplayName).ToList(), left.PublicationYear, left.Doi, left.JournalOrConference, left.Publisher, left.SourceType,
+            right.Title, right.Authors.Select(a => a.DisplayName).ToList(), right.PublicationYear, right.Doi, right.JournalOrConference, right.Publisher, right.SourceType);
 
     public BibliographicIdentityComparisonDto Compare(
         string? leftTitle, IReadOnlyList<string> leftAuthors, int? leftYear, string? leftDoi, string? leftVenue, string? leftPublisher, AcademicSourceType leftType,
@@ -157,6 +165,24 @@ public sealed class BibliographicIdentityAndQualityService(
         {
             issues.Add(new("title", "INVALID_METADATA", "Title appears to be a filename or application header.", "INVALID"));
         }
+        else if (Regex.IsMatch(title, @"\b(?:19|20)\d{2},\s*\d+\(\d+\),\s*\d+\s*[-–]\s*\d+\b")
+            || Regex.IsMatch(title, @"^(?:published\s+by|iop\s+conference\s+series|journal\s+homepage|available\s+online|paper\s*[•·\-|]\s*open\s+access|open\s+access\b|view\s+of\b|©|\(?\s*issn\s*[:\s])", RegexOptions.IgnoreCase))
+        {
+            issues.Add(new("title", "INVALID_METADATA", "Title appears to be a journal citation banner, open-access badge, or publication header rather than the article title.", "INVALID"));
+        }
+        else if (Regex.IsMatch(title, @"^(?:(?:indonesian|international|european|american|african|asian|global|british|journal\s+of|proceedings\s+of|transactions\s+on)\s+[A-Za-z\s&]{5,80}(?:vol\.|no\.|pp\.|\d{4}|\|))|(?:\s+[-–|]\s+(?:international|indonesian|european|american|african|asian)?\s*(?:journal\s+of|proceedings\s+of|transactions\s+on)\s+.+)$", RegexOptions.IgnoreCase)
+            || (!string.IsNullOrWhiteSpace(journalOrConference)
+                && journalOrConference.Trim().Length >= 12
+                && title.Contains(journalOrConference.Trim(), StringComparison.OrdinalIgnoreCase)
+                && title.Trim().Length > journalOrConference.Trim().Length + 8))
+        {
+            issues.Add(new("title", "JOURNAL_IN_TITLE", "Publication title appears to contain an embedded journal or conference name.", "INVALID"));
+        }
+        else if (Regex.IsMatch(title.TrimEnd(), @"(?:\.{3}|…)$")
+            || Regex.IsMatch(title.TrimEnd(), @"\s+(?:of|for|and|in|on|with|to|by|from|at|into|the|a|an)$", RegexOptions.IgnoreCase))
+        {
+            issues.Add(new("title", "TRUNCATED_TITLE", "Publication title appears truncated or ends with a dangling preposition/conjunction.", "INVALID"));
+        }
 
         if (!year.HasValue)
         {
@@ -190,10 +216,24 @@ public sealed class BibliographicIdentityAndQualityService(
 
         if (!string.IsNullOrWhiteSpace(doi))
         {
+            if (Regex.IsMatch(doi, @"doi\.org/.*doi\.org/|10\.\d{4,9}/10\.\d{4,9}/", RegexOptions.IgnoreCase))
+            {
+                issues.Add(new("doi", "DUPLICATE_DOI_PREFIX", "DOI contains a duplicated prefix.", "INVALID"));
+            }
             var normDoi = AcademicSource.NormalizeDoi(doi);
             if (string.IsNullOrWhiteSpace(normDoi) || !Regex.IsMatch(normDoi, @"^10\.\d{4,9}/\S+$"))
             {
                 issues.Add(new("doi", "INVALID_METADATA", "DOI format is invalid.", "INVALID"));
+            }
+            else if (year.HasValue)
+            {
+                var embeddedYear = TryExtractEmbeddedDoiYear(normDoi);
+                if (embeddedYear.HasValue && Math.Abs(embeddedYear.Value - year.Value) >= 2)
+                {
+                    issues.Add(new("doi", "DOI_YEAR_MISMATCH",
+                        $"DOI \"{normDoi}\" embeds year {embeddedYear.Value}, which conflicts with publication year {year.Value}. Verify that this DOI belongs to this publication.",
+                        "INVALID"));
+                }
             }
         }
 
@@ -243,6 +283,186 @@ public sealed class BibliographicIdentityAndQualityService(
             IsCitationReady: status is CitationReadinessStatus.Resolved or CitationReadinessStatus.Verified,
             issues,
             suspiciousFlags);
+    }
+
+    /// <summary>
+    /// Deterministic publication-identity and DOI validator. Detects:
+    /// 1. Valid DOI resolving to an unrelated publication (title/author/year mismatch) — even when unique in the workspace.
+    /// 2. Exchanged / cross-assigned DOIs between two different publications in the same workspace.
+    /// 3. Duplicate DOIs assigned to distinct publications.
+    /// 4. DOI embedded year or venue contradictions against the publication's own metadata or PDF front matter.
+    /// Distinguishes unverified offline records from confirmed identity mismatches; never auto-swaps DOIs.
+    /// </summary>
+    public PublicationDoiIdentityValidationDto ValidatePublicationDoiIdentity(
+        BibliographicIdentitySnapshot record,
+        BibliographicIdentitySnapshot? resolvedDoiRegistryMetadata = null,
+        BibliographicIdentitySnapshot? pdfFrontMatterMetadata = null,
+        IReadOnlyList<BibliographicIdentitySnapshot>? otherWorkspaceRecords = null)
+    {
+        var issues = new List<string>();
+        var normDoi = AcademicSource.NormalizeDoi(record.Doi);
+        if (string.IsNullOrWhiteSpace(normDoi))
+        {
+            return new PublicationDoiIdentityValidationDto(
+                PublicationDoiValidationStatus.NoDoi,
+                IsIdentityConflict: false,
+                IsExchangedDoiSuspected: false,
+                issues);
+        }
+
+        if (Regex.IsMatch(record.Doi ?? string.Empty, @"doi\.org/.*doi\.org/|10\.\d{4,9}/10\.\d{4,9}/", RegexOptions.IgnoreCase)
+            || !Regex.IsMatch(normDoi, @"^10\.\d{4,9}/\S+$"))
+        {
+            issues.Add($"Stored DOI \"{record.Doi}\" has an invalid or duplicated format.");
+            return new PublicationDoiIdentityValidationDto(
+                PublicationDoiValidationStatus.ConfirmedMismatch,
+                IsIdentityConflict: true,
+                IsExchangedDoiSuspected: false,
+                issues);
+        }
+
+        var confirmedMismatch = false;
+        var suspectedMismatch = false;
+        var exchangedSuspected = false;
+
+        // 1. Check DOI against resolved registry metadata (catches unique incorrect DOIs & valid DOIs for unrelated papers!)
+        if (resolvedDoiRegistryMetadata is not null)
+        {
+            var cmp = Compare(record, resolvedDoiRegistryMetadata);
+            if (cmp.Relationship == PublicationIdentityRelationship.DifferentPublication)
+            {
+                confirmedMismatch = true;
+                issues.Add($"DOI \"{normDoi}\" resolves to a different publication (\"{resolvedDoiRegistryMetadata.Title}\", {resolvedDoiRegistryMetadata.PublicationYear?.ToString() ?? "n.d."}): {cmp.Explanation}");
+            }
+            else if (cmp.TitleSimilarity < 0.45 && !string.IsNullOrWhiteSpace(record.Title) && !string.IsNullOrWhiteSpace(resolvedDoiRegistryMetadata.Title))
+            {
+                confirmedMismatch = true;
+                issues.Add($"DOI \"{normDoi}\" resolves to an unrelated title (\"{resolvedDoiRegistryMetadata.Title}\"; title similarity {cmp.TitleSimilarity:P0}).");
+            }
+        }
+
+        // 2. Check DOI against original PDF front-matter DOI if available
+        if (pdfFrontMatterMetadata is not null && !string.IsNullOrWhiteSpace(pdfFrontMatterMetadata.Doi))
+        {
+            var pdfDoi = AcademicSource.NormalizeDoi(pdfFrontMatterMetadata.Doi);
+            if (!string.IsNullOrWhiteSpace(pdfDoi) && !string.Equals(pdfDoi, normDoi, StringComparison.OrdinalIgnoreCase))
+            {
+                confirmedMismatch = true;
+                issues.Add($"Stored DOI \"{normDoi}\" contradicts the DOI printed on the PDF front matter (\"{pdfDoi}\").");
+            }
+        }
+
+        // 3. Deterministic offline check: DOI-embedded year vs record year (e.g., 10.14569/IJACSA.2014.050310 on a 2024 paper)
+        var embeddedYear = TryExtractEmbeddedDoiYear(normDoi);
+        if (embeddedYear.HasValue && record.PublicationYear.HasValue && Math.Abs(embeddedYear.Value - record.PublicationYear.Value) >= 2)
+        {
+            suspectedMismatch = true;
+            issues.Add($"DOI \"{normDoi}\" embeds year {embeddedYear.Value}, which conflicts with publication year {record.PublicationYear.Value}.");
+        }
+
+        // 4. Cross-check against sibling records in the workspace for duplicate DOIs AND exchanged DOIs!
+        if (otherWorkspaceRecords is { Count: > 0 })
+        {
+            foreach (var other in otherWorkspaceRecords)
+            {
+                var otherDoi = AcademicSource.NormalizeDoi(other.Doi);
+                if (string.IsNullOrWhiteSpace(otherDoi)) continue;
+
+                // 4a. Same DOI assigned to two distinct publications
+                if (string.Equals(normDoi, otherDoi, StringComparison.OrdinalIgnoreCase))
+                {
+                    var cmp = Compare(record, other);
+                    if (cmp.TitleSimilarity < 0.60 || (record.PublicationYear.HasValue && other.PublicationYear.HasValue && Math.Abs(record.PublicationYear.Value - other.PublicationYear.Value) >= 2))
+                    {
+                        confirmedMismatch = true;
+                        issues.Add($"DOI \"{normDoi}\" is also assigned to a different publication in this workspace (\"{other.Title}\", {other.PublicationYear?.ToString() ?? "n.d."}).");
+                    }
+                }
+                else
+                {
+                    // 4b. Exchanged DOI detection: this record's DOI fits `other`'s year/venue while `other`'s DOI fits `record`'s year/venue!
+                    var thisDoiMatchesOther = DoesDoiFitPublicationHeuristically(normDoi, other) && !DoesDoiFitPublicationHeuristically(normDoi, record);
+                    var otherDoiMatchesThis = DoesDoiFitPublicationHeuristically(otherDoi, record) && !DoesDoiFitPublicationHeuristically(otherDoi, other);
+                    if (thisDoiMatchesOther && otherDoiMatchesThis)
+                    {
+                        confirmedMismatch = true;
+                        exchangedSuspected = true;
+                        issues.Add($"Possible exchanged DOI detected between \"{record.Title}\" (currently \"{normDoi}\") and \"{other.Title}\" (currently \"{otherDoi}\"). Review both records before applying corrections.");
+                    }
+                    else if (thisDoiMatchesOther && suspectedMismatch)
+                    {
+                        exchangedSuspected = true;
+                        issues.Add($"Stored DOI \"{normDoi}\" appears to match sibling publication \"{other.Title}\" ({other.PublicationYear?.ToString() ?? "n.d."}) rather than \"{record.Title}\".");
+                    }
+                }
+            }
+        }
+
+        if (confirmedMismatch)
+        {
+            return new PublicationDoiIdentityValidationDto(
+                PublicationDoiValidationStatus.ConfirmedMismatch,
+                IsIdentityConflict: true,
+                IsExchangedDoiSuspected: exchangedSuspected,
+                issues);
+        }
+
+        if (suspectedMismatch)
+        {
+            return new PublicationDoiIdentityValidationDto(
+                PublicationDoiValidationStatus.SuspectedMismatch,
+                IsIdentityConflict: true,
+                IsExchangedDoiSuspected: exchangedSuspected,
+                issues);
+        }
+
+        return new PublicationDoiIdentityValidationDto(
+            resolvedDoiRegistryMetadata is not null ? PublicationDoiValidationStatus.VerifiedMatch : PublicationDoiValidationStatus.UnverifiedOffline,
+            IsIdentityConflict: false,
+            IsExchangedDoiSuspected: false,
+            issues);
+    }
+
+    private static int? TryExtractEmbeddedDoiYear(string normalizedDoi)
+    {
+        var m = Regex.Match(normalizedDoi, @"(?:^|[./_\-])(?<yr>(?:19[89]\d|20[0-3]\d))(?:[./_\-]|$)");
+        if (m.Success && int.TryParse(m.Groups["yr"].Value, out var yr) && yr >= 1980 && yr <= DateTime.UtcNow.Year + 1)
+        {
+            return yr;
+        }
+        return null;
+    }
+
+    private static bool DoesDoiFitPublicationHeuristically(string normalizedDoi, BibliographicIdentitySnapshot pub)
+    {
+        var score = 0;
+        var embeddedYear = TryExtractEmbeddedDoiYear(normalizedDoi);
+        if (embeddedYear.HasValue && pub.PublicationYear.HasValue)
+        {
+            if (Math.Abs(embeddedYear.Value - pub.PublicationYear.Value) <= 1) score += 2;
+            else score -= 2;
+        }
+
+        if (!string.IsNullOrWhiteSpace(pub.JournalOrConference))
+        {
+            var doiLower = normalizedDoi.ToLowerInvariant();
+            var venueTokens = Tokenize(pub.JournalOrConference).Where(t => !VenueStopWords.Contains(t) && t.Length >= 4).ToList();
+            if (venueTokens.Any(t => doiLower.Contains(t, StringComparison.OrdinalIgnoreCase)))
+            {
+                score += 2;
+            }
+            // Check journal acronym (e.g., "International Journal of Advanced Computer Science and Applications" -> "ijacsa")
+            var acronym = string.Concat(pub.JournalOrConference
+                .Split([' ', '-', ':', ','], StringSplitOptions.RemoveEmptyEntries)
+                .Where(w => !string.Equals(w, "and", StringComparison.OrdinalIgnoreCase) && !string.Equals(w, "the", StringComparison.OrdinalIgnoreCase))
+                .Select(w => char.ToLowerInvariant(w[0])));
+            if (acronym.Length >= 4 && doiLower.Contains(acronym, StringComparison.OrdinalIgnoreCase))
+            {
+                score += 2;
+            }
+        }
+
+        return score > 0;
     }
 
     private static bool HasConflictingVenueOrPublisher(string? left, string? right)

@@ -143,12 +143,20 @@ public static class FlowDocumentStructuredSerializer
                         foreach (var row in rg.Rows)
                         {
                             var cells = new List<string>();
+                            var richCells = new List<IReadOnlyList<StructuredInlineRun>>();
                             foreach (var cell in row.Cells)
                             {
                                 var cellText = new TextRange(cell.ContentStart, cell.ContentEnd).Text.Trim();
                                 cells.Add(cellText);
+                                var cellRuns = new List<StructuredInlineRun>();
+                                foreach (var paragraph in cell.Blocks.OfType<Paragraph>())
+                                {
+                                    if (cellRuns.Count > 0) cellRuns.Add(new StructuredInlineRun("\n"));
+                                    cellRuns.AddRange(ExtractRuns(paragraph.Inlines));
+                                }
+                                richCells.Add(cellRuns.Count > 0 ? cellRuns : [new StructuredInlineRun(cellText)]);
                             }
-                            rows.Add(new StructuredTableRow(cells));
+                            rows.Add(new StructuredTableRow(cells, richCells));
                             if (cells.Any(c => !string.IsNullOrWhiteSpace(c)))
                             {
                                 if (plainSb.Length > 0) plainSb.AppendLine();
@@ -156,7 +164,7 @@ public static class FlowDocumentStructuredSerializer
                             }
                         }
                     }
-                    blocks.Add(new StructuredBlock("table", TableRows: rows));
+                    blocks.Add(CaptureTable(table, rows, blocks));
                     break;
 
                 case BlockUIContainer container when container.Tag is StructuredImageRef imgRef:
@@ -282,6 +290,7 @@ public static class FlowDocumentStructuredSerializer
     {
         var table = new Table
         {
+            Tag = block,
             CellSpacing = 0,
             BorderBrush = new SolidColorBrush(Color.FromRgb(180, 192, 210)),
             BorderThickness = new Thickness(0.8),
@@ -301,11 +310,11 @@ public static class FlowDocumentStructuredSerializer
                     row.Background = new SolidColorBrush(Color.FromArgb(30, 37, 99, 235));
                 }
 
-                foreach (var cellText in rowData.Cells)
+                for (var cellIndex = 0; cellIndex < rowData.Cells.Count; cellIndex++)
                 {
                     var p = CreateStyledParagraph(fmt, TextAlignment.Left, 0);
                     p.Margin = new Thickness(0);
-                    p.Inlines.Add(new Run(cellText));
+                    foreach (var run in rowData.GetCellRuns(cellIndex)) p.Inlines.Add(BuildRun(run));
                     var cell = new TableCell(p)
                     {
                         BorderBrush = new SolidColorBrush(Color.FromRgb(180, 192, 210)),
@@ -401,6 +410,160 @@ public static class FlowDocumentStructuredSerializer
         return updated;
     }
 
+    /// <summary>
+    /// Removes all inline citation runs matching <paramref name="anchorId"/> from a live WPF FlowDocument
+    /// so deleting a citation anchor from the side panel stays synchronized with the editor surface.
+    /// </summary>
+    public static int RemoveCitationAnchorRuns(FlowDocument doc, Guid anchorId)
+    {
+        var removed = 0;
+        void WalkInlines(InlineCollection inlines)
+        {
+            var toRemove = new List<Inline>();
+            foreach (var inline in inlines)
+            {
+                if (inline is Run run && run.Tag is Guid g && g == anchorId)
+                {
+                    toRemove.Add(inline);
+                }
+                else if (inline is Span span)
+                {
+                    WalkInlines(span.Inlines);
+                }
+            }
+            foreach (var rem in toRemove)
+            {
+                inlines.Remove(rem);
+                removed++;
+            }
+        }
+
+        foreach (var block in doc.Blocks)
+        {
+            if (block is Paragraph p) WalkInlines(p.Inlines);
+            else if (block is List list)
+            {
+                foreach (var li in list.ListItems)
+                {
+                    foreach (var pChild in li.Blocks.OfType<Paragraph>()) WalkInlines(pChild.Inlines);
+                }
+            }
+        }
+        return removed;
+    }
+
+    /// <summary>
+    /// Resolves the authoritative stable SectionId that owns <paramref name="targetBlock"/> inside an
+    /// assembled Final Document FlowDocument by walking preceding <see cref="SectionBoundaryTag"/> headers.
+    /// Returns null if the block is inside cover metadata, bibliography metadata, or outside any section.
+    /// </summary>
+    public static Guid? ResolveSectionIdForBlock(FlowDocument doc, Block? targetBlock)
+    {
+        if (doc is null || targetBlock is null) return null;
+
+        // Walk up to the top-level Block owned directly by doc.Blocks (e.g. from a Paragraph inside a ListItem/TableCell)
+        var topBlock = targetBlock;
+        while (topBlock is not null && !ReferenceEquals(topBlock.Parent, doc))
+        {
+            topBlock = topBlock.Parent as Block ?? FindAncestorTopBlock(doc, topBlock);
+            if (topBlock is null) break;
+        }
+        if (topBlock is null) return null;
+
+        Guid? activeSectionId = null;
+        foreach (var block in doc.Blocks)
+        {
+            if (block.Tag is SectionBoundaryTag boundary)
+            {
+                activeSectionId = boundary.SectionId;
+                if (ReferenceEquals(block, topBlock)) return activeSectionId;
+                continue;
+            }
+
+            if (block.Tag is string meta && (meta == "cover_meta" || meta == "bibliography_meta"))
+            {
+                if (meta == "bibliography_meta") activeSectionId = null;
+                if (ReferenceEquals(block, topBlock)) return null;
+                continue;
+            }
+
+            if (ReferenceEquals(block, topBlock))
+            {
+                return activeSectionId;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Returns all distinct SectionIds spanned by a selection range in an assembled Final Document FlowDocument.
+    /// If the returned list has more than 1 element, the selection crosses structural section boundaries.
+    /// </summary>
+    public static IReadOnlyList<Guid> GetSelectedSectionIds(FlowDocument doc, TextPointer? start, TextPointer? end)
+    {
+        if (doc is null || start is null || end is null) return [];
+
+        var startBlock = FindOwningTopBlock(doc, start);
+        var endBlock = FindOwningTopBlock(doc, end);
+        if (startBlock is null && endBlock is null) return [];
+        if (ReferenceEquals(startBlock, endBlock))
+        {
+            var single = ResolveSectionIdForBlock(doc, startBlock);
+            return single.HasValue ? [single.Value] : [];
+        }
+
+        var result = new List<Guid>();
+        var seen = new HashSet<Guid>();
+        Guid? activeSectionId = null;
+        var inRange = false;
+
+        foreach (var block in doc.Blocks)
+        {
+            if (block.Tag is SectionBoundaryTag boundary)
+            {
+                activeSectionId = boundary.SectionId;
+            }
+            else if (block.Tag is string meta && meta == "bibliography_meta")
+            {
+                activeSectionId = null;
+            }
+
+            if (ReferenceEquals(block, startBlock)) inRange = true;
+
+            if (inRange && activeSectionId.HasValue && seen.Add(activeSectionId.Value))
+            {
+                result.Add(activeSectionId.Value);
+            }
+
+            if (ReferenceEquals(block, endBlock)) break;
+        }
+
+        return result;
+    }
+
+    private static Block? FindOwningTopBlock(FlowDocument doc, TextPointer pointer)
+    {
+        DependencyObject? cur = pointer.Parent;
+        while (cur is not null)
+        {
+            if (cur is Block b && ReferenceEquals(b.Parent, doc)) return b;
+            cur = LogicalTreeHelper.GetParent(cur);
+        }
+        return null;
+    }
+
+    private static Block? FindAncestorTopBlock(FlowDocument doc, DependencyObject obj)
+    {
+        DependencyObject? cur = LogicalTreeHelper.GetParent(obj);
+        while (cur is not null)
+        {
+            if (cur is Block b && ReferenceEquals(b.Parent, doc)) return b;
+            cur = LogicalTreeHelper.GetParent(cur);
+        }
+        return null;
+    }
+
     private static List<StructuredInlineRun> ExtractRuns(InlineCollection inlines)
     {
         var list = new List<StructuredInlineRun>();
@@ -465,7 +628,7 @@ public static class FlowDocumentStructuredSerializer
         };
     }
 
-    private static string DetectHeadingTag(Paragraph p)
+    internal static string DetectHeadingTag(Paragraph p)
     {
         if (p.Tag is string s && s is "heading1" or "heading2" or "heading3" or "paragraph")
         {
@@ -618,6 +781,26 @@ public static class FlowDocumentStructuredSerializer
         return doc;
     }
 
+    /// <summary>Replace generated bibliography metadata only; live section objects, IDs and pending edits remain intact.</summary>
+    public static void RefreshBibliographyMetadata(FlowDocument document, IReadOnlyList<string> entries)
+    {
+        var existing = document.Blocks.Where(block => Equals(block.Tag, "bibliography_meta")).ToArray();
+        if (existing.Length == 0 && !document.Blocks.Any(block => block.Tag is SectionBoundaryTag)) return;
+        foreach (var block in existing) document.Blocks.Remove(block);
+        if (entries.Count == 0) return;
+        document.Blocks.Add(new Paragraph(new Run("REFERENCES"))
+        {
+            Tag = "bibliography_meta", FontWeight = FontWeights.Bold,
+            FontSize = PtToDip(14.5), Margin = new Thickness(0, 24, 0, 10)
+        });
+        foreach (var entry in entries)
+            document.Blocks.Add(new Paragraph(new Run(entry))
+            {
+                Tag = "bibliography_meta", FontSize = PtToDip(11.5),
+                Margin = new Thickness(24, 0, 0, 6), TextIndent = -24
+            });
+    }
+
     public sealed record SectionBoundaryTag(Guid SectionId, string Heading);
 
     /// <summary>
@@ -735,12 +918,20 @@ public static class FlowDocumentStructuredSerializer
                     foreach (var row in rg.Rows)
                     {
                         var cells = new List<string>();
+                            var richCells = new List<IReadOnlyList<StructuredInlineRun>>();
                         foreach (var cell in row.Cells)
                         {
                             var cellText = new TextRange(cell.ContentStart, cell.ContentEnd).Text.Trim();
                             cells.Add(cellText);
+                                var cellRuns = new List<StructuredInlineRun>();
+                                foreach (var paragraph in cell.Blocks.OfType<Paragraph>())
+                                {
+                                    if (cellRuns.Count > 0) cellRuns.Add(new StructuredInlineRun("\n"));
+                                    cellRuns.AddRange(ExtractRuns(paragraph.Inlines));
+                                }
+                                richCells.Add(cellRuns.Count > 0 ? cellRuns : [new StructuredInlineRun(cellText)]);
                         }
-                        rows.Add(new StructuredTableRow(cells));
+                        rows.Add(new StructuredTableRow(cells, richCells));
                         if (cells.Any(c => !string.IsNullOrWhiteSpace(c)))
                         {
                             if (plainSb.Length > 0) plainSb.AppendLine();
@@ -748,13 +939,26 @@ public static class FlowDocumentStructuredSerializer
                         }
                     }
                 }
-                blocks.Add(new StructuredBlock("table", TableRows: rows));
+                blocks.Add(CaptureTable(table, rows, blocks));
                 break;
 
             case BlockUIContainer container when container.Tag is StructuredImageRef imgRef:
                 blocks.Add(new StructuredBlock("image", Image: imgRef));
                 break;
         }
+    }
+
+    private static StructuredBlock CaptureTable(Table table, IReadOnlyList<StructuredTableRow> rows,
+        IReadOnlyList<StructuredBlock> precedingBlocks)
+    {
+        var captured = table.Tag is StructuredBlock metadata
+            ? metadata with { TableRows = rows } : new StructuredBlock("table", TableRows: rows);
+        if (!captured.TableAnchorId.HasValue || precedingBlocks.Any(block =>
+                block.BlockType == "table" && block.TableAnchorId == captured.TableAnchorId))
+            captured = captured with { TableAnchorId = Guid.NewGuid() };
+        // Keep the assigned identity in the live editor so subsequent autosaves reuse it.
+        table.Tag = captured;
+        return captured;
     }
 
     public static double PtToDip(double pt) => pt * 96.0 / 72.0;

@@ -86,7 +86,14 @@ public sealed record StatisticalFindingContextSummaryDto(
     int ValidSampleSize,
     int MissingCount,
     string KeyMetricSummary,
-    string? ApprovedInterpretationExcerpt);
+    string? ApprovedInterpretationExcerpt)
+{
+    public Guid QuestionnaireId { get; init; }
+    public bool IsSimulated { get; init; }
+    public string? Population { get; init; }
+    public string? Purpose { get; init; }
+    public string? EvidenceSummary { get; init; }
+}
 
 public interface IResearchIntelligenceService
 {

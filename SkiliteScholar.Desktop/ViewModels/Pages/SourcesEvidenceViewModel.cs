@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
@@ -40,7 +40,7 @@ public sealed partial class SelectableReferenceCandidate : ObservableObject
                 : "Ready to import";
 }
 
-public sealed partial class SourcesEvidenceViewModel : PageViewModel
+public sealed partial class SourcesEvidenceViewModel : PageViewModel, IDisposable
 {
     private readonly IAcademicSourceService _sourceService;
     private readonly IResearchNoteService _noteService;
@@ -71,7 +71,8 @@ public sealed partial class SourcesEvidenceViewModel : PageViewModel
         INotificationService notifications,
         ILogger<SourcesEvidenceViewModel> logger,
         IScholarlyMetadataEnrichmentService? enrichmentService = null,
-        IUnifiedReferenceLibraryService? referenceLibrary = null)
+        IUnifiedReferenceLibraryService? referenceLibrary = null,
+        ReferenceMetadataChanges? metadataChanges = null)
         : base(AppRoutes.SourcesEvidence)
     {
         _sourceService = sourceService;
@@ -86,6 +87,8 @@ public sealed partial class SourcesEvidenceViewModel : PageViewModel
         _logger = logger;
         _enrichmentService = enrichmentService;
         _referenceLibrary = referenceLibrary;
+        _metadataChanges = metadataChanges;
+        if (_metadataChanges is not null) _metadataChanges.Changed += OnReferenceMetadataChanged;
         InitializePhase7BUxDefaults();
     }
 
@@ -211,6 +214,7 @@ public sealed partial class SourcesEvidenceViewModel : PageViewModel
 
     partial void OnSelectedSourceSummaryChanged(AcademicSourceSummaryDto? value)
     {
+        if (_isRefreshingMetadata) return;
         if (_isLoading) return;
         IsEditingSourceMetadata = false;
         if (value is null)
@@ -377,8 +381,8 @@ public sealed partial class SourcesEvidenceViewModel : PageViewModel
 
         var dialog = new OpenFileDialog
         {
-            Title = "Import BibTeX or RIS References",
-            Filter = "Reference Files (*.bib;*.bibtex;*.ris)|*.bib;*.bibtex;*.ris|All Files (*.*)|*.*",
+            Title = "Import BibTeX, RIS, or EndNote References",
+            Filter = "Reference Files (*.bib;*.bibtex;*.ris;*.xml;*.enw)|*.bib;*.bibtex;*.ris;*.xml;*.enw|All Files (*.*)|*.*",
             CheckFileExists = true
         };
 
@@ -919,8 +923,10 @@ public sealed partial class SourcesEvidenceViewModel : PageViewModel
     private async Task LoadSourceDetailAsync(Guid sourceId)
     {
         if (!_loadedWorkspaceId.HasValue) return;
-        var detail = await _sourceService.GetByIdAsync(_loadedWorkspaceId.Value, sourceId);
-        if (detail is not null)
+        var workspaceId = _loadedWorkspaceId.Value;
+        var detail = await _sourceService.GetByIdAsync(workspaceId, sourceId);
+        if (detail is not null && _loadedWorkspaceId == workspaceId && _workspaceContext.Current?.Id == workspaceId
+            && SelectedSourceSummary?.Id == sourceId && !IsEditingSourceMetadata)
         {
             ApplySourceDetail(detail);
         }

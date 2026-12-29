@@ -125,7 +125,11 @@ public sealed class OpenAiCompatibleAdapter(
 
             using var doc = await resp.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: cancellationToken).ConfigureAwait(false);
             var root = doc!.RootElement;
-            var content = root.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString() ?? string.Empty;
+            var choice0 = root.GetProperty("choices")[0];
+            var content = choice0.GetProperty("message").GetProperty("content").GetString() ?? string.Empty;
+            var finishReason = choice0.TryGetProperty("finish_reason", out var fr) && fr.ValueKind == JsonValueKind.String ? fr.GetString() : null;
+            var (completionStatus, incompleteReason) = AiCompletionStatusMapper.MapProviderFinishReason(
+                finishReason, succeeded: true, AiErrorCategory.None, content);
             var returnedModel = root.TryGetProperty("model", out var m) ? m.GetString() : modelId;
             var reqId = root.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
 
@@ -137,7 +141,8 @@ public sealed class OpenAiCompatibleAdapter(
                 true, request.RequestId, content, reqId, returnedModel, inTok, outTok,
                 hasUsage ? AiUsageMeasurementKind.Measured : AiUsageMeasurementKind.Unavailable,
                 null, "Personal provider usage (does not consume Skilite Cloud credits).",
-                sw.ElapsedMilliseconds, AiErrorCategory.None, null, timeProvider.GetUtcNow().UtcDateTime);
+                sw.ElapsedMilliseconds, AiErrorCategory.None, null, timeProvider.GetUtcNow().UtcDateTime,
+                completionStatus, finishReason, incompleteReason, request.MaxOutputTokens);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -150,6 +155,188 @@ public sealed class OpenAiCompatibleAdapter(
         catch (Exception ex)
         {
             return FailGen(request, sw, AiErrorCategory.NetworkUnavailable, ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Incremental OpenAI-compatible SSE streaming implementation. Parses <c>data: {...}</c> delta chunks,
+    /// detects terminal <c>[DONE]</c> events, falls back gracefully when a proxy returns unary JSON, and
+    /// preserves any received partial text on cancellation, timeout, or mid-stream network interruption.
+    /// </summary>
+    public async Task<AiGenerationResponse> GenerateTextStreamingAsync(
+        AiProviderProfileDto profile, string? credential, AiGenerationRequest request, TimeSpan timeout,
+        Func<string, CancellationToken, Task>? onDelta, CancellationToken cancellationToken = default)
+    {
+        if (onDelta is null)
+        {
+            return await GenerateTextAsync(profile, credential, request, timeout, cancellationToken).ConfigureAwait(false);
+        }
+
+        var sw = Stopwatch.StartNew();
+        var (okUrl, baseUrl, err) = EndpointSecurityValidator.ValidateBaseUrl(profile.BaseUrl, profile.AllowInsecureLocalHttp);
+        if (!okUrl) return FailGen(request, sw, AiErrorCategory.InvalidParameters, err ?? "Invalid endpoint URL.");
+
+        var modelId = request.ModelId ?? "gpt-4o-mini";
+        var messages = new List<object>();
+        if (!string.IsNullOrWhiteSpace(request.SystemInstruction))
+            messages.Add(new { role = "system", content = request.SystemInstruction });
+        messages.Add(new { role = "user", content = request.UserPrompt });
+
+        var body = new Dictionary<string, object?>
+        {
+            ["model"] = modelId,
+            ["messages"] = messages,
+            ["stream"] = true,
+            ["stream_options"] = new { include_usage = true }
+        };
+        if (request.MaxOutputTokens is > 0) body["max_tokens"] = request.MaxOutputTokens.Value;
+        if (request.Temperature.HasValue) body["temperature"] = request.Temperature.Value;
+        if (request.ExpectJsonObject) body["response_format"] = new { type = "json_object" };
+
+        var accumulated = new System.Text.StringBuilder();
+        string? finishReason = null;
+        string? returnedModel = modelId;
+        string? reqId = null;
+        int inTok = 0, outTok = 0;
+        var hasUsage = false;
+        var sawDone = false;
+
+        try
+        {
+            using var http = CreateClient(timeout);
+            using var req = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/chat/completions")
+            {
+                Content = JsonContent.Create(body)
+            };
+            ApplyAuth(req, profile.AuthMethod, credential);
+
+            using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            EnsureNoUnsafeRedirect(resp);
+            if (!resp.IsSuccessStatusCode)
+            {
+                sw.Stop();
+                return FailGen(request, sw, MapHttpStatus(resp.StatusCode), $"Provider returned HTTP {(int)resp.StatusCode}.");
+            }
+
+            var mediaType = resp.Content.Headers.ContentType?.MediaType ?? string.Empty;
+            if (mediaType.Contains("application/json", StringComparison.OrdinalIgnoreCase))
+            {
+                using var doc = await resp.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: cancellationToken).ConfigureAwait(false);
+                sw.Stop();
+                var root = doc!.RootElement;
+                var choice0 = root.GetProperty("choices")[0];
+                var content = choice0.GetProperty("message").GetProperty("content").GetString() ?? string.Empty;
+                if (!string.IsNullOrEmpty(content)) await onDelta(content, cancellationToken).ConfigureAwait(false);
+                finishReason = choice0.TryGetProperty("finish_reason", out var fr) && fr.ValueKind == JsonValueKind.String ? fr.GetString() : null;
+                var (st, inc) = AiCompletionStatusMapper.MapProviderFinishReason(finishReason, succeeded: true, AiErrorCategory.None, content);
+                return new AiGenerationResponse(
+                    true, request.RequestId, content,
+                    root.TryGetProperty("id", out var idEl) ? idEl.GetString() : null,
+                    root.TryGetProperty("model", out var mEl) ? mEl.GetString() : modelId,
+                    0, 0, AiUsageMeasurementKind.Unavailable, null, "Personal provider usage (does not consume Skilite Cloud credits).",
+                    sw.ElapsedMilliseconds, AiErrorCategory.None, null, timeProvider.GetUtcNow().UtcDateTime,
+                    st, finishReason, inc, request.MaxOutputTokens);
+            }
+
+            await using var stream = await resp.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            using var reader = new StreamReader(stream);
+            while (true)
+            {
+                var line = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+                if (line is null) break;
+                if (string.IsNullOrWhiteSpace(line) || !line.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) continue;
+                var payload = line[5..].Trim();
+                if (string.Equals(payload, "[DONE]", StringComparison.OrdinalIgnoreCase))
+                {
+                    sawDone = true;
+                    break;
+                }
+
+                try
+                {
+                    using var chunkDoc = JsonDocument.Parse(payload);
+                    var root = chunkDoc.RootElement;
+                    if (reqId is null && root.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.String)
+                        reqId = idEl.GetString();
+                    if (root.TryGetProperty("model", out var mEl) && mEl.ValueKind == JsonValueKind.String)
+                        returnedModel = mEl.GetString();
+                    if (root.TryGetProperty("usage", out var u) && u.ValueKind == JsonValueKind.Object)
+                    {
+                        hasUsage = true;
+                        if (u.TryGetProperty("prompt_tokens", out var pt)) inTok = pt.GetInt32();
+                        if (u.TryGetProperty("completion_tokens", out var ctEl)) outTok = ctEl.GetInt32();
+                    }
+                    if (root.TryGetProperty("choices", out var choices) && choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() > 0)
+                    {
+                        var c0 = choices[0];
+                        if (c0.TryGetProperty("delta", out var delta) && delta.TryGetProperty("content", out var dContent) && dContent.ValueKind == JsonValueKind.String)
+                        {
+                            var piece = dContent.GetString();
+                            if (!string.IsNullOrEmpty(piece))
+                            {
+                                accumulated.Append(piece);
+                                await onDelta(piece, cancellationToken).ConfigureAwait(false);
+                            }
+                        }
+                        if (c0.TryGetProperty("finish_reason", out var fr) && fr.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(fr.GetString()))
+                        {
+                            finishReason = fr.GetString();
+                        }
+                    }
+                }
+                catch (JsonException)
+                {
+                    // Skip malformed SSE keepalive/comment frames safely
+                }
+            }
+
+            sw.Stop();
+            var finalContent = accumulated.ToString();
+            var (completionStatus, incompleteReason) = AiCompletionStatusMapper.MapProviderFinishReason(
+                finishReason, succeeded: true, AiErrorCategory.None, finalContent, streamCompleted: sawDone || !string.IsNullOrWhiteSpace(finishReason));
+
+            return new AiGenerationResponse(
+                true, request.RequestId, finalContent, reqId, returnedModel, inTok, outTok,
+                hasUsage ? AiUsageMeasurementKind.Measured : AiUsageMeasurementKind.Unavailable,
+                null, "Personal provider usage (does not consume Skilite Cloud credits).",
+                sw.ElapsedMilliseconds, AiErrorCategory.None, null, timeProvider.GetUtcNow().UtcDateTime,
+                completionStatus, finishReason, incompleteReason, request.MaxOutputTokens);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            sw.Stop();
+            var partial = accumulated.ToString();
+            return new AiGenerationResponse(
+                !string.IsNullOrWhiteSpace(partial), request.RequestId, partial, reqId, returnedModel, inTok, outTok,
+                hasUsage ? AiUsageMeasurementKind.Measured : AiUsageMeasurementKind.Unavailable,
+                null, "Personal provider usage (cancelled mid-stream).",
+                sw.ElapsedMilliseconds, AiErrorCategory.Cancelled, "Request cancelled.",
+                timeProvider.GetUtcNow().UtcDateTime,
+                AiCompletionStatus.Cancelled, finishReason, "Generation cancelled by researcher.", request.MaxOutputTokens);
+        }
+        catch (OperationCanceledException)
+        {
+            sw.Stop();
+            var partial = accumulated.ToString();
+            return new AiGenerationResponse(
+                !string.IsNullOrWhiteSpace(partial), request.RequestId, partial, reqId, returnedModel, inTok, outTok,
+                hasUsage ? AiUsageMeasurementKind.Measured : AiUsageMeasurementKind.Unavailable,
+                null, "Personal provider usage (timed out mid-stream).",
+                sw.ElapsedMilliseconds, AiErrorCategory.Timeout, "Provider request timed out.",
+                timeProvider.GetUtcNow().UtcDateTime,
+                AiCompletionStatus.TimedOut, finishReason, "Stream timed out before completion.", request.MaxOutputTokens);
+        }
+        catch (Exception ex)
+        {
+            sw.Stop();
+            var partial = accumulated.ToString();
+            return new AiGenerationResponse(
+                !string.IsNullOrWhiteSpace(partial), request.RequestId, partial, reqId, returnedModel, inTok, outTok,
+                hasUsage ? AiUsageMeasurementKind.Measured : AiUsageMeasurementKind.Unavailable,
+                null, "Personal provider usage (interrupted mid-stream).",
+                sw.ElapsedMilliseconds, AiErrorCategory.NetworkUnavailable, ex.Message,
+                timeProvider.GetUtcNow().UtcDateTime,
+                AiCompletionStatus.Interrupted, finishReason, $"Stream interrupted: {ex.Message}", request.MaxOutputTokens);
         }
     }
 
@@ -226,8 +413,11 @@ public sealed class OpenAiCompatibleAdapter(
         }
     }
 
-    private AiGenerationResponse FailGen(AiGenerationRequest r, Stopwatch sw, AiErrorCategory cat, string msg) =>
-        new(false, r.RequestId, string.Empty, null, r.ModelId, 0, 0, AiUsageMeasurementKind.Unavailable, null, null, sw.ElapsedMilliseconds, cat, msg, timeProvider.GetUtcNow().UtcDateTime);
+    private AiGenerationResponse FailGen(AiGenerationRequest r, Stopwatch sw, AiErrorCategory cat, string msg)
+    {
+        var (st, reason) = AiCompletionStatusMapper.MapProviderFinishReason(null, false, cat, null);
+        return new(false, r.RequestId, string.Empty, null, r.ModelId, 0, 0, AiUsageMeasurementKind.Unavailable, null, null, sw.ElapsedMilliseconds, cat, msg, timeProvider.GetUtcNow().UtcDateTime, st, null, reason, r.MaxOutputTokens);
+    }
 
     private AiEmbeddingResponse FailEmb(AiEmbeddingRequest r, Stopwatch sw, AiErrorCategory cat, string msg) =>
         new(false, r.RequestId, [], 0, null, r.ModelId, 0, AiUsageMeasurementKind.Unavailable, null, null, sw.ElapsedMilliseconds, cat, msg, timeProvider.GetUtcNow().UtcDateTime);
@@ -345,14 +535,19 @@ public sealed class GeminiNativeAdapter(
 
             using var doc = await resp.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: cancellationToken).ConfigureAwait(false);
             var root = doc!.RootElement;
-            var text = root.GetProperty("candidates")[0].GetProperty("content").GetProperty("parts")[0].GetProperty("text").GetString() ?? string.Empty;
+            var cand0 = root.GetProperty("candidates")[0];
+            var text = cand0.GetProperty("content").GetProperty("parts")[0].GetProperty("text").GetString() ?? string.Empty;
+            var finishReason = cand0.TryGetProperty("finishReason", out var fr) && fr.ValueKind == JsonValueKind.String ? fr.GetString() : null;
+            var (completionStatus, incompleteReason) = AiCompletionStatusMapper.MapProviderFinishReason(
+                finishReason, succeeded: true, AiErrorCategory.None, text);
             var hasUsage = root.TryGetProperty("usageMetadata", out var um);
             var inTok = hasUsage && um.TryGetProperty("promptTokenCount", out var p) ? p.GetInt32() : 0;
             var outTok = hasUsage && um.TryGetProperty("candidatesTokenCount", out var c) ? c.GetInt32() : 0;
 
             return new AiGenerationResponse(true, request.RequestId, text, null, modelId, inTok, outTok,
                 hasUsage ? AiUsageMeasurementKind.Measured : AiUsageMeasurementKind.Unavailable,
-                null, "Google Gemini personal API usage.", sw.ElapsedMilliseconds, AiErrorCategory.None, null, timeProvider.GetUtcNow().UtcDateTime);
+                null, "Google Gemini personal API usage.", sw.ElapsedMilliseconds, AiErrorCategory.None, null, timeProvider.GetUtcNow().UtcDateTime,
+                completionStatus, finishReason, incompleteReason, request.MaxOutputTokens);
         }
         catch (Exception ex)
         {
@@ -512,6 +707,9 @@ public sealed class AnthropicNativeAdapter(
                 .Where(p => p.TryGetProperty("type", out var t) && t.GetString() == "text")
                 .Select(p => p.GetProperty("text").GetString() ?? string.Empty);
             var text = string.Concat(texts);
+            var stopReason = root.TryGetProperty("stop_reason", out var sr) && sr.ValueKind == JsonValueKind.String ? sr.GetString() : null;
+            var (completionStatus, incompleteReason) = AiCompletionStatusMapper.MapProviderFinishReason(
+                stopReason, succeeded: true, AiErrorCategory.None, text);
             var reqId = root.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
             var hasUsage = root.TryGetProperty("usage", out var u);
             var inTok = hasUsage && u.TryGetProperty("input_tokens", out var it) ? it.GetInt32() : 0;
@@ -519,7 +717,8 @@ public sealed class AnthropicNativeAdapter(
 
             return new AiGenerationResponse(true, request.RequestId, text, reqId, modelId, inTok, outTok,
                 hasUsage ? AiUsageMeasurementKind.Measured : AiUsageMeasurementKind.Unavailable,
-                null, "Anthropic personal API usage.", sw.ElapsedMilliseconds, AiErrorCategory.None, null, timeProvider.GetUtcNow().UtcDateTime);
+                null, "Anthropic personal API usage.", sw.ElapsedMilliseconds, AiErrorCategory.None, null, timeProvider.GetUtcNow().UtcDateTime,
+                completionStatus, stopReason, incompleteReason, request.MaxOutputTokens);
         }
         catch (Exception ex)
         {
@@ -614,17 +813,128 @@ public sealed class OllamaLocalAdapter(
             using var doc = await resp.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: cancellationToken).ConfigureAwait(false);
             var root = doc!.RootElement;
             var text = root.GetProperty("message").GetProperty("content").GetString() ?? string.Empty;
+            var done = !root.TryGetProperty("done", out var doneEl) || doneEl.ValueKind != JsonValueKind.False;
+            var doneReason = root.TryGetProperty("done_reason", out var dr) && dr.ValueKind == JsonValueKind.String ? dr.GetString() : (done ? "stop" : "incomplete");
+            var (completionStatus, incompleteReason) = AiCompletionStatusMapper.MapProviderFinishReason(
+                doneReason, succeeded: true, AiErrorCategory.None, text, streamCompleted: done);
             var inTok = root.TryGetProperty("prompt_eval_count", out var p) ? p.GetInt32() : 0;
             var outTok = root.TryGetProperty("eval_count", out var e) ? e.GetInt32() : 0;
 
             return new AiGenerationResponse(true, request.RequestId, text, null, modelId, inTok, outTok,
                 inTok > 0 || outTok > 0 ? AiUsageMeasurementKind.Measured : AiUsageMeasurementKind.Unavailable,
-                0m, "Local Ollama execution (zero API cost).", sw.ElapsedMilliseconds, AiErrorCategory.None, null, timeProvider.GetUtcNow().UtcDateTime);
+                0m, "Local Ollama execution (zero API cost).", sw.ElapsedMilliseconds, AiErrorCategory.None, null, timeProvider.GetUtcNow().UtcDateTime,
+                completionStatus, doneReason, incompleteReason, request.MaxOutputTokens);
         }
         catch (Exception ex)
         {
             sw.Stop();
             return new AiGenerationResponse(false, request.RequestId, string.Empty, null, modelId, 0, 0, AiUsageMeasurementKind.Unavailable, null, null, sw.ElapsedMilliseconds, AiErrorCategory.NetworkUnavailable, ex.Message, timeProvider.GetUtcNow().UtcDateTime);
+        }
+    }
+
+    /// <summary>
+    /// Incremental Ollama NDJSON streaming implementation (<c>stream: true</c>), preserving partial text
+    /// on interruption and reading final <c>done</c>, <c>done_reason</c>, and token counts cleanly.
+    /// </summary>
+    public async Task<AiGenerationResponse> GenerateTextStreamingAsync(
+        AiProviderProfileDto profile, string? credential, AiGenerationRequest request, TimeSpan timeout,
+        Func<string, CancellationToken, Task>? onDelta, CancellationToken cancellationToken = default)
+    {
+        if (onDelta is null)
+        {
+            return await GenerateTextAsync(profile, credential, request, timeout, cancellationToken).ConfigureAwait(false);
+        }
+
+        var sw = Stopwatch.StartNew();
+        var (okUrl, baseUrl, err) = EndpointSecurityValidator.ValidateBaseUrl(profile.BaseUrl, profile.AllowInsecureLocalHttp);
+        if (!okUrl) return new AiGenerationResponse(false, request.RequestId, string.Empty, null, request.ModelId, 0, 0, AiUsageMeasurementKind.Unavailable, null, null, 0, AiErrorCategory.InvalidParameters, err, timeProvider.GetUtcNow().UtcDateTime);
+
+        var modelId = request.ModelId ?? "llama3.1:8b";
+        var accumulated = new System.Text.StringBuilder();
+        var sawDone = false;
+        string? doneReason = null;
+        int inTok = 0, outTok = 0;
+
+        try
+        {
+            using var http = httpFactory is not null ? httpFactory(timeout) : EndpointSecurityValidator.CreateSafeHttpClient(timeout);
+            var payload = new
+            {
+                model = modelId,
+                stream = true,
+                messages = new object[]
+                {
+                    new { role = "system", content = request.SystemInstruction },
+                    new { role = "user", content = request.UserPrompt }
+                },
+                options = new
+                {
+                    temperature = request.Temperature ?? 0.3f,
+                    num_predict = request.MaxOutputTokens ?? 2048
+                }
+            };
+            using var req = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/api/chat") { Content = JsonContent.Create(payload) };
+            using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode)
+            {
+                sw.Stop();
+                return new AiGenerationResponse(false, request.RequestId, string.Empty, null, modelId, 0, 0, AiUsageMeasurementKind.Unavailable, null, null, sw.ElapsedMilliseconds, AiErrorCategory.ProviderError, $"Ollama HTTP {(int)resp.StatusCode}", timeProvider.GetUtcNow().UtcDateTime);
+            }
+
+            await using var stream = await resp.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            using var reader = new StreamReader(stream);
+            while (true)
+            {
+                var line = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+                if (line is null) break;
+                if (string.IsNullOrWhiteSpace(line)) continue;
+                try
+                {
+                    using var doc = JsonDocument.Parse(line);
+                    var root = doc.RootElement;
+                    if (root.TryGetProperty("message", out var msg) && msg.TryGetProperty("content", out var mc) && mc.ValueKind == JsonValueKind.String)
+                    {
+                        var piece = mc.GetString();
+                        if (!string.IsNullOrEmpty(piece))
+                        {
+                            accumulated.Append(piece);
+                            await onDelta(piece, cancellationToken).ConfigureAwait(false);
+                        }
+                    }
+                    if (root.TryGetProperty("done", out var dEl) && dEl.ValueKind == JsonValueKind.True)
+                    {
+                        sawDone = true;
+                        if (root.TryGetProperty("done_reason", out var dr) && dr.ValueKind == JsonValueKind.String) doneReason = dr.GetString();
+                        if (root.TryGetProperty("prompt_eval_count", out var p)) inTok = p.GetInt32();
+                        if (root.TryGetProperty("eval_count", out var e)) outTok = e.GetInt32();
+                        break;
+                    }
+                }
+                catch (JsonException) { }
+            }
+
+            sw.Stop();
+            var finalText = accumulated.ToString();
+            doneReason ??= sawDone ? "stop" : "incomplete";
+            var (completionStatus, incompleteReason) = AiCompletionStatusMapper.MapProviderFinishReason(
+                doneReason, succeeded: true, AiErrorCategory.None, finalText, streamCompleted: sawDone);
+
+            return new AiGenerationResponse(true, request.RequestId, finalText, null, modelId, inTok, outTok,
+                inTok > 0 || outTok > 0 ? AiUsageMeasurementKind.Measured : AiUsageMeasurementKind.Unavailable,
+                0m, "Local Ollama streaming execution (zero API cost).", sw.ElapsedMilliseconds, AiErrorCategory.None, null,
+                timeProvider.GetUtcNow().UtcDateTime, completionStatus, doneReason, incompleteReason, request.MaxOutputTokens);
+        }
+        catch (Exception ex)
+        {
+            sw.Stop();
+            var partial = accumulated.ToString();
+            var isCancel = ex is OperationCanceledException && cancellationToken.IsCancellationRequested;
+            return new AiGenerationResponse(
+                !string.IsNullOrWhiteSpace(partial), request.RequestId, partial, null, modelId, inTok, outTok,
+                AiUsageMeasurementKind.Unavailable, 0m, "Local Ollama stream interrupted.", sw.ElapsedMilliseconds,
+                isCancel ? AiErrorCategory.Cancelled : AiErrorCategory.NetworkUnavailable, ex.Message,
+                timeProvider.GetUtcNow().UtcDateTime,
+                isCancel ? AiCompletionStatus.Cancelled : AiCompletionStatus.Interrupted, doneReason, ex.Message, request.MaxOutputTokens);
         }
     }
 

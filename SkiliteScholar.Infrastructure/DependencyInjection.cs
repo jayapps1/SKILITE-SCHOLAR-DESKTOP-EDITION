@@ -110,6 +110,7 @@ public static class DependencyInjection
 
         // Phase 3: Research Starter, dynamic custom fields & local context snapshot
         services.AddSingleton<IResearchStarterService, ResearchStarterService>();
+        services.AddSingleton<IResearchAlignmentService, ResearchAlignmentService>();
         services.AddSingleton<IResearchStarterContextService, ResearchStarterContextService>();
 
         // Phase 4 + PDF Extension: Dynamic Research Template Engine, Open XML DOCX & PDF Template Importers
@@ -205,6 +206,9 @@ public static class DependencyInjection
         services.AddSingleton<IScholarlyMetadataEnrichmentService, ScholarlyMetadataEnrichmentService>();
         services.AddSingleton<IUnifiedReferenceLibraryService, UnifiedReferenceLibraryService>();
         services.AddSingleton<IReferenceReconciliationService, ReferenceReconciliationService>();
+        services.AddSingleton<ReferenceMetadataChanges>();
+        services.AddSingleton<ReferenceReviewNavigation>();
+        services.AddSingleton<IScholarlyCitationFinderService, ScholarlyCitationFinderService>();
         services.AddSingleton<IDocumentCitationService, DocumentCitationService>();
         services.AddSingleton<IDocumentVersionService, DocumentVersionService>();
         services.AddSingleton<IManuscriptReviewService, ManuscriptReviewService>();
@@ -285,6 +289,8 @@ public static class DependencyInjection
         services.AddSingleton<IDocxRoundTripService, DocxRoundTripService>();
         services.AddSingleton<IDocumentComparisonService, DocumentComparisonService>();
         services.AddSingleton<IManuscriptCitationRepairService, ManuscriptCitationRepairService>();
+        services.AddSingleton<IManuscriptRecoveryService, ManuscriptRecoveryService>();
+        services.AddSingleton<IDraftGenerationCheckpointStore, FileDraftGenerationCheckpointStore>();
 
         return services;
     }

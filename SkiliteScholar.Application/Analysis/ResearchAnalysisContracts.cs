@@ -1,4 +1,4 @@
-using SkiliteScholar.Domain.Analysis;
+﻿using SkiliteScholar.Domain.Analysis;
 using SkiliteScholar.Domain.Questionnaires;
 
 namespace SkiliteScholar.Application.Analysis;
@@ -107,7 +107,15 @@ public sealed record StatisticalAnalysisResultDto(
     ChartMatrixDataDto? MatrixData,
     string ProvenanceSummary,
     DateTime ComputedUtc,
-    string? ErrorMessage = null);
+    string? ErrorMessage = null)
+{
+    public IReadOnlyList<Guid> QuestionIds { get; init; } = [];
+    public IReadOnlyList<StatisticalAnalysisResultDto> ItemResults { get; init; } = [];
+    public bool IsSimulated { get; init; }
+    public string? TargetPopulation { get; init; }
+    public string? ResearchPurpose { get; init; }
+    public string? ParametersJson { get; init; }
+}
 
 public sealed record ChartCustomizationOptions(
     StatisticalChartType ChartType,
@@ -168,7 +176,13 @@ public sealed record ObjectivePopulationEvidenceDto(
     DatasetSourceType SourceType,
     int RespondentCount,
     int LinkedVariableCount,
-    IReadOnlyList<string> KeyVariableSummaries);
+    IReadOnlyList<string> KeyVariableSummaries)
+{
+    public string? Population { get; init; }
+    public string? Purpose { get; init; }
+    public bool IsSimulated { get; init; }
+    public IReadOnlyList<string> ApprovedFindings { get; init; } = [];
+}
 
 public sealed record MultiQuestionnaireObjectiveSynthesisDto(
     Guid ObjectiveId,
@@ -209,6 +223,11 @@ public sealed record SaveQualitativeThemeRequest(
 
 public interface IStatisticalAnalysisService
 {
+    Task<QuestionnaireBatchAnalysisDto> CompareQuestionnaireItemsAsync(QuestionnaireItemComparisonRequest request,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    Task<QuestionnaireBatchAnalysisDto> AnalyseQuestionnairesAsync(QuestionnaireBatchAnalysisRequest request,
+        IProgress<QuestionnaireAnalysisProgress>? progress = null, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException();
     Task<DatasetValidationReportDto> ValidateDatasetAsync(
         Guid workspaceId,
         Guid questionnaireId,
@@ -283,6 +302,8 @@ public interface IStatisticalChartRenderer
 
 public interface IResearchAnalysisReportService
 {
+    Task<(bool Succeeded, string Message)> InsertQuestionnaireAppendixAsync(Guid workspaceId, Guid questionnaireId,
+        Guid targetSectionId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     Task<(bool Succeeded, string Content, string? ModelUsed, string? ErrorMessage)> GenerateAcademicInterpretationAsync(
         Guid workspaceId,
         StatisticalAnalysisResultDto result,
@@ -299,4 +320,32 @@ public interface IResearchAnalysisReportService
         bool includeTable,
         bool includeInterpretation,
         CancellationToken cancellationToken = default);
+
+    Task<(bool Succeeded, string Message)> InsertSavedAnalysisRunIntoReportAsync(
+        Guid workspaceId,
+        Guid targetSectionId,
+        Guid analysisRunId,
+        bool includeChart,
+        bool includeTable,
+        bool includeInterpretation,
+        bool allowStaleOverride = false,
+        CancellationToken cancellationToken = default);
 }
+
+public enum QuestionnaireAnalysisScope { EntireQuestionnaire, SelectedQuestions, Demographics, Objective, ResearchQuestion, Sections, WrittenResponses }
+public sealed record QuestionnaireBatchAnalysisRequest(Guid WorkspaceId, IReadOnlyList<Guid> QuestionnaireIds,
+    QuestionnaireAnalysisScope Scope = QuestionnaireAnalysisScope.EntireQuestionnaire,
+    IReadOnlyList<Guid>? QuestionIds = null, Guid? ObjectiveId = null, Guid? ResearchQuestionId = null,
+    IReadOnlyList<string>? SectionTitles = null, bool ExcludePotentialDuplicates = false,
+    string? Population = null, bool IncludeSimulated = false);
+public sealed record QuestionnaireAnalysisProgress(Guid QuestionnaireId, string QuestionnaireTitle, int CompletedItems, int TotalItems, string Message);
+public sealed record QuestionnaireDatasetAnalysisDto(Guid QuestionnaireId, string QuestionnaireTitle, int DatasetRevision,
+    string? Population, string? Purpose, bool IsSimulated, int ImportedResponses, int EligibleResponses,
+    int DuplicateFlaggedResponses, int ExcludedResponses, int AdministrativeFields, int DemographicFields,
+    IReadOnlyList<StatisticalAnalysisResultDto> Results);
+public sealed record QuestionnaireBatchAnalysisDto(IReadOnlyList<QuestionnaireDatasetAnalysisDto> Questionnaires,
+    int TotalSubmissions, string ParticipantCountNote, IReadOnlyList<string> Warnings);
+public sealed record QuestionnaireItemSelection(Guid QuestionnaireId, Guid QuestionId);
+public sealed record QuestionnaireItemComparisonRequest(Guid WorkspaceId, IReadOnlyList<QuestionnaireItemSelection> Items,
+    bool QuestionsAndScalesReviewed, bool PopulationsAndSamplingReviewed, string ResearchIntention,
+    bool IncludeSimulated = false, bool PoolRespondentSamples = false);

@@ -27,6 +27,9 @@ public abstract class PageViewModel : ViewModelBase
 
     protected virtual Task OnNavigatedToAsync() => Task.CompletedTask;
 
+    /// <summary>Flush pending edits before a voluntary navigation, workspace change, or shutdown.</summary>
+    public virtual Task<bool> PrepareToLeaveAsync() => Task.FromResult(true);
+
     /// <summary>Called when the page is replaced; release event subscriptions here.</summary>
     public virtual void OnNavigatedFrom()
     {

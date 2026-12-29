@@ -10,7 +10,8 @@ public sealed record AcademicAuthorDto(
     string? FamilyName,
     string? GivenName,
     bool IsOrganization,
-    int DisplayOrder);
+    int DisplayOrder,
+    bool IsEditor = false);
 
 public sealed record SourceAttachmentDto(
     Guid Id,
@@ -151,7 +152,8 @@ public sealed record SaveAcademicSourceMetadataRequest(
     MetadataProvenance MetadataProvenance,
     IReadOnlyList<AcademicAuthorDto> Authors,
     IReadOnlyList<string> Tags,
-    int ExpectedConcurrencyVersion = 0);
+    int ExpectedConcurrencyVersion = 0,
+    string? ArticleNumber = null);
 
 public enum DuplicateMatchKind
 {

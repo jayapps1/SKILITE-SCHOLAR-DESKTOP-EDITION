@@ -1,3 +1,4 @@
+﻿using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -21,6 +22,9 @@ public partial class MainWindow : Window
     private readonly TimeProvider _timeProvider;
     private readonly DispatcherTimer _inactivityTimer;
     private bool _initialized;
+    private bool _closeApproved;
+    private bool _checkingClose;
+    private bool _windowClosed;
 
     public MainWindow(
         ShellViewModel viewModel,
@@ -44,6 +48,7 @@ public partial class MainWindow : Window
         PreviewKeyDown += (_, _) => _lockService.RecordUserActivity();
 
         Loaded += OnLoaded;
+        Closing += OnClosing;
         Closed += OnClosed;
         StateChanged += (_, _) => UpdateWindowStateVisuals();
     }
@@ -71,8 +76,26 @@ public partial class MainWindow : Window
         Close();
     }
 
+    private async void OnClosing(object? sender, CancelEventArgs e)
+    {
+        // Forced sign-out and locking retain immediate security enforcement.
+        if (_closeApproved || IsSigningOut || _lockService.IsLocked) return;
+        e.Cancel = true;
+        if (_checkingClose) return;
+        _checkingClose = true;
+        IsEnabled = false;
+        try
+        {
+            if (!await _viewModel.PrepareEditorTransitionAsync() || _windowClosed) return;
+            _closeApproved = true;
+            _ = Dispatcher.BeginInvoke(new Action(Close));
+        }
+        finally { _checkingClose = false; IsEnabled = true; }
+    }
+
     private void OnClosed(object? sender, EventArgs e)
     {
+        _windowClosed = true;
         _inactivityTimer.Stop();
         _inactivityTimer.Tick -= OnInactivityTick;
         SystemEvents.SessionSwitch -= OnSystemSessionSwitch;

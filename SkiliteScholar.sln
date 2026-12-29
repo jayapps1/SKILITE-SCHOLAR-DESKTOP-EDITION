@@ -23,6 +23,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SkiliteScholar.Cloud.Api", 
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SkiliteScholar.Cloud.Tests", "SkiliteScholar.Cloud.Tests\SkiliteScholar.Cloud.Tests.csproj", "{ABD50A9E-6771-4B97-BC74-5B34E30F3CD8}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SkiliteScholar.Desktop.Tests", "SkiliteScholar.Desktop.Tests\SkiliteScholar.Desktop.Tests.csproj", "{FC087215-664B-46B8-A268-E88DC9898629}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -153,6 +155,18 @@ Global
 		{ABD50A9E-6771-4B97-BC74-5B34E30F3CD8}.Release|x64.Build.0 = Release|Any CPU
 		{ABD50A9E-6771-4B97-BC74-5B34E30F3CD8}.Release|x86.ActiveCfg = Release|Any CPU
 		{ABD50A9E-6771-4B97-BC74-5B34E30F3CD8}.Release|x86.Build.0 = Release|Any CPU
+		{FC087215-664B-46B8-A268-E88DC9898629}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{FC087215-664B-46B8-A268-E88DC9898629}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{FC087215-664B-46B8-A268-E88DC9898629}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{FC087215-664B-46B8-A268-E88DC9898629}.Debug|x64.Build.0 = Debug|Any CPU
+		{FC087215-664B-46B8-A268-E88DC9898629}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{FC087215-664B-46B8-A268-E88DC9898629}.Debug|x86.Build.0 = Debug|Any CPU
+		{FC087215-664B-46B8-A268-E88DC9898629}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{FC087215-664B-46B8-A268-E88DC9898629}.Release|Any CPU.Build.0 = Release|Any CPU
+		{FC087215-664B-46B8-A268-E88DC9898629}.Release|x64.ActiveCfg = Release|Any CPU
+		{FC087215-664B-46B8-A268-E88DC9898629}.Release|x64.Build.0 = Release|Any CPU
+		{FC087215-664B-46B8-A268-E88DC9898629}.Release|x86.ActiveCfg = Release|Any CPU
+		{FC087215-664B-46B8-A268-E88DC9898629}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

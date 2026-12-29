@@ -24,7 +24,7 @@ namespace SkiliteScholar.Tests.Analysis;
 /// multiple-response percentages, PII protection, saved run staleness detection, qualitative coding,
 /// workspace isolation, and all 13 deterministic SVG/PNG chart types + CSV export.
 /// </summary>
-public sealed class ResearchAnalysisAndChartsTests
+public sealed partial class ResearchAnalysisAndChartsTests
 {
     private sealed class FixedClock(DateTimeOffset initial) : TimeProvider
     {

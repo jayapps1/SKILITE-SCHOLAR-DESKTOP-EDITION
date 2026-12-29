@@ -1,6 +1,9 @@
-using SkiliteScholar.Domain.Workspaces;
+﻿using SkiliteScholar.Domain.Workspaces;
 
 namespace SkiliteScholar.Domain.Questionnaires;
+
+public enum QuestionnaireFieldRole { ResearchItem = 0, Demographic = 1, Administrative = 2, ScreeningReview = 3, Excluded = 4 }
+public enum QuestionnaireMappingStatus { Unmapped = 0, Suggested = 1, Approved = 2, Manual = 3, RequiresReview = 4 }
 
 public enum QuestionnaireQuestionType
 {
@@ -45,6 +48,9 @@ public sealed class ResearchQuestionnaire
 
     public string Title { get; set; } = string.Empty;
     public string? Description { get; set; }
+    public string? TargetPopulation { get; set; }
+    public string? ResearchPurpose { get; set; }
+    public bool IsSimulated { get; set; }
     public QuestionnaireStatus Status { get; set; } = QuestionnaireStatus.Draft;
     public DatasetSourceType SourceType { get; set; } = DatasetSourceType.ManualEntry;
 
@@ -99,6 +105,14 @@ public sealed class QuestionnaireQuestion
     public string? ScaleMinLabel { get; set; }
     public string? ScaleMaxLabel { get; set; }
     public string? OriginalColumnHeader { get; set; }
+    public QuestionnaireFieldRole FieldRole { get; set; }
+    public double ClassificationConfidence { get; set; }
+    public bool ClassificationConfirmed { get; set; }
+    public QuestionnaireMappingStatus MappingStatus { get; set; }
+    public double MappingConfidence { get; set; }
+    public string? SuggestedMappingJson { get; set; }
+    public string? MappingQuestionFingerprint { get; set; }
+
 
     // Phase 2: Stable external question identity, grid parent grouping, unsupported type & PII flags
     public string? ExternalQuestionId { get; set; }

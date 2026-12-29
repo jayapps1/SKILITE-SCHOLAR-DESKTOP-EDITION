@@ -107,7 +107,7 @@ public sealed class DocumentFigureService(
 
         // Embed a structured linked image block directly into the section's StructuredSectionContent JSON
         var content = DeserializeContent(sec.StructuredContentJson);
-        var blocks = content.Blocks.ToList();
+        var blocks = (content.Blocks ?? []).ToList();
         var relPath = diagram.RenderedPngRelativePath ?? diagram.RenderedSvgRelativePath ?? string.Empty;
 
         var existingBlockIdx = blocks.FindIndex(b => b.Image?.FigureAnchorId == anchor.Id);
@@ -135,7 +135,126 @@ public sealed class DocumentFigureService(
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         var report = await BuildListOfFiguresAsync(request.WorkspaceId, null, ct).ConfigureAwait(false);
-        return report.Entries.Single(e => e.Id == anchor.Id);
+        var insertedDto = report.Entries.Single(e => e.Id == anchor.Id);
+
+        if (request.InsertCrossReferenceSentence && !request.ReplaceExistingFigureAnchorId.HasValue)
+        {
+            var refreshed = DeserializeContent(sec.StructuredContentJson).Blocks.ToList();
+            var figIdx = refreshed.FindIndex(b => b.Image?.FigureAnchorId == anchor.Id);
+            var crossRef = new StructuredBlock("paragraph", "Justify",
+                Runs: [new StructuredInlineRun($"As illustrated in {insertedDto.FigureNumberLabel}, {anchor.Caption.TrimEnd('.')}.")]);
+            if (figIdx >= 0) refreshed.Insert(figIdx, crossRef);
+            else refreshed.Add(crossRef);
+
+            sec.StructuredContentJson = JsonSerializer.Serialize(new StructuredSectionContent(1, refreshed), JsonOpts);
+            sec.PlainTextSnapshot = string.IsNullOrWhiteSpace(sec.PlainTextSnapshot)
+                ? crossRef.Runs![0].Text
+                : $"{sec.PlainTextSnapshot.TrimEnd()}\n\n{crossRef.Runs![0].Text}";
+            sec.WordCount = sec.PlainTextSnapshot.Split([' ', '\r', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries).Length;
+            sec.CharacterCount = sec.PlainTextSnapshot.Length;
+            sec.ConcurrencyVersion++;
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+
+        return insertedDto;
+    }
+
+    public async Task<DocumentFigureAnchorDto> InsertRenderedImageFigureIntoSectionAsync(
+        InsertRenderedImageFigureRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        await AuthorizeWorkspaceAsync(request.WorkspaceId, requireWritable: true, ct).ConfigureAwait(false);
+        await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+
+        var doc = await db.ResearchDocuments
+            .Include(d => d.Sections)
+            .FirstOrDefaultAsync(d => d.WorkspaceId == request.WorkspaceId, ct).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("Research document has not been initialized yet.");
+
+        var sec = doc.Sections.FirstOrDefault(s => s.Id == request.SectionId)
+            ?? throw new InvalidOperationException("Target document section was not found.");
+
+        var nextPos = ((await db.DocumentFigureAnchors
+            .Where(f => f.ResearchDocumentSectionId == sec.Id)
+            .Select(f => (int?)f.PositionOrder)
+            .MaxAsync(ct).ConfigureAwait(false)) ?? -1) + 1;
+
+        var utcNow = timeProvider.GetUtcNow().UtcDateTime;
+        var caption = string.IsNullOrWhiteSpace(request.Caption) ? "Statistical Figure" : request.Caption.Trim();
+        var anchor = new DocumentFigureAnchor
+        {
+            Id = Guid.NewGuid(),
+            WorkspaceId = request.WorkspaceId,
+            ResearchDocumentId = doc.Id,
+            ResearchDocumentSectionId = sec.Id,
+            DiagramArtifactId = null,
+            SyncedDiagramRevision = 0,
+            PositionOrder = nextPos,
+            CrossReferenceKey = $"fig:{Guid.NewGuid():N}"[..12],
+            Caption = caption,
+            AcademicExplanation = string.IsNullOrWhiteSpace(request.AcademicExplanation) ? null : request.AcademicExplanation.Trim(),
+            SourceAttribution = string.IsNullOrWhiteSpace(request.SourceAttribution) ? null : request.SourceAttribution.Trim(),
+            SupportingReferenceId = request.SupportingReferenceId,
+            CreatedUtc = utcNow,
+            UpdatedUtc = utcNow
+        };
+        db.DocumentFigureAnchors.Add(anchor);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+
+        var content = DeserializeContent(sec.StructuredContentJson);
+        var blocks = (content.Blocks ?? []).ToList();
+
+        blocks.Add(new StructuredBlock("image", "Center",
+            Image: new StructuredImageRef(
+                request.RelativeWorkspaceImagePath,
+                caption,
+                request.WidthPx,
+                request.HeightPx,
+                DiagramArtifactId: null,
+                FigureAnchorId: anchor.Id,
+                AnalysisRunId: request.AnalysisRunId,
+                DatasetRevisionAtRun: request.DatasetRevisionAtRun)));
+
+        if (!string.IsNullOrWhiteSpace(request.AcademicExplanation))
+        {
+            blocks.Add(new StructuredBlock("paragraph", "Justify",
+                Runs: [new StructuredInlineRun(request.AcademicExplanation.Trim())]));
+        }
+
+        sec.StructuredContentJson = JsonSerializer.Serialize(new StructuredSectionContent(1, blocks), JsonOpts);
+        sec.PlainTextSnapshot = string.Join("\n\n", blocks
+            .Where(b => b.Runs is { Count: > 0 })
+            .Select(b => string.Concat(b.Runs!.Select(r => r.Text))));
+        sec.WordCount = string.IsNullOrWhiteSpace(sec.PlainTextSnapshot)
+            ? 0
+            : sec.PlainTextSnapshot.Split([' ', '\r', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries).Length;
+        sec.CharacterCount = sec.PlainTextSnapshot.Length;
+        sec.UpdatedUtc = utcNow;
+        sec.LastSavedUtc = utcNow;
+        sec.ConcurrencyVersion++;
+
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+
+        var report = await BuildListOfFiguresAsync(request.WorkspaceId, null, ct).ConfigureAwait(false);
+        var dto = report.Entries.Single(e => e.Id == anchor.Id);
+
+        if (request.InsertCrossReferenceSentence)
+        {
+            var refreshed = DeserializeContent(sec.StructuredContentJson).Blocks.ToList();
+            var figIdx = refreshed.FindIndex(b => b.Image?.FigureAnchorId == anchor.Id);
+            var crossRef = new StructuredBlock("paragraph", "Justify",
+                Runs: [new StructuredInlineRun($"As presented in {dto.FigureNumberLabel}, {caption.TrimEnd('.')}.")]);
+            if (figIdx >= 0) refreshed.Insert(figIdx, crossRef);
+            else refreshed.Add(crossRef);
+            sec.StructuredContentJson = JsonSerializer.Serialize(new StructuredSectionContent(1, refreshed), JsonOpts);
+            sec.PlainTextSnapshot = string.Join("\n\n", refreshed.Where(b => b.Runs is { Count: > 0 }).Select(b => string.Concat(b.Runs!.Select(r => r.Text))));
+            sec.WordCount = string.IsNullOrWhiteSpace(sec.PlainTextSnapshot) ? 0 : sec.PlainTextSnapshot.Split([' ', '\r', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries).Length;
+            sec.CharacterCount = sec.PlainTextSnapshot.Length;
+            sec.ConcurrencyVersion++;
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+
+        return dto;
     }
 
     public async Task<DocumentFigureAnchorDto> UpdateFigureCaptionOrSyncAsync(
@@ -257,7 +376,7 @@ public sealed class DocumentFigureService(
             return new ListOfFiguresReportDto(workspaceId, mode, [], "No figures inserted in this manuscript yet.");
         }
 
-        var activeSections = doc.Sections.Where(s => !s.IsArchivedByTemplateSync).OrderBy(s => s.DisplayOrder).ToList();
+        var activeSections = DocumentHierarchyHelper.OrderHierarchically(doc.Sections.Where(s => !s.IsArchivedByTemplateSync));
         var sectionOrder = activeSections.Select((s, idx) => new { Section = s, Order = idx }).ToDictionary(x => x.Section.Id);
 
         var anchors = await db.DocumentFigureAnchors.AsNoTracking()
@@ -308,16 +427,38 @@ public sealed class DocumentFigureService(
             }
 
             DiagramArtifact? diag = a.DiagramArtifactId.HasValue && diagrams.TryGetValue(a.DiagramArtifactId.Value, out var d) ? d : null;
-            var isBroken = diag is null;
+            string? svgFullPath = string.IsNullOrWhiteSpace(diag?.RenderedSvgRelativePath) ? null : Path.Combine(wsRoot, diag.RenderedSvgRelativePath);
+            string? pngFullPath = string.IsNullOrWhiteSpace(diag?.RenderedPngRelativePath) ? null : Path.Combine(wsRoot, diag.RenderedPngRelativePath);
+            bool isBroken;
+            if (a.DiagramArtifactId.HasValue)
+            {
+                isBroken = diag is null;
+            }
+            else
+            {
+                // Standalone rendered figure (e.g., verified statistical chart): resolve path from embedded image block
+                var embeddedRel = DeserializeContent(sec.StructuredContentJson).Blocks
+                    .FirstOrDefault(b => b.Image?.FigureAnchorId == a.Id)?.Image?.RelativeWorkspacePath;
+                if (!string.IsNullOrWhiteSpace(embeddedRel))
+                {
+                    pngFullPath = Path.Combine(wsRoot, embeddedRel.Replace('/', Path.DirectorySeparatorChar));
+                    isBroken = !File.Exists(pngFullPath);
+                }
+                else
+                {
+                    isBroken = true;
+                }
+            }
+
             var latestRev = diag?.CurrentRevisionNumber ?? 0;
-            var isOutdated = !isBroken && a.SyncedDiagramRevision < latestRev;
+            var isOutdated = !isBroken && a.DiagramArtifactId.HasValue && a.SyncedDiagramRevision < latestRev;
 
             entries.Add(new DocumentFigureAnchorDto(
                 a.Id, a.WorkspaceId, a.ResearchDocumentId, a.ResearchDocumentSectionId, heading,
-                a.DiagramArtifactId, diag?.Title, a.SyncedDiagramRevision, latestRev, isOutdated, isBroken,
+                a.DiagramArtifactId, diag?.Title ?? (a.DiagramArtifactId.HasValue ? null : "Statistical Chart"), a.SyncedDiagramRevision, latestRev, isOutdated, isBroken,
                 figLabel, a.CrossReferenceKey, a.Caption, a.AcademicExplanation, a.SourceAttribution, a.SupportingReferenceId,
-                string.IsNullOrWhiteSpace(diag?.RenderedSvgRelativePath) ? null : Path.Combine(wsRoot, diag.RenderedSvgRelativePath),
-                string.IsNullOrWhiteSpace(diag?.RenderedPngRelativePath) ? null : Path.Combine(wsRoot, diag.RenderedPngRelativePath)));
+                svgFullPath,
+                pngFullPath));
 
             sb.AppendLine($"{figLabel}: {a.Caption} ({heading})");
         }
@@ -349,7 +490,11 @@ public sealed class DocumentFigureService(
     private static StructuredSectionContent DeserializeContent(string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return StructuredSectionContent.Empty;
-        try { return JsonSerializer.Deserialize<StructuredSectionContent>(json, JsonOpts) ?? StructuredSectionContent.Empty; }
+        try
+        {
+            var parsed = JsonSerializer.Deserialize<StructuredSectionContent>(json, JsonOpts);
+            return parsed?.Blocks is null ? StructuredSectionContent.Empty : parsed;
+        }
         catch { return StructuredSectionContent.Empty; }
     }
 

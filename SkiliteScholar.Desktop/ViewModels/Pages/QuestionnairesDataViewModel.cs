@@ -306,10 +306,10 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
         var id = ActiveQuestionnaire.Id;
         await RunBusyAsync(async () =>
         {
-            await _workbenchService.DeleteAsync(_loadedWorkspaceId.Value, id);
+            await _workbenchService.ArchiveQuestionnaireAsync(_loadedWorkspaceId.Value, id, true);
             ActiveQuestionnaire = null;
             await RefreshListAndSelectAsync(null);
-            _notifications.Show("Questionnaire deleted", $"Removed \"{title}\".");
+            _notifications.Show("Questionnaire archived", $"Archived \"{title}\". Responses, mappings and saved findings are retained. Archived evidence requires review before further use.");
         }, "Deleting questionnaire…", "Could not delete questionnaire.", _logger);
     }
 
@@ -1075,7 +1075,12 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
 
     private void ApplyDetail(QuestionnaireDetailDto detail)
     {
+        StudyPopulation = detail.TargetPopulation ?? string.Empty;
+        StudyPurpose = detail.ResearchPurpose ?? string.Empty;
+        StudyIsSimulated = detail.IsSimulated;
+        MappingReviewRows.Clear();
         ActiveQuestionnaire = detail;
+        OnPropertyChanged(nameof(ClassificationSummary));
         IsWorkspaceArchived = detail.IsWorkspaceArchived;
         EditTitle = detail.Title;
         EditDescription = detail.Description;

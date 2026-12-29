@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
@@ -26,19 +26,53 @@ public sealed partial class SelectableWorkspaceReferenceViewModel(WorkspaceRefer
 /// </summary>
 public sealed partial class ResearchWriterViewModel
 {
+    private readonly ReferenceMetadataChanges? _metadataChanges;
+    private readonly ReferenceReviewNavigation? _referenceReviewNavigation;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, int> _metadataRefreshRevisions = new();
+
+    private void OnReferenceMetadataChanged(object? sender, ReferenceMetadataChanged change)
+    {
+        if (_disposed || _workspaceContext.Current?.Id != change.WorkspaceId || _currentUser.ResearcherId != change.ResearcherId) return;
+        _metadataRefreshRevisions.AddOrUpdate(change.ReferenceId, change.Revision, (_, previous) => Math.Max(previous, change.Revision));
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher is not null && !dispatcher.CheckAccess())
+            _ = dispatcher.BeginInvoke(new Action(() => _ = RefreshChangedReferenceAsync(change)));
+        else _ = RefreshChangedReferenceAsync(change);
+    }
+
+    private async Task RefreshChangedReferenceAsync(ReferenceMetadataChanged change)
+    {
+        try
+        {
+            var reference = await _referenceLibraryService.GetByIdAsync(change.WorkspaceId, change.ReferenceId);
+            var snapshot = await _documentCitationService.BuildRefreshSnapshotAsync(change.WorkspaceId);
+            if (_disposed || reference is null || reference.MetadataRevision < _metadataRefreshRevisions.GetValueOrDefault(change.ReferenceId)
+                || _workspaceContext.Current?.Id != change.WorkspaceId
+                || _currentUser.ResearcherId != change.ResearcherId) return;
+            foreach (var collection in new[] { SelectableSources, CitationPickerReferences })
+            {
+                var previous = collection.FirstOrDefault(item => item.ReferenceId == reference.Id);
+                if (previous is not null) collection[collection.IndexOf(previous)] =
+                    new SelectableWorkspaceReferenceViewModel(reference) { IsSelected = previous.IsSelected };
+            }
+            BibliographyPreviewText = snapshot.Bibliography.FormattedBibliographyText;
+            BibliographyStatsSummary = snapshot.Bibliography.Inventory?.SummaryText ?? "References refreshed.";
+            SectionCitations.Clear();
+            foreach (var anchor in snapshot.Anchors.Where(anchor => anchor.ResearchDocumentSectionId == SelectedSectionId)) SectionCitations.Add(anchor);
+            RefreshLiveCitationRunsRequested?.Invoke(this, snapshot.Anchors.ToDictionary(a => a.Id, a => a.FormattedInTextLabel));
+            await RefreshIntegrityDashboardAsync();
+        }
+        catch (Exception ex) { _logger.LogWarning(ex, "Could not refresh a corrected reference in Writer"); }
+    }
+
     private Func<string>? _selectedTextProvider;
 
-    public IReadOnlyList<CitationStyleOption> AvailableCitationStyles { get; } =
-    [
-        CitationStyleOption.IEEE,
-        CitationStyleOption.APA,
-        CitationStyleOption.Harvard,
-        CitationStyleOption.Vancouver
-    ];
+    public IReadOnlyList<CitationStyleOption> AvailableCitationStyles { get; } = CitationStyleCatalog.AllStyles;
 
     public ObservableCollection<SelectableWorkspaceReferenceViewModel> SelectableSources { get; } = [];
     public ObservableCollection<SelectableWorkspaceReferenceViewModel> CitationPickerReferences { get; } = [];
     public ObservableCollection<DocumentCitationAnchorDto> SectionCitations { get; } = [];
+    public ObservableCollection<DocumentCitationAnchorDto> DisconnectedSectionCitations { get; } = [];
 
     [ObservableProperty] public partial CitationStyleOption DocumentCitationStyle { get; set; } = CitationStyleOption.IEEE;
     [ObservableProperty] public partial string SourceFilterQuery { get; set; } = string.Empty;
@@ -138,13 +172,18 @@ public sealed partial class ResearchWriterViewModel
             BibliographyPreviewText = string.IsNullOrWhiteSpace(report.FormattedBibliographyText)
                 ? "No references cited in this manuscript yet."
                 : report.FormattedBibliographyText;
-            BibliographyStatsSummary = $"{report.CitedReferences.Count} cited · {report.UncitedReferences.Count} uncited · {report.BrokenCitationAnchors.Count} broken";
+            BibliographyStatsSummary = report.Inventory?.SummaryText ?? $"{report.CitedReferences.Count} cited; {report.BrokenCitationAnchors.Count} broken";
 
             SectionCitations.Clear();
             if (SelectedSectionId.HasValue)
             {
                 var anchors = await _documentCitationService.ListSectionCitationsAsync(workspaceId, SelectedSectionId.Value);
                 foreach (var a in anchors) SectionCitations.Add(a);
+                var sectionId = SelectedSectionId.Value;
+                var disconnected = await _documentCitationService.ListDisconnectedSectionCitationsAsync(workspaceId, sectionId);
+                if (_workspaceContext.Current?.Id != workspaceId || SelectedSectionId != sectionId) return;
+                DisconnectedSectionCitations.Clear();
+                foreach (var a in disconnected) DisconnectedSectionCitations.Add(a);
             }
         }
         catch (Exception ex)
@@ -217,10 +256,43 @@ public sealed partial class ResearchWriterViewModel
     }
 
     [RelayCommand]
+    private async Task ReconnectCitationAtCaretAsync(DocumentCitationAnchorDto? anchor)
+    {
+        if (IsReadOnly || anchor is null || anchor.IsBroken || _workspaceContext.Current is null ||
+            anchor.ResearchDocumentSectionId != SelectedSectionId || InsertLiveCitationRunRequested is null) return;
+        var workspaceId = _workspaceContext.Current.Id;
+        var sectionId = SelectedSectionId;
+        await FlushPendingSaveAsync();
+        if (HasUnsavedChanges || _workspaceContext.Current?.Id != workspaceId || SelectedSectionId != sectionId) return;
+        if (!await _dialogService.ConfirmAsync("Reconnect citation?",
+            $"Restore the original citation group for '{anchor.ReferenceTitle}' at the current caret? Review this placement before continuing.",
+            "Reconnect at caret", "Cancel")) return;
+        if (_workspaceContext.Current?.Id != workspaceId || SelectedSectionId != sectionId) return;
+        try
+        {
+            var current = await _documentCitationService.ListDisconnectedSectionCitationsAsync(workspaceId, sectionId!.Value);
+            var candidate = current.FirstOrDefault(a => a.Id == anchor.Id && !a.IsBroken);
+            if (candidate is null || _workspaceContext.Current?.Id != workspaceId || SelectedSectionId != sectionId) return;
+            InsertLiveCitationRunRequested.Invoke(this, (candidate.Id, candidate.FormattedInTextLabel));
+            await FlushPendingSaveAsync();
+            await RefreshSectionCitationsAndBibliographyAsync(workspaceId);
+            if (!HasUnsavedChanges) _notifications.ShowSuccess("Citation reconnected", "The original citation identity was restored and saved.");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not reconnect citation");
+            _notifications.ShowWarning("Citation reconnection needs review", "Review the editor and save status before retrying.");
+        }
+    }
+
+    public event EventHandler<Guid>? RemoveLiveCitationRunRequested;
+
+    [RelayCommand]
     private async Task RemoveSectionCitationAsync(DocumentCitationAnchorDto? anchor)
     {
         if (IsReadOnly || anchor is null || _workspaceContext.Current is null) return;
         await _documentCitationService.RemoveCitationAsync(_workspaceContext.Current.Id, anchor.Id);
+        RemoveLiveCitationRunRequested?.Invoke(this, anchor.Id);
         await RefreshSectionCitationsAndBibliographyAsync(_workspaceContext.Current.Id);
         _notifications.ShowSuccess("Citation removed", "Removed citation anchor and recalculated numbering.");
     }

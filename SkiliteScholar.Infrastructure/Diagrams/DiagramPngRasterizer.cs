@@ -1,4 +1,4 @@
-using System.Buffers.Binary;
+﻿using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
 using SkiliteScholar.Application.Diagrams;
@@ -38,17 +38,25 @@ internal static class DiagramPngRasterizer
         new(124, 58, 237)
     ];
 
-    public static byte[] RenderToPng(DiagramDefinitionModel def, int width, int height)
+    public static byte[] RenderToPng(DiagramDefinitionModel def, int width, int height, string? chartHeading = null, string? chartWarning = null)
     {
-        var w = Math.Clamp(width, 360, 1800);
-        var h = Math.Clamp(height, 260, 1400);
+        if (width <= 0 || height <= 0 || width > 16384 || height > 16384 || (long)width * height > 16_000_000)
+            throw new InvalidOperationException("Diagram exceeds the local PNG pixel budget; retain SVG or split the layout.");
+        var w = width;
+        var h = height;
         var canvas = new PixelCanvas(w, h);
         canvas.Fill(White);
         canvas.DrawRectOutline(0, 0, w - 1, h - 1, LightGray, 2);
 
-        if (IsChartType(def.DiagramType))
+        if (def.DiagramType == DiagramType.GanttChart)
         {
-            DrawChart(canvas, def);
+            DrawGantt(canvas, def);
+        }
+        else if (IsChartType(def.DiagramType))
+        {
+            DrawChart(canvas, def, chartHeading is null ? 36 : 76);
+            if (chartHeading is not null) canvas.DrawTextCentered(chartHeading, w / 2, 12, Navy, 1, w - 24);
+            if (chartWarning is not null) canvas.DrawTextCentered(chartWarning, w / 2, 30, SlateText, 1, w - 24);
         }
         else if (def.DiagramType == DiagramType.UmlSequence)
         {
@@ -111,6 +119,20 @@ internal static class DiagramPngRasterizer
                 var textW = MeasureTextWidth(e.Label, scale: 1) + 10;
                 c.FillRect(mx - textW / 2, my - 2, textW, 13, White);
                 c.DrawTextCentered(e.Label, mx, my + 1, MutedText, scale: 1, maxWidth: 160);
+            }
+            if (!string.IsNullOrWhiteSpace(e.SourceMultiplicity))
+            {
+                var sx = x1 + (int)((x2 - x1) * 0.22);
+                var sy = y1 + (int)((y2 - y1) * 0.22) - 10;
+                c.FillRect(sx - 16, sy - 2, 32, 12, White);
+                c.DrawTextCentered(e.SourceMultiplicity, sx, sy, Navy, scale: 1, maxWidth: 30);
+            }
+            if (!string.IsNullOrWhiteSpace(e.TargetMultiplicity))
+            {
+                var tx = x1 + (int)((x2 - x1) * 0.78);
+                var ty = y1 + (int)((y2 - y1) * 0.78) - 10;
+                c.FillRect(tx - 16, ty - 2, 32, 12, White);
+                c.DrawTextCentered(e.TargetMultiplicity, tx, ty, Navy, scale: 1, maxWidth: 30);
             }
         }
 
@@ -219,29 +241,105 @@ internal static class DiagramPngRasterizer
             var n = def.Nodes[i];
             var cx = pad + i * colW + colW / 2;
             xMap[n.Id] = cx;
-            c.FillRect(cx - 72, 24, 144, 38, Navy);
-            c.DrawTextCentered(n.Label, cx, 39, White, scale: 1, maxWidth: 132);
-            c.DrawLine(cx, 62, cx, c.Height - 28, LightGray, 2, dashed: true);
+            if (string.Equals(n.Shape, "actor", StringComparison.OrdinalIgnoreCase))
+            {
+                c.DrawCircleOutline(cx, 22, 9, Navy, 2);
+                c.DrawLine(cx, 31, cx, 49, Navy, 2);
+                c.DrawLine(cx - 12, 38, cx + 12, 38, Navy, 2);
+                c.DrawLine(cx, 49, cx - 10, 60, Navy, 2);
+                c.DrawLine(cx, 49, cx + 10, 60, Navy, 2);
+                c.DrawTextCentered(n.Label, cx, 64, Navy, scale: 1, maxWidth: 132);
+                c.DrawLine(cx, 78, cx, c.Height - 48, LightGray, 2, dashed: true);
+            }
+            else
+            {
+                c.FillRect(cx - 72, 24, 144, 38, Navy);
+                c.DrawTextCentered(n.Label, cx, 39, White, scale: 1, maxWidth: 132);
+                c.DrawLine(cx, 62, cx, c.Height - 48, LightGray, 2, dashed: true);
+            }
+            c.FillRect(cx - 60, c.Height - 44, 120, 24, SoftSurface);
+            c.DrawRectOutline(cx - 60, c.Height - 44, 120, 24, LightGray, 1);
+            c.DrawTextCentered(n.Label, cx, c.Height - 36, SlateText, scale: 1, maxWidth: 112);
         }
 
-        var y = 104;
+        var y = 108;
         foreach (var e in def.Edges)
         {
             if (xMap.TryGetValue(e.FromNodeId, out var x1) && xMap.TryGetValue(e.ToNodeId, out var x2))
             {
-                c.DrawArrow(x1, y, x2, y, Navy, dashed: e.RelationKind == "dashed");
-                if (!string.IsNullOrWhiteSpace(e.Label))
+                c.FillRect(x2 - 5, y - 4, 10, 26, SoftBlue);
+                c.DrawRectOutline(x2 - 5, y - 4, 10, 26, AccentBlue, 1);
+                if (x1 == x2)
                 {
-                    c.DrawTextCentered(e.Label, (x1 + x2) / 2, y - 14, SlateText, scale: 1, maxWidth: Math.Abs(x2 - x1) + 40);
+                    c.DrawLine(x1, y, x1 + 38, y, Navy, 2, dashed: e.RelationKind == "dashed");
+                    c.DrawLine(x1 + 38, y, x1 + 38, y + 20, Navy, 2, dashed: e.RelationKind == "dashed");
+                    c.DrawArrow(x1 + 38, y + 20, x1 + 6, y + 20, Navy, dashed: e.RelationKind == "dashed");
+                    if (!string.IsNullOrWhiteSpace(e.Label))
+                    {
+                        c.DrawTextLeft(e.Label, x1 + 10, y - 14, SlateText, scale: 1, maxWidth: 140);
+                    }
+                }
+                else
+                {
+                    c.DrawArrow(x1, y, x2, y, Navy, dashed: e.RelationKind == "dashed");
+                    if (!string.IsNullOrWhiteSpace(e.Label))
+                    {
+                        var mx = (x1 + x2) / 2;
+                        var tw = MeasureTextWidth(e.Label, scale: 1) + 10;
+                        c.FillRect(mx - tw / 2, y - 16, tw, 13, White);
+                        c.DrawTextCentered(e.Label, mx, y - 14, SlateText, scale: 1, maxWidth: Math.Abs(x2 - x1) + 40);
+                    }
                 }
                 y += 50;
             }
         }
     }
 
-    private static void DrawChart(PixelCanvas c, DiagramDefinitionModel def)
+    private static void DrawGantt(PixelCanvas canvas, DiagramDefinitionModel definition)
     {
-        const int left = 72, right = 40, top = 36, bottom = 68;
+        var layout = GanttTimelineLayout.Create(definition);
+        canvas.FillRect(0, 0, canvas.Width, 48, Navy);
+        canvas.DrawTextLeft(definition.YAxisLabel ?? "Activities", 14, 18, White, 1, GanttTimelineLayout.Left - 20);
+        canvas.DrawTextCentered(definition.XAxisLabel ?? "Elapsed weeks", GanttTimelineLayout.Left + layout.PlotWidth / 2, 10, White, 1, layout.PlotWidth);
+        var ticks = (int)Math.Clamp(Math.Ceiling(layout.Range), 1, 12);
+        for (var tick = 0; tick <= ticks; tick++)
+        {
+            var week = layout.Minimum + tick * layout.Range / ticks;
+            var x = layout.X(week);
+            canvas.DrawLine(x, 48, x, canvas.Height - GanttTimelineLayout.Bottom, LightGray, 1);
+            canvas.DrawTextCentered($"W{week:G3}", x, 30, White, 1, 48);
+        }
+        for (var i = 0; i < layout.Points.Count; i++)
+        {
+            var point = layout.Points[i];
+            var top = layout.RowTops[i];
+            var height = layout.RowHeights[i];
+            var center = top + height / 2;
+            if (i % 2 == 1) canvas.FillRect(8, top, canvas.Width - 16, height, SoftSurface);
+            for (var line = 0; line < layout.Labels[i].Count; line++)
+                canvas.DrawTextLeft(layout.Labels[i][line], 16, center - layout.Labels[i].Count * 7 + line * 14 + 3, SlateText, 1, GanttTimelineLayout.Left - 22);
+            var hex = layout.Color(i);
+            var color = new Rgba(Convert.ToByte(hex.Substring(1, 2), 16), Convert.ToByte(hex.Substring(3, 2), 16), Convert.ToByte(hex.Substring(5, 2), 16));
+            var start = point.SecondaryValue!.Value;
+            var x = layout.X(start);
+            var width = layout.BarWidth(point.Value);
+            if (point.SeriesName == "milestone") canvas.FillDiamond(x, center, 9, 9, color);
+            else
+            {
+                canvas.FillRect(x, center - 10, width, 20, color);
+                var text = $"W{start:G3}-W{start + point.Value:G3}";
+                var textRight = Math.Min(canvas.Width - 12, x + width + 76);
+                var textTop = width >= 90 ? center - 3 : top + height - 9;
+                if (width >= 90) textRight = x + width - 4;
+                canvas.DrawTextLeft(text, textRight - MeasureTextWidth(text, 1), textTop,
+                    width >= 90 ? White : MutedText, 1, 100);
+            }
+        }
+    }
+
+    private static void DrawChart(PixelCanvas c, DiagramDefinitionModel def, int top = 36)
+    {
+        const int left = 72, right = 40, bottom = 68;
         var plotW = c.Width - left - right;
         var plotH = c.Height - top - bottom;
         var pts = def.ChartPoints ?? [];

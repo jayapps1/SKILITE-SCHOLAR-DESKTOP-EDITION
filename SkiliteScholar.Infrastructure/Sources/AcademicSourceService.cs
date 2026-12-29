@@ -29,7 +29,8 @@ public sealed class AcademicSourceService(
     IMemoryCacheService memoryCache,
     TimeProvider timeProvider,
     ILogger<AcademicSourceService> logger,
-    IBibliographicMetadataExtractor? bibliographicExtractor = null) : IAcademicSourceService, IRagPreparationService
+    IBibliographicMetadataExtractor? bibliographicExtractor = null,
+    SkiliteScholar.Application.Citations.ReferenceMetadataChanges? metadataChanges = null) : IAcademicSourceService, IRagPreparationService
 {
     private readonly IBibliographicMetadataExtractor _bibliographicExtractor = bibliographicExtractor ?? new BibliographicMetadataExtractor();
     private const int MaxConcurrentImports = 3;
@@ -241,6 +242,7 @@ public sealed class AcademicSourceService(
             throw new SourceConcurrencyException("This source was modified by another operation. Reload before saving.");
         }
 
+        var before = SkiliteScholar.Infrastructure.Citations.ReferenceReconciliationService.CaptureMetadata(source);
         var preservedSystemTags = source.Tags.Where(t => ReferenceScopeMetadata.IsSystemTag(t.Name)).ToList();
         var userTagsToRemove = source.Tags.Where(t => !ReferenceScopeMetadata.IsSystemTag(t.Name)).ToList();
         context.AcademicAuthors.RemoveRange(source.Authors);
@@ -255,9 +257,31 @@ public sealed class AcademicSourceService(
         foreach (var author in source.Authors) context.AcademicAuthors.Add(author);
         foreach (var tag in source.Tags.Where(t => !preservedSystemTags.Contains(t))) context.SourceTags.Add(tag);
 
+        var after = SkiliteScholar.Infrastructure.Citations.ReferenceReconciliationService.CaptureMetadata(source);
+        var changed = after.Keys.Where(key => before[key] != after[key]).ToArray();
+        if (changed.Length > 0)
+        {
+            var origin = request.MetadataProvenance switch
+            {
+                MetadataProvenance.Manual or MetadataProvenance.Verified => MetadataFieldOrigin.ResearcherConfirmed,
+                MetadataProvenance.ImportedBibTeX => MetadataFieldOrigin.ImportedBibTex,
+                MetadataProvenance.ImportedRis => MetadataFieldOrigin.ImportedRis,
+                MetadataProvenance.EnrichedScholarly => MetadataFieldOrigin.ScholarlyProvider,
+                _ => MetadataFieldOrigin.ExtractedFrontMatter
+            };
+            var origins = SkiliteScholar.Infrastructure.Citations.ReferenceReconciliationService.DeserializeOrigins(source.FieldProvenanceJson);
+            foreach (var field in changed) origins[field] = origin;
+            source.FieldProvenanceJson = JsonSerializer.Serialize(origins, JsonOptions);
+            context.ReferenceMetadataRevisions.Add(new ReferenceMetadataRevision
+            {
+                Id = Guid.NewGuid(), ReferenceId = source.Id, WorkspaceId = workspaceId, ResearcherId = researcherId,
+                Revision = source.ConcurrencyVersion, BeforeJson = JsonSerializer.Serialize(before, JsonOptions),
+                AfterJson = JsonSerializer.Serialize(after, JsonOptions), Origin = origin.ToString(), CreatedUtc = source.UpdatedUtc
+            });
+        }
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-        InvalidateWorkspaceCache(researcherId, workspaceId);
+        memoryCache.InvalidateReferenceMetadata(workspaceId, sourceId);
+        metadataChanges?.Publish(new(researcherId, workspaceId, sourceId, source.ConcurrencyVersion, changed));
         var chunkCount = await context.DocumentChunks.CountAsync(c => c.AcademicSourceId == sourceId && c.IsCurrent, cancellationToken).ConfigureAwait(false);
         return MapDetail(source, researcherId, isWorkspaceArchived: false, chunkCount);
     }
@@ -772,23 +796,40 @@ public sealed class AcademicSourceService(
             throw new FileNotFoundException("Managed document file is missing from local workspace storage.", fullPath);
         }
 
-        var bibMeta = await _bibliographicExtractor.ExtractFromFileAsync(fullPath, null, cancellationToken).ConfigureAwait(false);
+        var rejectedDois = SkiliteScholar.Infrastructure.Citations.ReferenceReconciliationService.DeserializeRejectedDois(source.RejectedDoisJson);
+        var bibMeta = await _bibliographicExtractor.ExtractFromFileAsync(fullPath, rejectedDois, cancellationToken).ConfigureAwait(false);
+        var origins = SkiliteScholar.Infrastructure.Citations.ReferenceReconciliationService.DeserializeOrigins(source.FieldProvenanceJson);
+        var identitySvc = new SkiliteScholar.Infrastructure.Citations.BibliographicIdentityAndQualityService(_bibliographicExtractor);
         var isProtectedManual = preserveManualOverrides
             && source.MetadataProvenance is MetadataProvenance.Manual or MetadataProvenance.Verified;
 
-        // Title: always replace internal storage IDs or blank titles; otherwise respect manual overrides.
+        bool IsFieldProtected(string fieldKey, bool hasExistingValue)
+        {
+            if (!hasExistingValue) return false;
+            var curOrig = origins.GetValueOrDefault(fieldKey, MetadataFieldOrigin.UnverifiedInference);
+            // Re-extraction can propose a weaker value, but only field review may replace explicit confirmation.
+            if (curOrig is MetadataFieldOrigin.ResearcherConfirmed or MetadataFieldOrigin.ResearcherApprovedVerified) return true;
+            if (!preserveManualOverrides) return false;
+            if (isProtectedManual) return true;
+            return identitySvc.GetOriginRank(curOrig) > identitySvc.GetOriginRank(MetadataFieldOrigin.ExtractedFrontMatter);
+        }
+
+        // Title: always replace internal storage IDs or blank titles; otherwise respect manual/stronger provenance overrides.
         var titleIsInternalOrMissing = string.IsNullOrWhiteSpace(source.Title)
             || BibliographicMetadataExtractor.IsInternalStorageIdentifier(source.Title);
-        if (!string.IsNullOrWhiteSpace(bibMeta.Title) && (titleIsInternalOrMissing || !isProtectedManual))
+        var titleIsConfirmed = origins.GetValueOrDefault("title") is MetadataFieldOrigin.ResearcherConfirmed or MetadataFieldOrigin.ResearcherApprovedVerified;
+        if (!titleIsConfirmed && !string.IsNullOrWhiteSpace(bibMeta.Title) && (titleIsInternalOrMissing || !IsFieldProtected("title", !string.IsNullOrWhiteSpace(source.Title))))
         {
             source.Title = Truncate(bibMeta.Title, AcademicSource.MaxTitleLength)!;
             source.NormalizedTitle = AcademicSource.NormalizeTitle(source.Title);
+            origins["title"] = bibMeta.TitleOrigin;
         }
 
         // Authors: replace if none, or if all existing authors are suspicious/contaminated, or if not manually confirmed.
         var existingAuthorsAllSuspicious = source.Authors.Count == 0
             || source.Authors.All(a => _bibliographicExtractor.IsSuspiciousAuthorValue(a.DisplayName));
-        if (bibMeta.Authors.Count > 0 && (existingAuthorsAllSuspicious || !isProtectedManual))
+        var authorsAreConfirmed = origins.GetValueOrDefault("authors") is MetadataFieldOrigin.ResearcherConfirmed or MetadataFieldOrigin.ResearcherApprovedVerified;
+        if (!authorsAreConfirmed && bibMeta.Authors.Count > 0 && (existingAuthorsAllSuspicious || !IsFieldProtected("authors", source.Authors.Count > 0)))
         {
             context.AcademicAuthors.RemoveRange(source.Authors);
             source.Authors.Clear();
@@ -804,46 +845,55 @@ public sealed class AcademicSourceService(
                     FamilyName = Truncate(a.FamilyName, 120),
                     GivenName = Truncate(a.GivenName, 120),
                     IsOrganization = a.IsOrganization,
+                    IsEditor = a.IsEditor,
                     DisplayOrder = order++
                 };
                 source.Authors.Add(author);
                 context.AcademicAuthors.Add(author);
             }
+            origins["authors"] = bibMeta.AuthorsOrigin;
         }
 
-        if (bibMeta.PublicationYear.HasValue && (!source.PublicationYear.HasValue || !isProtectedManual))
+        if (bibMeta.PublicationYear.HasValue && (!source.PublicationYear.HasValue || !IsFieldProtected("year", true)))
         {
             source.PublicationYear = bibMeta.PublicationYear;
+            origins["year"] = bibMeta.YearOrigin;
         }
 
-        if (bibMeta.InferredSourceType != AcademicSourceType.Other && (source.SourceType == AcademicSourceType.Other || !isProtectedManual))
+        if (bibMeta.InferredSourceType != AcademicSourceType.Other && !IsFieldProtected("sourceType", true)
+            && (source.SourceType == AcademicSourceType.Other || !isProtectedManual))
         {
             source.SourceType = bibMeta.InferredSourceType;
         }
 
-        if (!string.IsNullOrWhiteSpace(bibMeta.JournalOrConference) && (string.IsNullOrWhiteSpace(source.JournalOrConference) || !isProtectedManual))
+        if (!string.IsNullOrWhiteSpace(bibMeta.JournalOrConference) && (string.IsNullOrWhiteSpace(source.JournalOrConference) || !IsFieldProtected("journalOrConference", true)))
         {
             source.JournalOrConference = Truncate(bibMeta.JournalOrConference, AcademicSource.MaxShortFieldLength);
+            origins["journalOrConference"] = MetadataFieldOrigin.ExtractedFrontMatter;
         }
 
-        if (!string.IsNullOrWhiteSpace(bibMeta.Publisher) && (string.IsNullOrWhiteSpace(source.Publisher) || !isProtectedManual))
+        if (!string.IsNullOrWhiteSpace(bibMeta.Publisher) && (string.IsNullOrWhiteSpace(source.Publisher) || !IsFieldProtected("publisher", true)))
         {
             source.Publisher = Truncate(bibMeta.Publisher, AcademicSource.MaxShortFieldLength);
+            origins["publisher"] = MetadataFieldOrigin.ExtractedFrontMatter;
         }
 
-        if (!string.IsNullOrWhiteSpace(bibMeta.Volume) && (string.IsNullOrWhiteSpace(source.Volume) || !isProtectedManual))
+        if (!string.IsNullOrWhiteSpace(bibMeta.Volume) && (string.IsNullOrWhiteSpace(source.Volume) || !IsFieldProtected("volume", true)))
         {
             source.Volume = Truncate(bibMeta.Volume, 60);
+            origins["volume"] = MetadataFieldOrigin.ExtractedFrontMatter;
         }
 
-        if (!string.IsNullOrWhiteSpace(bibMeta.Issue) && (string.IsNullOrWhiteSpace(source.Issue) || !isProtectedManual))
+        if (!string.IsNullOrWhiteSpace(bibMeta.Issue) && (string.IsNullOrWhiteSpace(source.Issue) || !IsFieldProtected("issue", true)))
         {
             source.Issue = Truncate(bibMeta.Issue, 60);
+            origins["issue"] = MetadataFieldOrigin.ExtractedFrontMatter;
         }
 
-        if (!string.IsNullOrWhiteSpace(bibMeta.PageRange) && (string.IsNullOrWhiteSpace(source.PageRange) || !isProtectedManual))
+        if (!string.IsNullOrWhiteSpace(bibMeta.PageRange) && (string.IsNullOrWhiteSpace(source.PageRange) || !IsFieldProtected("pageRange", true)))
         {
             source.PageRange = Truncate(bibMeta.PageRange, 80);
+            origins["pageRange"] = MetadataFieldOrigin.ExtractedFrontMatter;
         }
 
         var eligibleDois = bibMeta.DoiCandidates
@@ -851,27 +901,39 @@ public sealed class AcademicSourceService(
             .Select(d => d.NormalizedDoi)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
-        if (eligibleDois.Count == 1 && (string.IsNullOrWhiteSpace(source.Doi) || !isProtectedManual))
+        if (eligibleDois.Count == 1 && (string.IsNullOrWhiteSpace(source.Doi) || !IsFieldProtected("doi", true)))
         {
             source.Doi = Truncate(eligibleDois[0], 200);
             source.NormalizedDoi = AcademicSource.NormalizeDoi(eligibleDois[0]);
+            origins["doi"] = MetadataFieldOrigin.ExtractedFrontMatter;
         }
 
-        if (!string.IsNullOrWhiteSpace(bibMeta.Isbn) && (string.IsNullOrWhiteSpace(source.Isbn) || !isProtectedManual))
+        if (!string.IsNullOrWhiteSpace(bibMeta.Isbn) && (string.IsNullOrWhiteSpace(source.Isbn) || !IsFieldProtected("isbn", true)))
         {
             source.Isbn = Truncate(bibMeta.Isbn, 60);
             source.NormalizedIsbn = AcademicSource.NormalizeIsbn(bibMeta.Isbn);
+            origins["isbn"] = MetadataFieldOrigin.ExtractedFrontMatter;
         }
 
-        if (!string.IsNullOrWhiteSpace(bibMeta.Issn) && (string.IsNullOrWhiteSpace(source.Issn) || !isProtectedManual))
+        if (!string.IsNullOrWhiteSpace(bibMeta.Issn) && (string.IsNullOrWhiteSpace(source.Issn) || !IsFieldProtected("issn", true)))
         {
             source.Issn = Truncate(bibMeta.Issn, 60);
+            origins["issn"] = MetadataFieldOrigin.ExtractedFrontMatter;
         }
 
-        if (!string.IsNullOrWhiteSpace(bibMeta.Abstract) && (string.IsNullOrWhiteSpace(source.Abstract) || !isProtectedManual))
+        if (!string.IsNullOrWhiteSpace(bibMeta.Abstract) && (string.IsNullOrWhiteSpace(source.Abstract) || !IsFieldProtected("abstract", true)))
         {
             source.Abstract = Truncate(bibMeta.Abstract, AcademicSource.MaxAbstractLength);
+            origins["abstract"] = MetadataFieldOrigin.ExtractedFrontMatter;
         }
+
+        var authorInputs = source.Authors.OrderBy(a => a.DisplayOrder)
+            .Select(a => new SkiliteScholar.Application.Citations.ReferenceAuthorInput(a.DisplayName, a.FamilyName, a.GivenName, a.IsOrganization, a.IsEditor)).ToList();
+        var quality = identitySvc.AssessQuality(
+            source.Title, authorInputs, source.PublicationYear, source.JournalOrConference,
+            source.Publisher, source.Doi, source.Url, source.PageRange, source.SourceType, origins);
+        source.CitationReadinessStatus = quality.Status;
+        source.FieldProvenanceJson = System.Text.Json.JsonSerializer.Serialize(origins, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
 
         source.UpdatedUtc = timeProvider.GetUtcNow().UtcDateTime;
         source.ConcurrencyVersion++;
@@ -1125,6 +1187,7 @@ public sealed class AcademicSourceService(
                     .Where(s => s.WorkspaceId == workspaceId &&
                                 s.LifecycleStatus == SourceLifecycleStatus.Active &&
                                 s.ProcessingStatus == DocumentProcessingStatus.ReadyForEmbedding &&
+                                s.GroundsResearchDesign &&
                                 !s.Tags.Any(t => t.NormalizedName == "__ref:design=0")),
                 c => c.AcademicSourceId,
                 s => s.Id,
@@ -1378,6 +1441,7 @@ public sealed class AcademicSourceService(
         source.Volume = Truncate(r.Volume, 60);
         source.Issue = Truncate(r.Issue, 60);
         source.PageRange = Truncate(r.PageRange, 80);
+        if (r.ArticleNumber is not null) source.ArticleNumber = Truncate(r.ArticleNumber, 80);
         source.Doi = Truncate(r.Doi, 200);
         source.NormalizedDoi = AcademicSource.NormalizeDoi(r.Doi);
         source.Isbn = Truncate(r.Isbn, 60);

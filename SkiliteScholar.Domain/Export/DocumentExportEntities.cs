@@ -24,7 +24,17 @@ public enum ExportScopeKind
     IndividualSection = 0,
     IndividualChapter = 1,
     SelectedChapters = 2,
-    CompleteProject = 3
+    CompleteProject = 3,
+    SelectedSections = 4,
+    ReferencesOnly = 5
+}
+
+public enum BibliographyInclusionPolicy
+{
+    CitedInSelectedScope = 0,
+    CitedInCompleteDocument = 1,
+    IncludeUncitedLibraryReferences = 2,
+    ExcludeBibliography = 3
 }
 
 public enum PartialExportCitationPolicy

@@ -31,6 +31,42 @@ public partial class AcademicRichDocumentEditor : UserControl
     public event EventHandler? InsertFigureRequested;
     public event EventHandler? ContentModified;
     public event EventHandler<bool>? FocusModeToggled;
+    public event EventHandler<int>? ConvertHeadingToSubsectionRequested;
+
+    public int? TryGetHeadingBlockIndexAtCaret()
+    {
+        var para = EditorRichTextBox.CaretPosition?.Paragraph;
+        if (para is null || EditorRichTextBox.Document is null) return null;
+        var tag = FlowDocumentStructuredSerializer.DetectHeadingTag(para);
+        if (tag is not ("heading1" or "heading2" or "heading3")) return null;
+
+        var idx = 0;
+        foreach (var blk in EditorRichTextBox.Document.Blocks)
+        {
+            if (ReferenceEquals(blk, para)) return idx;
+            idx++;
+        }
+        return null;
+    }
+
+    private void OnEditorContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (ConvertHeadingMenuItem is not null)
+        {
+            var headingIdx = TryGetHeadingBlockIndexAtCaret();
+            ConvertHeadingMenuItem.IsEnabled = headingIdx.HasValue;
+            ConvertHeadingMenuItem.Visibility = headingIdx.HasValue ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    private void OnConvertHeadingToSubsectionClick(object sender, RoutedEventArgs e)
+    {
+        var headingIdx = TryGetHeadingBlockIndexAtCaret();
+        if (headingIdx.HasValue)
+        {
+            ConvertHeadingToSubsectionRequested?.Invoke(this, headingIdx.Value);
+        }
+    }
 
     private bool _isFocusMode;
 
@@ -107,6 +143,43 @@ public partial class AcademicRichDocumentEditor : UserControl
         return FlowDocumentStructuredSerializer.SplitAssembledFinalFlowDocumentBySection(EditorRichTextBox.Document);
     }
 
+    /// <summary>
+    /// Resolves the stable SectionId containing the current caret in an assembled Final Document.
+    /// Returns null if the caret is outside any manuscript section (e.g., cover page or bibliography).
+    /// </summary>
+    public Guid? TryGetActiveSectionIdAtCaret()
+    {
+        if (EditorRichTextBox.Document is null) return null;
+        var block = EditorRichTextBox.CaretPosition?.Paragraph as Block;
+        return FlowDocumentStructuredSerializer.ResolveSectionIdForBlock(EditorRichTextBox.Document, block);
+    }
+
+    /// <summary>
+    /// Returns all distinct SectionIds spanned by the current selection in an assembled Final Document.
+    /// </summary>
+    public IReadOnlyList<Guid> GetSelectedSectionIds()
+    {
+        if (EditorRichTextBox.Document is null || EditorRichTextBox.Selection is null) return [];
+        return FlowDocumentStructuredSerializer.GetSelectedSectionIds(
+            EditorRichTextBox.Document,
+            EditorRichTextBox.Selection.Start,
+            EditorRichTextBox.Selection.End);
+    }
+
+    public int RemoveCitationAnchorRuns(Guid anchorId)
+    {
+        if (EditorRichTextBox.Document is null) return 0;
+        _suppressTextChanged = true;
+        try
+        {
+            return FlowDocumentStructuredSerializer.RemoveCitationAnchorRuns(EditorRichTextBox.Document, anchorId);
+        }
+        finally
+        {
+            _suppressTextChanged = false;
+        }
+    }
+
     public void InsertLiveCitationRun(Guid anchorId, string formattedLabel)
     {
         var paragraph = EditorRichTextBox.CaretPosition?.Paragraph
@@ -141,6 +214,14 @@ public partial class AcademicRichDocumentEditor : UserControl
         {
             _suppressTextChanged = false;
         }
+    }
+
+    public void RefreshBibliographyMetadata(IReadOnlyList<string> entries)
+    {
+        var wasSuppressed = _suppressTextChanged;
+        _suppressTextChanged = true;
+        try { FlowDocumentStructuredSerializer.RefreshBibliographyMetadata(EditorRichTextBox.Document, entries); }
+        finally { _suppressTextChanged = wasSuppressed; }
     }
 
     private void ApplyInstitutionalPageMargins()
@@ -516,7 +597,7 @@ public partial class AcademicRichDocumentEditor : UserControl
         var cursor = EditorRichTextBox.Document.ContentStart;
         while (true)
         {
-            var found = FindTextRange(cursor, EditorRichTextBox.Document.ContentEnd, query);
+            var found = FindTextRange(cursor, EditorRichTextBox.Document.ContentEnd, query, skipCitationRuns: true);
             if (found is null) break;
             found.Text = replacement;
             cursor = found.End;
@@ -525,13 +606,18 @@ public partial class AcademicRichDocumentEditor : UserControl
         SetSaveStatus(count > 0 ? $"Replaced {count} match(es) (unsaved)" : "No matches found");
     }
 
-    private static TextRange? FindTextRange(TextPointer start, TextPointer end, string query)
+    private static TextRange? FindTextRange(TextPointer start, TextPointer end, string query, bool skipCitationRuns = false)
     {
         var cur = start;
         while (cur is not null && cur.CompareTo(end) < 0)
         {
             if (cur.GetPointerContext(LogicalDirection.Forward) == TextPointerContext.Text)
             {
+                if (skipCitationRuns && cur.Parent is Run r && r.Tag is Guid)
+                {
+                    cur = cur.GetNextContextPosition(LogicalDirection.Forward);
+                    continue;
+                }
                 var runText = cur.GetTextInRun(LogicalDirection.Forward);
                 var idx = runText.IndexOf(query, StringComparison.OrdinalIgnoreCase);
                 if (idx >= 0)

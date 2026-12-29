@@ -64,5 +64,42 @@ public enum CitationStyleOption
     Harvard = 3,
     Vancouver = 4,
     Chicago = 5,
-    MLA = 6
+    MLA = 6,
+    NumericApa = 7
+}
+
+/// <summary>
+/// Authoritative catalog metadata for all 8 supported citation styles, ensuring consistent
+/// display labels, numeric-vs-author-date classification, and disambiguation rules across UI,
+/// citation service, and document compiler.
+/// </summary>
+public static class CitationStyleCatalog
+{
+    public static IReadOnlyList<CitationStyleOption> AllStyles { get; } = Enum.GetValues<CitationStyleOption>();
+
+    public static string GetDisplayName(CitationStyleOption style) => style switch
+    {
+        CitationStyleOption.Numbered => "Numeric / Numbered",
+        CitationStyleOption.NumericApa => "Numeric + APA (Custom Hybrid)",
+        CitationStyleOption.IEEE => "IEEE",
+        CitationStyleOption.APA => "APA 7th Edition",
+        CitationStyleOption.Harvard => "Harvard (Cite Them Right UK)",
+        CitationStyleOption.Vancouver => "Vancouver (ICMJE)",
+        CitationStyleOption.Chicago => "Chicago Author-Date",
+        CitationStyleOption.MLA => "MLA 9th Edition",
+        _ => style.ToString()
+    };
+
+    public static bool IsNumericStyle(CitationStyleOption style) =>
+        style is CitationStyleOption.Numbered
+            or CitationStyleOption.NumericApa
+            or CitationStyleOption.IEEE
+            or CitationStyleOption.Vancouver;
+
+    public static bool UsesAuthorYearDisambiguation(CitationStyleOption style) =>
+        style is CitationStyleOption.APA
+            or CitationStyleOption.Harvard
+            or CitationStyleOption.Chicago
+            or CitationStyleOption.Numbered
+            or CitationStyleOption.NumericApa;
 }

@@ -35,7 +35,8 @@ public sealed class ResearchContextEngine(
     IAiModelRoutingService? routingService = null,
     IAiProviderProfileService? profileService = null,
     IQuestionnaireWorkbenchService? questionnaireService = null,
-    IResearchIntelligenceService? intelligenceService = null) : IResearchContextEngine
+    IResearchIntelligenceService? intelligenceService = null,
+    IResearchAlignmentService? alignmentService = null) : IResearchContextEngine
 {
     public async Task<AssembledResearchContext> BuildContextAsync(
         BuildResearchContextRequest request,
@@ -177,11 +178,20 @@ public sealed class ResearchContextEngine(
             starterSnapshot = starterSnapshot with { IncludedCustomFields = keptCustomFields };
         }
 
+        var alignmentContext = request.IncludeResearchStarter && alignmentService is not null
+            ? await alignmentService.ApprovedWriterContextAsync(request.WorkspaceId, cancellationToken).ConfigureAwait(false) : null;
+        if (!string.IsNullOrEmpty(alignmentContext) && budgetService.EstimateTokens(alignmentContext) > Math.Max(100, request.MaxInputTokenBudget / 5))
+        {
+            // Omit the whole supplemental plan rather than truncating a limitation or implying a partial plan is complete.
+            excludedNotes.Add("Approved alignment plans omitted because they exceed this request's planning-context budget.");
+            alignmentContext = null;
+        }
         // 7. Apply deterministic token budget (reserving core prompt + starter + custom fields + section guidance).
         var coreTokens = 450
             + budgetService.EstimateTokens(request.UserPrompt)
             + (starterSnapshot is not null ? budgetService.EstimateTokens(starterSnapshot.ProjectDescription) + 250 + customFieldTokens : 0)
-            + (sectionSnapshot is not null ? 250 : 0);
+            + (sectionSnapshot is not null ? 250 : 0)
+            + budgetService.EstimateTokens(alignmentContext);
 
         var (keptAcademic, keptProject, keptHistory, estTokens, wasTrimmed, budgetExcluded) = budgetService.ApplyBudget(
             request.MaxInputTokenBudget, coreTokens, academicEvidence, projectEvidence, history);
@@ -205,6 +215,8 @@ public sealed class ResearchContextEngine(
             {
                 missingWarnings.Add($"{staleCount} saved statistical analysis run(s) may be outdated because the source dataset was updated.");
             }
+            statisticalSummaries = statisticalSummaries.Where(s => !s.IsPotentiallyStale
+                && s.Status == SkiliteScholar.Domain.Analysis.AnalysisFindingStatus.ApprovedFinding).ToArray();
         }
 
         return new AssembledResearchContext(
@@ -237,7 +249,8 @@ public sealed class ResearchContextEngine(
             ActiveProviderProfileId: activeProfileId,
             DocumentType: wsDto.DocumentType,
             QuestionnaireContextSummaries: questionnaireSummaries,
-            StatisticalFindingSummaries: statisticalSummaries);
+            StatisticalFindingSummaries: statisticalSummaries,
+            ApprovedAlignmentContext: alignmentContext);
     }
 
     private async Task<(AiProviderKind Kind, string ModelId, bool IsReady, string ProviderName, string ModeLabel, string? ReadinessMessage, Guid? ProfileId)>

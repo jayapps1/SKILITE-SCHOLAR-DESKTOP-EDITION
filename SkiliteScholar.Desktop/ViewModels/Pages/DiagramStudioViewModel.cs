@@ -143,6 +143,8 @@ public sealed partial class DiagramStudioViewModel : PageViewModel, IDisposable
         PreviewPngPath = value.RenderedPngFullPath;
         _workingDefinition = value.Definition;
         ValidationStatusText = $"Rev {value.CurrentRevisionNumber} · Linked in {value.LinkedFigureCount} report figure(s)";
+        if (string.IsNullOrWhiteSpace(PreviewPngPath))
+            ValidationStatusText += " · PNG preview unavailable; the complete SVG is retained.";
         _ = LoadRevisionsAsync(value.Id);
     }
 
@@ -230,6 +232,8 @@ public sealed partial class DiagramStudioViewModel : PageViewModel, IDisposable
             var syncedCount = await _figureService.SyncLinkedFiguresForDiagramAsync(_workspaceContext.Current.Id, saved.Id);
             PreviewPngPath = saved.RenderedPngFullPath;
             ValidationStatusText = $"Saved Rev {saved.CurrentRevisionNumber} · Synced {syncedCount} linked report figure(s).";
+            if (string.IsNullOrWhiteSpace(PreviewPngPath))
+                ValidationStatusText += " PNG preview unavailable; the complete SVG is retained.";
             _notifications.ShowSuccess("Diagram saved", syncedCount > 0
                 ? $"Saved Rev {saved.CurrentRevisionNumber} and updated {syncedCount} linked figure(s) in your manuscript."
                 : $"Saved \"{saved.Title}\" (Rev {saved.CurrentRevisionNumber}).");
@@ -280,8 +284,10 @@ public sealed partial class DiagramStudioViewModel : PageViewModel, IDisposable
 
             if (string.Equals(mode, "insert", StringComparison.OrdinalIgnoreCase) && TargetReportSection is not null)
             {
+                // Reuse existing DiagramId when updating the currently selected diagram to prevent duplicate artifacts
+                var targetDiagramId = SelectedDiagram?.Id;
                 var saved = await _diagramService.SaveDiagramAsync(new SaveDiagramArtifactRequest(
-                    _workspaceContext.Current.Id, null, EditTitle, EditDiagramType, DiagramOrigin.AiGenerated,
+                    _workspaceContext.Current.Id, targetDiagramId, EditTitle, EditDiagramType, DiagramOrigin.AiGenerated,
                     EditLayoutDirection, EditCaption, _workingDefinition, EditSourceSyntax, EditDescription,
                     EditSourceAttribution, LinkedReference?.Id));
 

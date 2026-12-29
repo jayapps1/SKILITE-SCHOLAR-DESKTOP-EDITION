@@ -1,10 +1,12 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using SkiliteScholar.Application.Auth;
 using SkiliteScholar.Application.Literature;
+using SkiliteScholar.Application.Export;
 using SkiliteScholar.Application.Writer;
 using SkiliteScholar.Domain.Literature;
+using SkiliteScholar.Domain.Writer;
 using SkiliteScholar.Domain.Workspaces;
 using SkiliteScholar.Infrastructure.Persistence;
 
@@ -34,12 +36,12 @@ public sealed partial class DocumentTableService(
         await AuthorizeWorkspaceAsync(workspaceId, requireWritable: false, ct).ConfigureAwait(false);
         await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
 
-        var sections = await db.ResearchDocumentSections
+        var rawSections = await db.ResearchDocumentSections
             .AsNoTracking()
-            .Where(s => s.ResearchDocumentId == documentId && !s.IsArchivedByTemplateSync)
-            .OrderBy(s => s.DisplayOrder)
+            .Where(s => s.ResearchDocumentId == documentId && s.ResearchDocument!.WorkspaceId == workspaceId && !s.IsArchivedByTemplateSync)
             .ToListAsync(ct)
             .ConfigureAwait(false);
+        var sections = DocumentHierarchyHelper.OrderHierarchically(rawSections);
 
         var sectionOrder = sections.Select((s, idx) => (s.Id, idx)).ToDictionary(x => x.Id, x => x.idx);
         var sectionById = sections.ToDictionary(s => s.Id);
@@ -62,28 +64,28 @@ public sealed partial class DocumentTableService(
             .ToDictionaryAsync(m => m.Id, m => m.CurrentRevisionNumber, ct)
             .ConfigureAwait(false);
 
-        var result = new List<DocumentTableAnchorDto>(orderedAnchors.Count);
-        var continuousIndex = 0;
-        var chapterCounters = new Dictionary<int, int>();
-
-        foreach (var anchor in orderedAnchors)
+        var tableBlocks = new Dictionary<(Guid SectionId, Guid TableId), StructuredBlock>();
+        var numberingSections = sections.Select(section =>
         {
-            continuousIndex++;
+            StructuredSectionContent? content = null;
+            try { content = JsonSerializer.Deserialize<StructuredSectionContent>(section.StructuredContentJson, JsonOpts); }
+            catch (JsonException) { }
+            var registered = orderedAnchors.Where(a => a.ResearchDocumentSectionId == section.Id).ToArray();
+            var blocks = AcademicTableObjectNumbering.BindIdentities(content?.Blocks ?? [], registered.Select(a =>
+                new AcademicTableIdentity(a.Id, a.Caption, DeserializeHeaders(a.HeadersJson), DeserializeRows(a.RowsJson))).ToArray());
+            foreach (var block in blocks.Where(b => b.BlockType == "table" && b.TableAnchorId.HasValue)) tableBlocks[(section.Id, block.TableAnchorId!.Value)] = block;
+            var ids = blocks.Where(b => b.BlockType == "table" && b.TableAnchorId.HasValue).Select(b => b.TableAnchorId!.Value)
+                .Concat(registered.Select(a => a.Id)).Distinct().ToArray();
+            return new AcademicTableNumberingSection(section.Id, section.ParentSectionId, section.DisplayNumber, ids);
+        }).ToArray();
+        var labels = AcademicTableObjectNumbering.Assign(numberingSections, numberingMode);
+        var result = new List<DocumentTableAnchorDto>(orderedAnchors.Count);
+        foreach (var anchor in orderedAnchors.Where(a => sectionById.ContainsKey(a.ResearchDocumentSectionId)))
+        {
             sectionById.TryGetValue(anchor.ResearchDocumentSectionId, out var sec);
             var secTitle = sec is null ? "Unknown Section" : FormatSectionTitle(sec);
-
-            string formattedLabel;
-            if (numberingMode == TableNumberingMode.ChapterBased)
-            {
-                var chapterNum = ResolveChapterNumber(sec, sections);
-                chapterCounters[chapterNum] = chapterCounters.GetValueOrDefault(chapterNum) + 1;
-                formattedLabel = $"Table {chapterNum}.{chapterCounters[chapterNum]}";
-            }
-            else
-            {
-                formattedLabel = $"Table {continuousIndex}";
-            }
-
+            var formattedLabel = labels.GetValueOrDefault(anchor.Id, string.Empty);
+            tableBlocks.TryGetValue((anchor.ResearchDocumentSectionId, anchor.Id), out var visible);
             var latestRev = anchor.LiteratureMatrixId.HasValue && latestRevs.TryGetValue(anchor.LiteratureMatrixId.Value, out var rev)
                 ? rev
                 : anchor.SyncedMatrixRevision;
@@ -104,8 +106,8 @@ public sealed partial class DocumentTableService(
                 anchor.Caption,
                 anchor.SourceAttribution,
                 anchor.SupportingReferenceId,
-                DeserializeHeaders(anchor.HeadersJson),
-                DeserializeRows(anchor.RowsJson),
+                visible?.TableRows is { Count: > 0 } rich ? rich[0].VisibleCells : DeserializeHeaders(anchor.HeadersJson),
+                visible?.TableRows is { Count: > 0 } rows ? rows.Skip(1).Select(r => r.VisibleCells).ToArray() : DeserializeRows(anchor.RowsJson),
                 anchor.UpdatedUtc));
         }
 
@@ -189,10 +191,181 @@ public sealed partial class DocumentTableService(
 
         // Embed structured table block + caption directly into the Research Writer section
         await EmbedOrUpdateTableBlockInSectionAsync(
-            db, doc, sec, createdDto.FormattedLabel, anchor.Caption, anchor.SourceAttribution, headers, rows,
-            request.InsertCrossReferenceSentence, ct).ConfigureAwait(false);
+            db, doc, sec, anchor.Id, createdDto.FormattedLabel, anchor.Caption, anchor.SourceAttribution, headers, rows,
+            request.InsertCrossReferenceSentence, null, null, ct).ConfigureAwait(false);
 
         return new InsertTableResult(true, createdDto);
+    }
+
+    public async Task<InsertTableResult> InsertCustomTableIntoSectionAsync(
+        InsertCustomTableIntoSectionRequest request,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        await AuthorizeWorkspaceAsync(request.WorkspaceId, requireWritable: true, ct).ConfigureAwait(false);
+        await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+
+        var doc = await db.ResearchDocuments
+            .Include(d => d.Sections)
+            .FirstOrDefaultAsync(d => d.WorkspaceId == request.WorkspaceId && d.Id == request.DocumentId, ct)
+            .ConfigureAwait(false);
+
+        if (doc is null)
+        {
+            return new InsertTableResult(false, null, "Research document has not been initialized yet.");
+        }
+
+        var sec = doc.Sections.FirstOrDefault(s => s.Id == request.SectionId);
+        if (sec is null)
+        {
+            return new InsertTableResult(false, null, "Target Research Writer section was not found.");
+        }
+
+        var headers = request.Headers.Select(h => (h ?? string.Empty).Trim()).ToList();
+        if (headers.Count == 0)
+        {
+            return new InsertTableResult(false, null, "Table must have at least one column header.");
+        }
+
+        // Prevent duplicate table insertion with identical caption and headers in the same section
+        var normalizedCaption = (request.Caption ?? string.Empty).Trim();
+        var existingSectionTables = await db.DocumentTableAnchors.AsNoTracking()
+            .Where(t => t.WorkspaceId == request.WorkspaceId && t.ResearchDocumentSectionId == request.SectionId)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        if (existingSectionTables.Any(t =>
+            string.Equals(t.Caption.Trim(), normalizedCaption, StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(normalizedCaption)))
+        {
+            return new InsertTableResult(false, null, $"A table with caption \"{normalizedCaption}\" already exists in this section. Edit or replace the existing table instead of duplicating it.");
+        }
+
+        var colCount = headers.Count;
+        var rows = request.Rows
+            .Select(r =>
+            {
+                var list = r.Select(c => (c ?? string.Empty).Trim()).ToList();
+                while (list.Count < colCount) list.Add(string.Empty);
+                if (list.Count > colCount) list = list.Take(colCount).ToList();
+                return list;
+            })
+            .ToList();
+
+        var nextPos = ((await db.DocumentTableAnchors
+            .Where(t => t.ResearchDocumentSectionId == sec.Id)
+            .Select(t => (int?)t.PositionOrder)
+            .MaxAsync(ct).ConfigureAwait(false)) ?? -1) + 1;
+
+        var now = timeProvider.GetUtcNow();
+        var caption = string.IsNullOrWhiteSpace(request.Caption) ? "Academic Table" : request.Caption.Trim();
+        var anchor = new DocumentTableAnchor
+        {
+            Id = Guid.NewGuid(),
+            WorkspaceId = request.WorkspaceId,
+            ResearchDocumentId = doc.Id,
+            ResearchDocumentSectionId = sec.Id,
+            LiteratureMatrixId = null,
+            SyncedMatrixRevision = 0,
+            PositionOrder = nextPos,
+            CrossReferenceKey = $"tbl:{Guid.NewGuid():N}"[..12],
+            Caption = caption,
+            SourceAttribution = request.SourceAttribution?.Trim() ?? string.Empty,
+            SupportingReferenceId = request.SupportingReferenceId,
+            HeadersJson = JsonSerializer.Serialize(headers, JsonOpts),
+            RowsJson = JsonSerializer.Serialize(rows, JsonOpts),
+            CreatedUtc = now,
+            UpdatedUtc = now
+        };
+
+        db.DocumentTableAnchors.Add(anchor);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+
+        var allTables = await GetDocumentTablesAsync(request.WorkspaceId, doc.Id, request.NumberingMode, ct).ConfigureAwait(false);
+        var createdDto = allTables.First(t => t.Id == anchor.Id);
+
+        await EmbedOrUpdateTableBlockInSectionAsync(
+            db, doc, sec, anchor.Id, createdDto.FormattedLabel, anchor.Caption, anchor.SourceAttribution, headers, rows,
+            request.InsertCrossReferenceSentence, request.AnalysisRunId, request.DatasetRevisionAtRun, ct).ConfigureAwait(false);
+
+        return new InsertTableResult(true, createdDto);
+    }
+
+    public async Task<DocumentTableAnchorDto?> UpdateTableContentAsync(
+        UpdateTableContentRequest request,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        await AuthorizeWorkspaceAsync(request.WorkspaceId, requireWritable: true, ct).ConfigureAwait(false);
+        await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+
+        var anchor = await db.DocumentTableAnchors
+            .FirstOrDefaultAsync(t => t.WorkspaceId == request.WorkspaceId && t.Id == request.TableAnchorId, ct)
+            .ConfigureAwait(false);
+        if (anchor is null) return null;
+
+        var headers = request.Headers.Select(h => (h ?? string.Empty).Trim()).ToList();
+        if (headers.Count == 0) return null;
+        var colCount = headers.Count;
+        var rows = request.Rows
+            .Select(r =>
+            {
+                var list = r.Select(c => (c ?? string.Empty).Trim()).ToList();
+                while (list.Count < colCount) list.Add(string.Empty);
+                if (list.Count > colCount) list = list.Take(colCount).ToList();
+                return list;
+            })
+            .ToList();
+
+        anchor.Caption = string.IsNullOrWhiteSpace(request.Caption) ? anchor.Caption : request.Caption.Trim();
+        if (request.SourceAttribution is not null)
+        {
+            anchor.SourceAttribution = request.SourceAttribution.Trim();
+        }
+        anchor.HeadersJson = JsonSerializer.Serialize(headers, JsonOpts);
+        anchor.RowsJson = JsonSerializer.Serialize(rows, JsonOpts);
+        anchor.UpdatedUtc = timeProvider.GetUtcNow();
+        var doc = await db.ResearchDocuments
+            .Include(d => d.Sections)
+            .FirstOrDefaultAsync(d => d.Id == anchor.ResearchDocumentId && d.WorkspaceId == request.WorkspaceId, ct)
+            .ConfigureAwait(false);
+        var sec = doc?.Sections.FirstOrDefault(s => s.Id == anchor.ResearchDocumentSectionId);
+        if (doc is null || sec is null) return null;
+        if (request.ExpectedSectionConcurrencyVersion.HasValue && sec?.ConcurrencyVersion != request.ExpectedSectionConcurrencyVersion.Value)
+            throw new DocumentConcurrencyException("This table's section changed while the editor was open. Reload the table before saving.");
+        if (request.StructuredRows is { } rich)
+        {
+            var expected = new[] { (IReadOnlyList<string>)headers }.Concat(rows.Select(r => (IReadOnlyList<string>)r)).ToArray();
+            if (rich.Count != expected.Length || rich.Where((row, index) =>
+                !row.VisibleCells.Select(c => c.Trim()).SequenceEqual(expected[index], StringComparer.Ordinal)).Any())
+                throw new InvalidOperationException("Structured cell content must match the visible table values.");
+            var ids = StructuredContentTraversal.EnumerateRuns([new StructuredBlock("table", TableRows: rich)])
+                .Where(r => r.CitationAnchorId.HasValue).Select(r => r.CitationAnchorId!.Value).ToHashSet();
+            if (ids.Count > 0)
+            {
+                var permitted = await db.DocumentCitationAnchors.Where(c => c.WorkspaceId == request.WorkspaceId
+                    && c.ResearchDocumentSectionId == anchor.ResearchDocumentSectionId && ids.Contains(c.Id))
+                    .Select(c => c.Id).ToListAsync(ct).ConfigureAwait(false);
+                if (permitted.Count != ids.Count) throw new UnauthorizedAccessException("Table citations must belong to this workspace and section.");
+            }
+        }
+
+
+        var allTables = await GetDocumentTablesAsync(request.WorkspaceId, anchor.ResearchDocumentId, TableNumberingMode.ChapterBased, ct).ConfigureAwait(false);
+        var dto = allTables.FirstOrDefault(t => t.Id == anchor.Id);
+
+        if (doc is not null && sec is not null && dto is not null)
+        {
+            dto = dto with { Caption = anchor.Caption, SourceAttribution = anchor.SourceAttribution,
+                Headers = headers, Rows = rows.Select(r => (IReadOnlyList<string>)r).ToArray() };
+            await EmbedOrUpdateTableBlockInSectionAsync(
+                db, doc, sec, anchor.Id, dto.FormattedLabel, anchor.Caption, anchor.SourceAttribution, headers, rows,
+                insertCrossReferenceSentence: false, null, null, ct, request.StructuredRows).ConfigureAwait(false);
+        }
+
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        return dto;
     }
 
     public async Task<DocumentTableAnchorDto?> SyncLinkedTableAsync(
@@ -243,8 +416,8 @@ public sealed partial class DocumentTableService(
         if (doc is not null && sec is not null && dto is not null)
         {
             await EmbedOrUpdateTableBlockInSectionAsync(
-                db, doc, sec, dto.FormattedLabel, anchor.Caption, anchor.SourceAttribution, headers, rows,
-                insertCrossReferenceSentence: false, ct).ConfigureAwait(false);
+                db, doc, sec, anchor.Id, dto.FormattedLabel, anchor.Caption, anchor.SourceAttribution, headers, rows,
+                insertCrossReferenceSentence: false, null, null, ct).ConfigureAwait(false);
         }
 
         return dto;
@@ -307,7 +480,25 @@ public sealed partial class DocumentTableService(
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
 
         var tables = await GetDocumentTablesAsync(workspaceId, anchor.ResearchDocumentId, TableNumberingMode.ChapterBased, ct).ConfigureAwait(false);
-        return tables.FirstOrDefault(t => t.Id == anchor.Id);
+        var dto = tables.FirstOrDefault(t => t.Id == anchor.Id);
+
+        if (dto is not null)
+        {
+            var doc = await db.ResearchDocuments
+                .Include(d => d.Sections)
+                .FirstOrDefaultAsync(d => d.Id == anchor.ResearchDocumentId, ct)
+                .ConfigureAwait(false);
+            var sec = doc?.Sections.FirstOrDefault(s => s.Id == anchor.ResearchDocumentSectionId);
+            if (doc is not null && sec is not null)
+            {
+                await EmbedOrUpdateTableBlockInSectionAsync(
+                    db, doc, sec, anchor.Id, dto.FormattedLabel, anchor.Caption, anchor.SourceAttribution,
+                    dto.Headers.ToList(), dto.Rows.Select(r => r.ToList()).ToList(),
+                    insertCrossReferenceSentence: false, null, null, ct).ConfigureAwait(false);
+            }
+        }
+
+        return dto;
     }
 
     public async Task RemoveTableAnchorAsync(Guid workspaceId, Guid tableAnchorId, CancellationToken ct = default)
@@ -319,6 +510,63 @@ public sealed partial class DocumentTableService(
             .FirstOrDefaultAsync(t => t.WorkspaceId == workspaceId && t.Id == tableAnchorId, ct)
             .ConfigureAwait(false);
         if (anchor is null) return;
+
+        var doc = await db.ResearchDocuments
+            .Include(d => d.Sections)
+            .FirstOrDefaultAsync(d => d.Id == anchor.ResearchDocumentId, ct)
+            .ConfigureAwait(false);
+        var sec = doc?.Sections.FirstOrDefault(s => s.Id == anchor.ResearchDocumentSectionId);
+
+        // Also remove the embedded structured table block (and its immediate caption/source) from section JSON
+        if (doc is not null && sec is not null && !string.IsNullOrWhiteSpace(sec.StructuredContentJson))
+        {
+            try
+            {
+                var content = JsonSerializer.Deserialize<StructuredSectionContent>(sec.StructuredContentJson, JsonOpts);
+                if (content is { Blocks.Count: > 0 })
+                {
+                    var blocks = (content.Blocks ?? []).ToList();
+                    var tblIdx = blocks.FindIndex(b => b.BlockType == "table" && b.TableAnchorId == anchor.Id);
+                    if (tblIdx >= 0)
+                    {
+                        // Remove optional trailing source attribution paragraph if it matches
+                        if (tblIdx + 1 < blocks.Count
+                            && blocks[tblIdx + 1].BlockType == "paragraph"
+                            && !string.IsNullOrWhiteSpace(anchor.SourceAttribution)
+                            && blocks[tblIdx + 1].Runs is { Count: > 0 }
+                            && string.Equals(string.Concat(blocks[tblIdx + 1].Runs!.Select(r => r.Text)).Trim(), anchor.SourceAttribution.Trim(), StringComparison.OrdinalIgnoreCase))
+                        {
+                            blocks.RemoveAt(tblIdx + 1);
+                        }
+                        blocks.RemoveAt(tblIdx);
+                        // Remove optional leading bold caption paragraph
+                        if (tblIdx - 1 >= 0
+                            && blocks[tblIdx - 1].BlockType == "paragraph"
+                            && blocks[tblIdx - 1].Runs is { Count: > 0 }
+                            && blocks[tblIdx - 1].Runs![0].Bold
+                            && string.Concat(blocks[tblIdx - 1].Runs!.Select(r => r.Text)).Contains(anchor.Caption, StringComparison.OrdinalIgnoreCase))
+                        {
+                            blocks.RemoveAt(tblIdx - 1);
+                        }
+
+                        sec.StructuredContentJson = JsonSerializer.Serialize(new StructuredSectionContent(1, blocks), JsonOpts);
+                        sec.PlainTextSnapshot = string.Join("\n\n", blocks
+                            .Where(b => b.Runs is { Count: > 0 })
+                            .Select(b => string.Concat(b.Runs!.Select(r => r.Text))));
+                        sec.WordCount = string.IsNullOrWhiteSpace(sec.PlainTextSnapshot)
+                            ? 0
+                            : sec.PlainTextSnapshot.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Length;
+                        sec.UpdatedUtc = timeProvider.GetUtcNow().UtcDateTime;
+                        sec.ConcurrencyVersion++;
+                        doc.UpdatedUtc = sec.UpdatedUtc;
+                    }
+                }
+            }
+            catch
+            {
+                // Preserve resilience if legacy JSON cannot be parsed
+            }
+        }
 
         db.DocumentTableAnchors.Remove(anchor);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
@@ -341,13 +589,17 @@ public sealed partial class DocumentTableService(
         ScholarDbContext db,
         Domain.Writer.ResearchDocument doc,
         Domain.Writer.ResearchDocumentSection sec,
+        Guid tableAnchorId,
         string formattedLabel,
         string caption,
         string sourceAttribution,
         List<string> headers,
         List<List<string>> rows,
         bool insertCrossReferenceSentence,
-        CancellationToken ct)
+        Guid? analysisRunId,
+        int? datasetRevisionAtRun,
+        CancellationToken ct,
+        IReadOnlyList<StructuredTableRow>? richRows = null)
     {
         StructuredSectionContent content;
         try
@@ -359,7 +611,7 @@ public sealed partial class DocumentTableService(
             content = StructuredSectionContent.Empty;
         }
 
-        var blocks = content.Blocks.ToList();
+        var blocks = (content.Blocks ?? []).ToList();
         var captionLine = $"{formattedLabel}: {caption}";
 
         if (insertCrossReferenceSentence)
@@ -375,49 +627,92 @@ public sealed partial class DocumentTableService(
             structuredRows.Add(new StructuredTableRow(r));
         }
 
-        // Replace existing caption+table block pair if syncing an already-inserted table with the same label
-        var existingCaptionIdx = blocks.FindIndex(b =>
-            b.BlockType == "paragraph" &&
-            b.Runs is { Count: > 0 } &&
-            b.Runs[0].Text.StartsWith($"{formattedLabel}:", StringComparison.OrdinalIgnoreCase));
+        if (richRows is not null) structuredRows = richRows.ToList();
+        else if (blocks.FirstOrDefault(b => b.TableAnchorId == tableAnchorId)?.TableRows is { } previousRows
+                 && previousRows.Count == structuredRows.Count
+                 && previousRows.Zip(structuredRows).All(pair => pair.First.VisibleCells.SequenceEqual(pair.Second.VisibleCells)))
+            structuredRows = previousRows.ToList();
 
         var captionBlock = new StructuredBlock("paragraph", "Left", 1.15, 4.0, 0.0,
             Runs: [new StructuredInlineRun(captionLine, Bold: true)]);
-        var tableBlock = new StructuredBlock("table", "Left", 1.15, 6.0, 0.0, TableRows: structuredRows);
+        var tableBlock = new StructuredBlock(
+            "table", "Left", 1.15, 6.0, 0.0,
+            TableRows: structuredRows,
+            TableAnchorId: tableAnchorId,
+            TableCaption: captionLine,
+            TableSourceAttribution: string.IsNullOrWhiteSpace(sourceAttribution) ? null : sourceAttribution,
+            AnalysisRunId: analysisRunId,
+            DatasetRevisionAtRun: datasetRevisionAtRun);
 
-        if (existingCaptionIdx >= 0)
+        // Prefer stable TableAnchorId matching so renumbering or identical visible text never collides
+        var existingTableIdx = blocks.FindIndex(b => b.BlockType == "table" && b.TableAnchorId == tableAnchorId);
+        if (existingTableIdx >= 0)
         {
-            blocks[existingCaptionIdx] = captionBlock;
-            if (existingCaptionIdx + 1 < blocks.Count && blocks[existingCaptionIdx + 1].BlockType == "table")
+            blocks[existingTableIdx] = tableBlock;
+            if (existingTableIdx - 1 >= 0 && blocks[existingTableIdx - 1].BlockType == "paragraph" && blocks[existingTableIdx - 1].Runs is { Count: > 0 } && blocks[existingTableIdx - 1].Runs![0].Bold)
             {
-                blocks[existingCaptionIdx + 1] = tableBlock;
+                blocks[existingTableIdx - 1] = captionBlock;
             }
-            else
+            if (!string.IsNullOrWhiteSpace(sourceAttribution))
             {
-                blocks.Insert(existingCaptionIdx + 1, tableBlock);
+                var sourceBlock = new StructuredBlock("paragraph", "Left", 1.15, 6.0, 0.0,
+                    Runs: [new StructuredInlineRun(sourceAttribution, Italic: true, FontSizePt: 10.0)]);
+                if (existingTableIdx + 1 < blocks.Count && blocks[existingTableIdx + 1].BlockType == "paragraph" && blocks[existingTableIdx + 1].Runs is { Count: > 0 } && blocks[existingTableIdx + 1].Runs![0].Italic)
+                {
+                    blocks[existingTableIdx + 1] = sourceBlock;
+                }
+                else
+                {
+                    blocks.Insert(existingTableIdx + 1, sourceBlock);
+                }
             }
         }
         else
         {
-            blocks.Add(captionBlock);
-            blocks.Add(tableBlock);
-            if (!string.IsNullOrWhiteSpace(sourceAttribution))
+            // Fallback for legacy anchored tables created before TableAnchorId was stored on StructuredBlock
+            var existingCaptionIdx = blocks.FindIndex(b =>
+                b.BlockType == "paragraph" &&
+                b.Runs is { Count: > 0 } &&
+                b.Runs[0].Text.StartsWith($"{formattedLabel}:", StringComparison.OrdinalIgnoreCase));
+
+            if (existingCaptionIdx >= 0)
             {
-                blocks.Add(new StructuredBlock("paragraph", "Left", 1.15, 6.0, 0.0,
-                    Runs: [new StructuredInlineRun(sourceAttribution, Italic: true, FontSizePt: 10.0)]));
+                blocks[existingCaptionIdx] = captionBlock;
+                if (existingCaptionIdx + 1 < blocks.Count && blocks[existingCaptionIdx + 1].BlockType == "table")
+                {
+                    blocks[existingCaptionIdx + 1] = tableBlock;
+                }
+                else
+                {
+                    blocks.Insert(existingCaptionIdx + 1, tableBlock);
+                }
+            }
+            else
+            {
+                blocks.Add(captionBlock);
+                blocks.Add(tableBlock);
+                if (!string.IsNullOrWhiteSpace(sourceAttribution))
+                {
+                    blocks.Add(new StructuredBlock("paragraph", "Left", 1.15, 6.0, 0.0,
+                        Runs: [new StructuredInlineRun(sourceAttribution, Italic: true, FontSizePt: 10.0)]));
+                }
             }
         }
 
         sec.StructuredContentJson = JsonSerializer.Serialize(new StructuredSectionContent(1, blocks), JsonOpts);
-        sec.PlainTextSnapshot = string.Join("\n\n", blocks
-            .Where(b => b.Runs is { Count: > 0 })
-            .Select(b => string.Concat(b.Runs!.Select(r => r.Text))));
+        sec.PlainTextSnapshot = StructuredContentTraversal.ExtractPlainText(blocks);
         sec.WordCount = string.IsNullOrWhiteSpace(sec.PlainTextSnapshot)
             ? 0
             : sec.PlainTextSnapshot.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Length;
+        sec.CharacterCount = sec.PlainTextSnapshot.Length;
         sec.UpdatedUtc = timeProvider.GetUtcNow().UtcDateTime;
+        sec.LastSavedUtc = sec.UpdatedUtc;
         sec.ConcurrencyVersion++;
         doc.UpdatedUtc = sec.UpdatedUtc;
+        doc.LastSavedUtc = sec.UpdatedUtc;
+        doc.ConcurrencyVersion++;
+        doc.TotalWordCount = doc.Sections.Where(s => !s.IsArchivedByTemplateSync).Sum(s => s.WordCount);
+        doc.TotalCharacterCount = doc.Sections.Where(s => !s.IsArchivedByTemplateSync).Sum(s => s.CharacterCount);
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }

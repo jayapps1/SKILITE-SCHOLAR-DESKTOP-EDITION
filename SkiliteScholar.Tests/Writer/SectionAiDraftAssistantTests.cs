@@ -541,7 +541,7 @@ public sealed class SectionAiDraftAssistantTests
         using var scope = new IsolatedStorageScope();
         var h = CreateHarness(scope);
         var (ownerId, wsId, doc) = await SeedChapter3HierarchyAsync(h);
-        var sec = doc.Sections.First();
+        var sec = doc.Sections.First(s => s.ParentSectionId.HasValue);
 
         // 1. Starter researcher selecting SkiliteCloudManaged profile is blocked without silently switching providers
         var managedProfileId = Guid.NewGuid();

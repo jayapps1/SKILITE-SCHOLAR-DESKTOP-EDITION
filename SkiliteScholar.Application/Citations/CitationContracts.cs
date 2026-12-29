@@ -1,4 +1,4 @@
-using SkiliteScholar.Domain.Sources;
+﻿using SkiliteScholar.Domain.Sources;
 using SkiliteScholar.Domain.Templates;
 
 namespace SkiliteScholar.Application.Citations;
@@ -68,6 +68,11 @@ public sealed record WorkspaceReferenceDto(
     ReferenceRelevanceStatus ProjectRelevance = ReferenceRelevanceStatus.Unreviewed,
     CitationReadinessStatus CitationReadinessStatus = CitationReadinessStatus.Incomplete)
 {
+    public IReadOnlyDictionary<string, MetadataFieldOrigin> FieldProvenance { get; init; } = new Dictionary<string, MetadataFieldOrigin>();
+    public string? ArticleNumber { get; init; }
+    public int MetadataRevision { get; init; }
+    public bool MetadataRefreshPending { get; init; }
+
     public string OriginalFileNameDisplay => string.IsNullOrWhiteSpace(OriginalFileName) ? "Metadata only (no paper attached)" : OriginalFileName;
     public string CitationKeyDisplay => string.IsNullOrWhiteSpace(CitationKey) ? "—" : $"@{CitationKey}";
     public string AuthorsDisplay => Authors.Count == 0
@@ -92,7 +97,8 @@ public sealed record WorkspaceReferenceDto(
 
     public string ReadinessBadge => CitationReadinessStatus switch
     {
-        CitationReadinessStatus.Verified => "Verified",
+        CitationReadinessStatus.Verified => FieldProvenance.Values.Any(origin => origin is MetadataFieldOrigin.ResearcherConfirmed or MetadataFieldOrigin.ResearcherApprovedVerified)
+            ? "Researcher confirmed" : "Citation ready",
         CitationReadinessStatus.Resolved => "Citation Ready",
         CitationReadinessStatus.NeedsReview => "Needs Review",
         CitationReadinessStatus.Invalid => "Invalid Metadata",
@@ -130,7 +136,9 @@ public sealed record SaveReferenceRequest(
     string? CitationKey = null,
     bool? GroundsResearchDesign = null,
     bool? ActiveInReportCitations = null,
-    ReferenceRelevanceStatus? ProjectRelevance = null);
+    ReferenceRelevanceStatus? ProjectRelevance = null,
+    int? ExpectedConcurrencyVersion = null,
+    string? ArticleNumber = null);
 
 public sealed record ReferenceImportCandidatePreviewDto(
     Guid TempId,
@@ -157,7 +165,8 @@ public sealed record ReferenceImportCandidatePreviewDto(
     bool AlreadyInWorkspace,
     Guid? MatchingExistingReferenceId,
     bool HasIncompleteMetadata,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    string? ArticleNumber = null);
 
 public sealed record WorkspaceReferenceImportPreviewDto(
     bool Succeeded,
@@ -172,9 +181,32 @@ public sealed record WorkspaceReferenceImportPreviewDto(
     IReadOnlyList<string> FileWarnings,
     string? ErrorMessage = null);
 
+public enum DuplicateClassification
+{
+    ConfirmedDuplicate = 0,
+    ProbableDuplicate = 1,
+    PossibleDuplicate = 2,
+    ConflictingDoiIdentity = 3,
+    NotADuplicate = 4
+}
+
 public sealed record DuplicateReferenceGroupDto(
     string MatchReason,
-    IReadOnlyList<WorkspaceReferenceDto> References);
+    IReadOnlyList<WorkspaceReferenceDto> References,
+    DuplicateClassification Classification = DuplicateClassification.ConfirmedDuplicate,
+    IReadOnlyList<string>? ConflictingFields = null)
+{
+    public bool IsMergeBlocked => Classification is DuplicateClassification.ConflictingDoiIdentity or DuplicateClassification.NotADuplicate;
+    public string ClassificationLabel => Classification switch
+    {
+        DuplicateClassification.ConfirmedDuplicate => "Confirmed Duplicate Candidate",
+        DuplicateClassification.ProbableDuplicate => "Probable Duplicate",
+        DuplicateClassification.PossibleDuplicate => "Possible Duplicate",
+        DuplicateClassification.ConflictingDoiIdentity => "Conflicting DOI Identity (Do Not Merge)",
+        DuplicateClassification.NotADuplicate => "Not a Duplicate",
+        _ => "Potential Duplicate"
+    };
+}
 
 public sealed record MergeReferencesPreviewDto(
     WorkspaceReferenceDto PrimaryReference,
@@ -183,7 +215,9 @@ public sealed record MergeReferencesPreviewDto(
     int PreservedAttachmentsCount,
     int PreservedNotesCount,
     int PreservedChunksCount,
-    IReadOnlyList<string> MergeNotes);
+    IReadOnlyList<string> MergeNotes,
+    bool IsBlockedByIdentityConflict = false,
+    IReadOnlyList<string>? IdentityConflictReasons = null);
 
 public sealed record MergeReferencesResult(
     bool Succeeded,
@@ -208,7 +242,8 @@ public sealed record ScholarlyMetadataCandidateDto(
     string? Issn,
     string? Url,
     string? Abstract,
-    double MatchConfidence);
+    double MatchConfidence,
+    string? ArticleNumber = null);
 
 public sealed record DocumentCitationAnchorDto(
     Guid Id,
@@ -268,11 +303,15 @@ public sealed record DocumentBibliographyReportDto(
     IReadOnlyList<DocumentCitationAnchorDto> BrokenCitationAnchors,
     IReadOnlyList<DuplicateReferenceGroupDto> DuplicateGroups,
     IReadOnlyList<WorkspaceReferenceDto> ReferencesRequiringReview,
-    string FormattedBibliographyText);
+    string FormattedBibliographyText)
+{
+    public CitationInventorySummaryDto? Inventory { get; init; }
+}
 
 /// <summary>
-/// Deterministic citation and bibliography formatting engine supporting IEEE, APA 7th Edition,
-/// Harvard (Cite Them Right UK variant), and Vancouver.
+/// Deterministic citation and bibliography formatting engine supporting all 8 styles:
+/// Numeric / Numbered, Numeric + APA (Custom Hybrid), IEEE, APA 7th Edition,
+/// Harvard (Cite Them Right UK variant), Vancouver (ICMJE), Chicago Author-Date, and MLA 9th Edition.
 /// </summary>
 public interface ICitationFormattingEngine
 {
@@ -290,7 +329,23 @@ public interface ICitationFormattingEngine
         string? yearSuffix = null);
 
     /// <summary>
-    /// Computes deterministic same-author-same-year suffixes ("a", "b", "c") for author-date styles (APA 7th / Harvard).
+    /// Formats a bibliography entry into structured inline runs (preserving italics on journal/book containers)
+    /// for consumption by rich editors, preview, and exporters without duplicating formatting logic.
+    /// </summary>
+    IReadOnlyList<SkiliteScholar.Application.Writer.StructuredInlineRun> FormatBibliographyEntryRuns(
+        CitationStyleOption style,
+        WorkspaceReferenceDto reference,
+        int? assignedNumber = null,
+        string? yearSuffix = null);
+
+    /// <summary>
+    /// Computes a deterministic, style-aware bibliography sort key (PrimaryAuthorSurname/Org/Title, FullAuthors, Year, Title)
+    /// shared by DocumentCitationService and AcademicDocumentCompiler so bibliography ordering never diverges.
+    /// </summary>
+    string BuildBibliographySortKey(CitationStyleOption style, WorkspaceReferenceDto reference);
+
+    /// <summary>
+    /// Computes deterministic same-author-same-year suffixes ("a", "b", "c") for author-date styles (APA 7th / Harvard / Chicago / Numeric+APA).
     /// </summary>
     IReadOnlyDictionary<Guid, string> ComputeAuthorYearDisambiguationSuffixes(
         IReadOnlyList<WorkspaceReferenceDto> citedReferences);
@@ -300,6 +355,22 @@ public interface IScholarlyMetadataEnrichmentService
 {
     Task<IReadOnlyList<ScholarlyMetadataCandidateDto>> SearchAsync(
         string query,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Exact DOI-only scholarly lookup across Crossref, DataCite, and OpenAlex.
+    /// Accepts ONLY an exact normalized DOI match and never falls back to broad thematic search.
+    /// </summary>
+    Task<ScholarlyMetadataCandidateDto?> LookupExactDoiAsync(
+        string doi,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// SSRF-guarded HTTPS publisher/repository page metadata lookup extracting Highwire/Google Scholar
+    /// <c>citation_*</c> and Dublin Core <c>&lt;meta&gt;</c> tags without auto-overwriting reference fields.
+    /// </summary>
+    Task<ScholarlyMetadataCandidateDto?> FetchFromPublisherUrlAsync(
+        string url,
         CancellationToken cancellationToken = default);
 }
 
@@ -332,6 +403,8 @@ public interface IUnifiedReferenceLibraryService
 
     Task<string> ExportEndNoteXmlAsync(Guid workspaceId, IReadOnlyList<Guid>? referenceIds = null, CancellationToken cancellationToken = default);
 
+    Task<string> ExportEndNoteTaggedAsync(Guid workspaceId, IReadOnlyList<Guid>? referenceIds = null, CancellationToken cancellationToken = default);
+
     Task<WorkspaceReferenceDto> UpdateReferenceScopesAsync(
         Guid workspaceId,
         Guid referenceId,
@@ -342,6 +415,8 @@ public interface IUnifiedReferenceLibraryService
         CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<DuplicateReferenceGroupDto>> DetectDuplicatesAsync(Guid workspaceId, CancellationToken cancellationToken = default);
+    Task MarkNotDuplicatePairAsync(Guid workspaceId, Guid referenceIdA, Guid referenceIdB, CancellationToken cancellationToken = default);
+    Task ClearNotDuplicatePairAsync(Guid workspaceId, Guid referenceIdA, Guid referenceIdB, CancellationToken cancellationToken = default);
 
     Task<MergeReferencesPreviewDto> PreviewMergeAsync(Guid workspaceId, Guid primaryReferenceId, IReadOnlyList<Guid> secondaryReferenceIds, CancellationToken cancellationToken = default);
 
@@ -357,11 +432,22 @@ public interface IUnifiedReferenceLibraryService
     ReferenceMetadataCompletenessDto EvaluateCompleteness(AcademicSource source);
 }
 
+public sealed record CitationRefreshSnapshotDto(DocumentBibliographyReportDto Bibliography, IReadOnlyList<DocumentCitationAnchorDto> Anchors);
+
 public interface IDocumentCitationService
 {
+    Task<CitationInventorySummaryDto> GetInventorySummaryAsync(Guid workspaceId, bool includeHistoricalSnapshots = false,
+        CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+    Task<CitationRefreshSnapshotDto> BuildRefreshSnapshotAsync(Guid workspaceId, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException();
+
     Task<CitationStyleOption> GetDocumentCitationStyleAsync(Guid workspaceId, CancellationToken cancellationToken = default);
 
     Task<DocumentBibliographyReportDto> SetDocumentCitationStyleAsync(Guid workspaceId, CitationStyleOption style, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<DocumentCitationAnchorDto>> ListDisconnectedSectionCitationsAsync(Guid workspaceId, Guid sectionId, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<DocumentCitationAnchorDto>>([]);
 
     Task<IReadOnlyList<DocumentCitationAnchorDto>> ListSectionCitationsAsync(Guid workspaceId, Guid sectionId, CancellationToken cancellationToken = default);
 

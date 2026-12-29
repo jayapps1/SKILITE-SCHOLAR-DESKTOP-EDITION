@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using SkiliteScholar.Application.Auth;
@@ -61,6 +61,31 @@ public sealed class DocumentCitationService(
         return report.ResolvedAnchors.Where(a => a.ResearchDocumentSectionId == sectionId).ToList();
     }
 
+    public async Task<IReadOnlyList<DocumentCitationAnchorDto>> ListDisconnectedSectionCitationsAsync(
+        Guid workspaceId, Guid sectionId, CancellationToken cancellationToken = default)
+    {
+        await AuthorizeWorkspaceAsync(workspaceId, requireWritable: false, cancellationToken).ConfigureAwait(false);
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var section = await db.ResearchDocumentSections.AsNoTracking()
+            .FirstOrDefaultAsync(s => s.Id == sectionId && db.ResearchDocuments.Any(d => d.Id == s.ResearchDocumentId && d.WorkspaceId == workspaceId), cancellationToken)
+            .ConfigureAwait(false) ?? throw new InvalidOperationException("Section was not found in this workspace.");
+        StructuredSectionContent? content;
+        try { content = JsonSerializer.Deserialize<StructuredSectionContent>(section.StructuredContentJson, JsonOpts); }
+        catch (JsonException) { return []; }
+        if (content?.Blocks is null || (content.Blocks.Count == 0 && !section.LastSavedUtc.HasValue)) return [];
+        var anchors = await db.DocumentCitationAnchors.AsNoTracking().Where(a => a.WorkspaceId == workspaceId && a.ResearchDocumentSectionId == sectionId)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var visible = StructuredContentTraversal.EnumerateRuns(content.Blocks).Where(r => r.CitationAnchorId.HasValue)
+            .Select(r => r.CitationAnchorId!.Value).ToHashSet();
+        var representedGroups = anchors.Where(a => visible.Contains(a.Id) && !string.IsNullOrWhiteSpace(a.CitationGroupKey))
+            .Select(a => a.CitationGroupKey).ToHashSet();
+        var missing = anchors.Where(a => !visible.Contains(a.Id) && !representedGroups.Contains(a.CitationGroupKey))
+            .Select(a => a.Id).ToHashSet();
+        if (missing.Count == 0) return [];
+        var state = await BuildFullCitationStateAsync(workspaceId, cancellationToken, missing).ConfigureAwait(false);
+        return state.ResolvedAnchors.Where(a => missing.Contains(a.Id)).ToArray();
+    }
+
     public async Task<IReadOnlyList<DocumentCitationAnchorDto>> InsertCitationGroupAsync(
         InsertDocumentCitationRequest request,
         CancellationToken cancellationToken = default)
@@ -95,6 +120,13 @@ public sealed class DocumentCitationService(
         if (validRefs.Count != distinctRefIds.Count)
         {
             throw new InvalidOperationException("One or more selected references do not belong to the active workspace.");
+        }
+
+        var inactiveRef = validRefs.FirstOrDefault(r => !r.ActiveInReportCitations || r.LifecycleStatus != SourceLifecycleStatus.Active);
+        if (inactiveRef is not null)
+        {
+            throw new InvalidOperationException(
+                $"Reference \"{inactiveRef.Title}\" is archived or excluded from report citations. Enable 'Active in Report Citations' before citing it.");
         }
 
         var nextOrder = request.PositionOrder ?? ((await db.DocumentCitationAnchors
@@ -135,7 +167,8 @@ public sealed class DocumentCitationService(
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        var state = await BuildFullCitationStateAsync(request.WorkspaceId, cancellationToken).ConfigureAwait(false);
+        var state = await BuildFullCitationStateAsync(
+            request.WorkspaceId, cancellationToken, alwaysIncludeAnchorIds: addedIds.ToHashSet()).ConfigureAwait(false);
         return state.ResolvedAnchors.Where(a => addedIds.Contains(a.Id)).ToList();
     }
 
@@ -192,6 +225,36 @@ public sealed class DocumentCitationService(
         }
     }
 
+    public async Task<CitationInventorySummaryDto> GetInventorySummaryAsync(Guid workspaceId, bool includeHistoricalSnapshots = false,
+        CancellationToken cancellationToken = default)
+    {
+        var state = await BuildFullCitationStateAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+        var inventory = state.Report.Inventory!;
+        if (!includeHistoricalSnapshots) return inventory;
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        long historicalRecords = 0;
+        var unreadableSnapshots = 0;
+        await foreach (var json in db.ResearchDocumentVersions.AsNoTracking().Where(v => v.WorkspaceId == workspaceId
+            && v.ResearchDocumentId == state.Report.DocumentId).Select(v => v.CitationAnchorsSnapshotJson)
+            .AsAsyncEnumerable().WithCancellation(cancellationToken).ConfigureAwait(false))
+        {
+            try
+            {
+                using var snapshot = JsonDocument.Parse(json);
+                if (snapshot.RootElement.ValueKind == JsonValueKind.Array) historicalRecords += snapshot.RootElement.GetArrayLength();
+            }
+            catch (JsonException) { unreadableSnapshots++; }
+        }
+        // This counts records in retained version snapshots, not unique current publications or intentionally retired anchors.
+        return inventory with { HistoricalSnapshotAnchorRecords = historicalRecords, UnreadableHistoricalSnapshots = unreadableSnapshots };
+    }
+
+    public async Task<CitationRefreshSnapshotDto> BuildRefreshSnapshotAsync(Guid workspaceId, CancellationToken cancellationToken = default)
+    {
+        var state = await BuildFullCitationStateAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+        return new(state.Report, state.ResolvedAnchors);
+    }
+
     public async Task<DocumentBibliographyReportDto> BuildBibliographyReportAsync(
         Guid workspaceId,
         CancellationToken cancellationToken = default)
@@ -229,7 +292,7 @@ public sealed class DocumentCitationService(
             {
                 continue;
             }
-            if (parsed is null || parsed.Blocks.Count == 0) continue;
+            if (parsed?.Blocks is not { Count: > 0 }) continue;
 
             var sectionChanged = false;
             var newBlocks = new List<StructuredBlock>(parsed.Blocks.Count);
@@ -288,6 +351,24 @@ public sealed class DocumentCitationService(
                     updatedBlock = updatedBlock with { ListItems = newItems };
                 }
 
+                if (block.TableRows is { Count: > 0 })
+                {
+                    var rows = block.TableRows.Select(row =>
+                    {
+                        var cells = Enumerable.Range(0, row.Cells.Count).Select(i =>
+                            (IReadOnlyList<StructuredInlineRun>)row.GetCellRuns(i).Select(run =>
+                            {
+                                if (!run.CitationAnchorId.HasValue) return run;
+                                var label = labelByAnchorId.GetValueOrDefault(run.CitationAnchorId.Value, "[Broken Citation]");
+                                if (label == run.Text) return run;
+                                sectionChanged = true;
+                                totalUpdatedRuns++;
+                                return run with { Text = label };
+                            }).ToArray()).ToArray();
+                        return new StructuredTableRow(cells.Select(c => string.Concat(c.Select(r => r.Text))).ToArray(), cells);
+                    }).ToArray();
+                    updatedBlock = updatedBlock with { TableRows = rows };
+                }
                 newBlocks.Add(updatedBlock);
             }
 
@@ -330,6 +411,10 @@ public sealed class DocumentCitationService(
                     sb.Append(line);
                 }
             }
+            else if (b.TableRows is { Count: > 0 })
+            {
+                foreach (var row in b.TableRows) sb.AppendLine(string.Join(" | ", row.VisibleCells));
+            }
             else if (b.ListItems is { Count: > 0 })
             {
                 foreach (var item in b.ListItems)
@@ -350,7 +435,10 @@ public sealed class DocumentCitationService(
         DocumentBibliographyReportDto Report,
         IReadOnlyList<DocumentCitationAnchorDto> ResolvedAnchors);
 
-    private async Task<FullCitationState> BuildFullCitationStateAsync(Guid workspaceId, CancellationToken ct)
+    private async Task<FullCitationState> BuildFullCitationStateAsync(
+        Guid workspaceId,
+        CancellationToken ct,
+        IReadOnlySet<Guid>? alwaysIncludeAnchorIds = null)
     {
         await AuthorizeWorkspaceAsync(workspaceId, requireWritable: false, ct).ConfigureAwait(false);
 
@@ -384,10 +472,42 @@ public sealed class DocumentCitationService(
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
 
-        // Sort anchors strictly in assembled document order (section DisplayOrder -> anchor PositionOrder)
-        // so IEEE & Vancouver dynamic numbering always reflects first appearance in the manuscript!
+        // Phase 7B.5D: Filter out ghost citation anchors on sections that have authored structured blocks
+        // (matching AcademicDocumentCompiler so Research Writer, References, and Exports share one authoritative set).
+        var sectionsWithStructuredBlocks = new HashSet<Guid>();
+        var visibleAnchorIds = new HashSet<Guid>();
+        foreach (var sec in orderedActiveSections)
+        {
+            if (string.IsNullOrWhiteSpace(sec.StructuredContentJson)) continue;
+            try
+            {
+                var parsed = JsonSerializer.Deserialize<StructuredSectionContent>(sec.StructuredContentJson, JsonOpts);
+                if (parsed is not null && (parsed.Blocks.Count > 0 || sec.LastSavedUtc.HasValue))
+                {
+                    sectionsWithStructuredBlocks.Add(sec.Id);
+                    foreach (var run in StructuredContentTraversal.EnumerateRuns(parsed.Blocks))
+                        if (run.CitationAnchorId.HasValue) visibleAnchorIds.Add(run.CitationAnchorId.Value);
+                }
+            }
+            catch
+            {
+                // Malformed JSON falls back to DB anchors rather than discarding citations
+            }
+        }
+
+        var visibleGroupKeys = rawAnchors
+            .Where(a => visibleAnchorIds.Contains(a.Id) && !string.IsNullOrWhiteSpace(a.CitationGroupKey))
+            .Select(a => a.CitationGroupKey)
+            .ToHashSet(StringComparer.Ordinal);
+
+        // Sort anchors strictly in canonical hierarchical reading order (DFS section order -> anchor PositionOrder)
+        // so numeric styles always reflect first appearance in the manuscript!
         var orderedAnchors = rawAnchors
-            .Where(a => sectionOrderMap.ContainsKey(a.ResearchDocumentSectionId))
+            .Where(a => sectionOrderMap.ContainsKey(a.ResearchDocumentSectionId) &&
+                        ((alwaysIncludeAnchorIds is not null && alwaysIncludeAnchorIds.Contains(a.Id)) ||
+                         !sectionsWithStructuredBlocks.Contains(a.ResearchDocumentSectionId) ||
+                         visibleAnchorIds.Contains(a.Id) ||
+                         (!string.IsNullOrWhiteSpace(a.CitationGroupKey) && visibleGroupKeys.Contains(a.CitationGroupKey))))
             .OrderBy(a => sectionOrderMap[a.ResearchDocumentSectionId].Order)
             .ThenBy(a => a.PositionOrder)
             .ThenBy(a => a.CreatedUtc)
@@ -395,14 +515,16 @@ public sealed class DocumentCitationService(
 
         var firstOccurrenceOrder = new List<Guid>();
         var numberByRefId = new Dictionary<Guid, int>();
-        var citationCountByRefId = new Dictionary<Guid, int>();
+        var currentInventory = CurrentCitationInventory.Analyze(orderedActiveSections, rawAnchors);
+        var citationCountByRefId = currentInventory.ReferenceWorkOccurrences
+            .ToDictionary(p => p.Key, p => p.Value);
 
         foreach (var a in orderedAnchors)
         {
             if (a.ReferenceId.HasValue && refById.ContainsKey(a.ReferenceId.Value))
             {
                 var rid = a.ReferenceId.Value;
-                citationCountByRefId[rid] = citationCountByRefId.GetValueOrDefault(rid, 0) + 1;
+
                 if (!numberByRefId.ContainsKey(rid))
                 {
                     firstOccurrenceOrder.Add(rid);
@@ -454,14 +576,12 @@ public sealed class DocumentCitationService(
             if (isBroken) brokenAnchors.Add(dto);
         }
 
-        // Order bibliography: numeric styles by first-occurrence; author-date styles alphabetically by author/year/title
-        var isNumeric = style is CitationStyleOption.IEEE or CitationStyleOption.Numbered or CitationStyleOption.Vancouver;
+        // Order bibliography: numeric styles by first-occurrence; author-date/MLA styles via shared deterministic sort key
+        var isNumeric = CitationStyleCatalog.IsNumericStyle(style);
         var orderedCitedForBib = isNumeric
             ? citedRefsInFirstOrder
             : citedRefsInFirstOrder
-                .OrderBy(r => r.AuthorsDisplay, StringComparer.OrdinalIgnoreCase)
-                .ThenBy(r => r.PublicationYear ?? int.MaxValue)
-                .ThenBy(r => r.Title, StringComparer.OrdinalIgnoreCase)
+                .OrderBy(r => formattingEngine.BuildBibliographySortKey(style, r), StringComparer.Ordinal)
                 .ToList();
 
         var citedEntries = orderedCitedForBib.Select(r =>
@@ -481,8 +601,7 @@ public sealed class DocumentCitationService(
 
         // Works Consulted: uncited references formatted separately without polluting the primary References bibliography
         var worksConsulted = uncitedRefs
-            .OrderBy(r => r.AuthorsDisplay, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(r => r.PublicationYear ?? int.MaxValue)
+            .OrderBy(r => formattingEngine.BuildBibliographySortKey(style, r), StringComparer.Ordinal)
             .Select(r => new FormattedBibliographyEntryDto(
                 r.Id, null, null,
                 formattingEngine.FormatBibliographyEntry(style, r, null, null),
@@ -509,7 +628,8 @@ public sealed class DocumentCitationService(
             BrokenCitationAnchors: brokenAnchors,
             DuplicateGroups: duplicates,
             ReferencesRequiringReview: allRefs.Where(r => r.VerificationStatus != EvidenceVerificationStatus.Verified || !r.Completeness.IsComplete).ToList(),
-            FormattedBibliographyText: bibSb.ToString().TrimEnd());
+            FormattedBibliographyText: bibSb.ToString().TrimEnd())
+        { Inventory = currentInventory with { BibliographyEntries = citedEntries.Count } };
 
         return new FullCitationState(report, resolvedAnchors);
     }

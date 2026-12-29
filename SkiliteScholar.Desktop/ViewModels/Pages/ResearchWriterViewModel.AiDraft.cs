@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -71,6 +71,16 @@ public sealed partial class ResearchWriterViewModel
         RetrievalMode.LocalKeyword
     ];
 
+    public IReadOnlyList<AcademicVisualPreference> VisualPreferences { get; } =
+    [
+        AcademicVisualPreference.Automatic,
+        AcademicVisualPreference.TextOnly,
+        AcademicVisualPreference.TextAndTables,
+        AcademicVisualPreference.TextAndDiagrams,
+        AcademicVisualPreference.TextTablesAndDiagrams,
+        AcademicVisualPreference.Custom
+    ];
+
     public ObservableCollection<AcademicQuickCommandDescriptor> AvailableQuickCommands { get; } = [];
     public ObservableCollection<string> SuggestedSectionInstructions { get; } = [];
     public ObservableCollection<string> ReadinessNotes { get; } = [];
@@ -85,10 +95,12 @@ public sealed partial class ResearchWriterViewModel
     [ObservableProperty] public partial string TargetWordCountInput { get; set; } = string.Empty;
     [ObservableProperty] public partial DraftSourceScope SelectedSourceScope { get; set; } = DraftSourceScope.CurrentSectionRelevant;
     [ObservableProperty] public partial RetrievalMode SelectedRetrievalMode { get; set; } = RetrievalMode.Hybrid;
+    [ObservableProperty] public partial AcademicVisualPreference SelectedVisualPreference { get; set; } = AcademicVisualPreference.Automatic;
     [ObservableProperty] public partial bool IncludeProjectEvidenceInDraft { get; set; } = true;
     [ObservableProperty] public partial bool IncludeRelatedSectionsInDraft { get; set; } = true;
     [ObservableProperty] public partial bool RequireCitationsInDraft { get; set; } = true;
     [ObservableProperty] public partial bool AuthorizeExternalTransmission { get; set; } = true;
+    [ObservableProperty] public partial bool AutoContinueOnOutputLimit { get; set; }
     [ObservableProperty] public partial string TemporaryDraftInstructions { get; set; } = string.Empty;
     [ObservableProperty] public partial string? SelectedQuickCommand { get; set; }
     [ObservableProperty] public partial AiProviderProfileDto? SelectedProviderProfile { get; set; }
@@ -104,6 +116,10 @@ public sealed partial class ResearchWriterViewModel
     [ObservableProperty] public partial string AiPreviewMetadataSummary { get; set; } = string.Empty;
     [ObservableProperty] public partial string AiPreviewWarningsSummary { get; set; } = string.Empty;
     [ObservableProperty] public partial bool HasAiPreviewWarnings { get; set; }
+    [ObservableProperty] public partial bool ShowContinueWritingAction { get; set; }
+    [ObservableProperty] public partial string AiDraftCompletenessBanner { get; set; } = string.Empty;
+    [ObservableProperty] public partial bool HasIncompleteDraftBanner { get; set; }
+    private SectionAiDraftRequest? _lastAiDraftRequest;
 
     private void InitializeAiDraftCommands()
     {
@@ -206,6 +222,7 @@ public sealed partial class ResearchWriterViewModel
         if (!CanUseSavedAiDrafts || IsReadOnly || _workspaceContext.Current is null || !SelectedSectionId.HasValue) return;
 
         await FlushPendingSaveAsync();
+        if (HasUnsavedChanges) return;
         CancelPendingAiDraft();
         _aiDraftCts = new CancellationTokenSource();
         var ct = _aiDraftCts.Token;
@@ -219,6 +236,7 @@ public sealed partial class ResearchWriterViewModel
         try
         {
             var req = BuildCurrentAiDraftRequest(SelectedDraftAction);
+            _lastAiDraftRequest = req;
             if (SelectedDraftAction == SectionDraftAction.GenerateSubsections)
             {
                 SubsectionResults.Clear();
@@ -235,14 +253,28 @@ public sealed partial class ResearchWriterViewModel
             }
 
             var preview = await _sectionAiDraftService.GenerateDraftPreviewAsync(req, ct);
+            // Guard against stale AI responses arriving after the researcher switched sections or workspaces
+            if (_workspaceContext.Current?.Id != req.WorkspaceId || SelectedSectionId != req.SectionId)
+            {
+                return;
+            }
             DisplayPreview(preview);
 
             if (preview.Succeeded && SelectedDraftAction is SectionDraftAction.GenerateAndSave or SectionDraftAction.AppendAndSave)
             {
-                var mode = SelectedDraftAction == SectionDraftAction.AppendAndSave
-                    ? DraftInsertionMode.AppendToSection
-                    : DraftInsertionMode.ReplaceSection;
-                await ApplyPreviewCoreAsync(preview, mode);
+                // Phase 7B.6B: Never silently auto-save a technically truncated or critically incomplete AI draft.
+                if (preview.IsIncompleteOrTruncated)
+                {
+                    AiDraftStatusMessage = "Generation ended before this section was completed. Your existing draft has been preserved — click Continue Writing or review before saving.";
+                    _notifications.ShowWarning("Incomplete AI response preserved", "Generation stopped before completing the section. Use Continue Writing to finish cleanly.");
+                }
+                else
+                {
+                    var mode = SelectedDraftAction == SectionDraftAction.AppendAndSave
+                        ? DraftInsertionMode.AppendToSection
+                        : DraftInsertionMode.ReplaceSection;
+                    await ApplyPreviewCoreAsync(preview, mode);
+                }
             }
         }
         catch (OperationCanceledException)
@@ -301,11 +333,59 @@ public sealed partial class ResearchWriterViewModel
     }
 
     [RelayCommand]
+    private async Task ContinueAiDraftAsync()
+    {
+        if (!CanUseSavedAiDrafts || IsReadOnly || _workspaceContext.Current is null || !SelectedSectionId.HasValue || CurrentAiPreview is null) return;
+
+        CancelPendingAiDraft();
+        _aiDraftCts = new CancellationTokenSource();
+        var ct = _aiDraftCts.Token;
+
+        IsGeneratingAiDraft = true;
+        AiDraftStatusMessage = "Continuing incomplete draft from last sentence…";
+
+        try
+        {
+            var baseReq = _lastAiDraftRequest ?? BuildCurrentAiDraftRequest(SectionDraftAction.GeneratePreview);
+            var continued = await _sectionAiDraftService.ContinueDraftPreviewAsync(
+                new ContinueSectionDraftRequest(
+                    _workspaceContext.Current.Id,
+                    SelectedSectionId.Value,
+                    CurrentAiPreview,
+                    baseReq,
+                    string.IsNullOrWhiteSpace(TemporaryDraftInstructions) ? null : TemporaryDraftInstructions.Trim()),
+                ct);
+
+            DisplayPreview(continued);
+            if (continued.LastContinuationMerge is { OverlapDetected: true } merge)
+            {
+                AiDraftStatusMessage = $"Continuation merged ({merge.OverlapSummary}) — review before saving.";
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            AiDraftStatusMessage = "Continuation cancelled. Your previous partial draft has been preserved.";
+        }
+        catch (Exception ex)
+        {
+            AiDraftStatusMessage = ex.Message;
+            _notifications.ShowWarning("Continuation failed", ex.Message);
+        }
+        finally
+        {
+            IsGeneratingAiDraft = false;
+        }
+    }
+
+    [RelayCommand]
     private void DiscardCurrentPreview()
     {
         CurrentAiPreview = null;
         HasCurrentAiPreview = false;
         ShowCreditTopUpCta = false;
+        ShowContinueWritingAction = false;
+        HasIncompleteDraftBanner = false;
+        AiDraftCompletenessBanner = string.Empty;
         AiPreviewMetadataSummary = string.Empty;
         AiPreviewWarningsSummary = string.Empty;
         HasAiPreviewWarnings = false;
@@ -357,7 +437,10 @@ public sealed partial class ResearchWriterViewModel
             ModelOverride: string.IsNullOrWhiteSpace(ModelOverrideInput) ? null : ModelOverrideInput.Trim(),
             UserAuthorizedExternalTransmission: AuthorizeExternalTransmission,
             SelectedTextExcerpt: HasCapturedSelectedText ? CapturedSelectedText : null,
-            VisualAttachments: BuildVisualAttachmentDtos());
+            VisualAttachments: BuildVisualAttachmentDtos(),
+            AutoContinueOnOutputLimit: AutoContinueOnOutputLimit,
+            MaxAutoContinuationAttempts: 2,
+            VisualPreference: SelectedVisualPreference);
     }
 
     private void DisplayPreview(SectionAiDraftPreviewDto preview)
@@ -376,20 +459,59 @@ public sealed partial class ResearchWriterViewModel
         }
 
         var creditsPart = preview.ManagedCreditsConsumed.HasValue ? $" · Credits: {preview.ManagedCreditsConsumed.Value:N0}" : string.Empty;
-        AiPreviewMetadataSummary = $"{preview.ModelUsed ?? "Model"} · {preview.WordCount:N0} words · {preview.InputTokens:N0}/{preview.OutputTokens:N0} tok · {preview.CostLabel}{creditsPart}";
+        var contPart = preview.ContinuationAttemptsUsed > 0 ? $" · Continuations: {preview.ContinuationAttemptsUsed}" : string.Empty;
+        var statusPart = $" · Status: {preview.CompletionStatus}";
+        AiPreviewMetadataSummary = $"{preview.ModelUsed ?? "Model"} · {preview.WordCount:N0} words · {preview.InputTokens:N0}/{preview.OutputTokens:N0} tok · {preview.CostLabel}{creditsPart}{contPart}{statusPart}";
 
-        var allWarnings = preview.MissingInformationWarnings.Concat(preview.UnsupportedClaimWarnings).Distinct().ToList();
+        ShowContinueWritingAction = preview.CanContinueWriting;
+        HasIncompleteDraftBanner = preview.IsIncompleteOrTruncated;
+        AiDraftCompletenessBanner = preview.IsIncompleteOrTruncated
+            ? (preview.CompletenessAssessment?.Summary ?? "Generation ended before this section was completed. Your existing draft has been preserved.")
+            : string.Empty;
+
+        var completenessIssues = preview.CompletenessAssessment?.Findings.Select(f => f.Reason) ?? [];
+        var qualityIssues = preview.QualityReport?.Findings.Select(f => f.Message) ?? [];
+        var decisionIssues = preview.DecisionConflicts?.Select(c => c.Reason) ?? [];
+        var evidenceIssues = preview.EvidenceSufficiency is { Status: not EvidenceSufficiencyStatus.SufficientForRequestedScope }
+            ? new[] { $"{preview.EvidenceSufficiency.StatusLabel}: {preview.EvidenceSufficiency.Explanation}" }
+            : [];
+        var allWarnings = preview.MissingInformationWarnings
+            .Concat(preview.UnsupportedClaimWarnings)
+            .Concat(completenessIssues)
+            .Concat(qualityIssues)
+            .Concat(decisionIssues)
+            .Concat(evidenceIssues)
+            .Distinct()
+            .ToList();
+        if (!string.IsNullOrWhiteSpace(preview.CompletenessAssessment?.WordCountAdvisoryNote))
+        {
+            allWarnings.Add(preview.CompletenessAssessment.WordCountAdvisoryNote);
+        }
         HasAiPreviewWarnings = allWarnings.Count > 0;
         AiPreviewWarningsSummary = string.Join("\n• ", allWarnings);
         if (HasAiPreviewWarnings) AiPreviewWarningsSummary = "• " + AiPreviewWarningsSummary;
-        AiDraftStatusMessage = "Preview ready — saving consumes 0 additional credits.";
+        AiDraftStatusMessage = preview.IsIncompleteOrTruncated
+            ? "Generation ended before this section was completed. Your existing draft has been preserved."
+            : "Preview ready — saving consumes 0 additional credits.";
+        PopulateStructuredDraftReviewFromPreview(preview);
     }
+
+    private bool _isApplyingPreview;
 
     private async Task ApplyPreviewCoreAsync(SectionAiDraftPreviewDto preview, DraftInsertionMode mode)
     {
-        if (IsReadOnly || _workspaceContext.Current is null) return;
+        if (IsReadOnly || _workspaceContext.Current is null || _isApplyingPreview) return;
+        _isApplyingPreview = true;
+        try
+        {
+        await FlushPendingSaveAsync();
 
         var confirmedReplace = false;
+        if (HasUnsavedChanges)
+        {
+            _notifications.ShowWarning("Save required", "Retry saving your existing edits before applying this preview. The preview remains available.");
+            return;
+        }
         if (mode == DraftInsertionMode.ReplaceSection)
         {
             var existing = await _documentService.GetSectionAsync(preview.WorkspaceId, preview.SectionId);
@@ -406,6 +528,19 @@ public sealed partial class ResearchWriterViewModel
             confirmedReplace = true;
         }
 
+        var explicitAcceptIncomplete = false;
+        if (preview.IsIncompleteOrTruncated)
+        {
+            var acceptWip = await _dialogService.ConfirmAsync(
+                "Accept incomplete AI draft as work in progress?",
+                $"This AI draft appears incomplete ({preview.CompletionStatus}). Use Continue Writing to complete it cleanly, or confirm if you want to save this partial draft as work in progress.",
+                "Accept as Work in Progress",
+                "Cancel & Continue Writing",
+                isDestructive: false);
+            if (!acceptWip) return;
+            explicitAcceptIncomplete = true;
+        }
+
         try
         {
             // Consumes ZERO additional AI generation credits!
@@ -415,7 +550,9 @@ public sealed partial class ResearchWriterViewModel
                 preview,
                 mode,
                 ConfirmedReplaceOverwrite: confirmedReplace,
-                AlsoSaveToSavedDrafts: true));
+                AlsoSaveToSavedDrafts: true,
+                ExplicitAcceptIncompleteDraft: explicitAcceptIncomplete,
+                IdempotencyKey: preview.PreviewId));
 
             if (SelectedSectionId == updated.Id)
             {
@@ -426,16 +563,32 @@ public sealed partial class ResearchWriterViewModel
                 HasUnsavedChanges = false;
                 SaveStatusText = "AI draft applied & saved";
                 LastSavedDisplay = $"Last saved {DateTime.Now:HH:mm:ss}";
+                UpdateMainChapterToggleState(updated);
                 SectionContentLoaded?.Invoke(this, updated);
             }
 
             UpdateOutlineNodeMetrics(updated.Id, updated.WordCount, updated.CompletionStatus);
+            await RefreshSectionCitationsAndBibliographyAsync(preview.WorkspaceId);
             await LoadSavedDraftsAsync(preview.WorkspaceId);
+            await RefreshIntegrityDashboardAsync();
+            // Clear applied prose preview while keeping any unapproved diagram proposals visible for review
+            DraftBlockReviewItems.Clear();
+            OnPropertyChanged(nameof(HasDraftBlockReviewItems));
+            if (ProposedDiagramReviewItems.All(d => d.IsInserted || d.IsRejected))
+            {
+                CurrentAiPreview = null;
+                HasCurrentAiPreview = false;
+            }
             _notifications.ShowSuccess("Draft applied", $"Applied AI draft to \"{preview.SectionHeading}\" (0 extra credits used).");
         }
         catch (Exception ex)
         {
             _notifications.ShowWarning("Could not apply preview", ex.Message);
+        }
+        }
+        finally
+        {
+            _isApplyingPreview = false;
         }
     }
 }

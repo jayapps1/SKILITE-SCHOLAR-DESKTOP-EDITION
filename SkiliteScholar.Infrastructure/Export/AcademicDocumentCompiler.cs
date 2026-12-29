@@ -30,7 +30,9 @@ public sealed partial class AcademicDocumentCompiler(
     ICitationFormattingEngine citationFormatter,
     IUnifiedReferenceLibraryService referenceLibrary,
     IManuscriptReviewService manuscriptReview,
-    TimeProvider timeProvider) : IAcademicDocumentCompiler
+    TimeProvider timeProvider,
+    SkiliteScholar.Application.Sources.IBibliographicIdentityService? identityService = null,
+    SkiliteScholar.Application.Abstractions.Caching.IMemoryCacheService? memoryCache = null) : IAcademicDocumentCompiler
 {
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
 
@@ -65,21 +67,32 @@ public sealed partial class AcademicDocumentCompiler(
             .FirstOrDefaultAsync(t => t.WorkspaceId == request.WorkspaceId && t.Status == TemplateStatus.Active, ct)
             .ConfigureAwait(false);
 
+        var starter = await db.ResearchStarters
+            .AsNoTracking()
+            .Include(s => s.CustomFields)
+            .FirstOrDefaultAsync(s => s.WorkspaceId == request.WorkspaceId, ct)
+            .ConfigureAwait(false);
+
         var effectiveStyle = request.CitationStyleOverride ?? doc.CitationStyle;
 
         var allActiveSections = DocumentHierarchyHelper.OrderHierarchically(
             doc.Sections.Where(s => !s.IsArchivedByTemplateSync));
 
-        // Resolve requested export scope (preserving hierarchical parent-before-child order, no duplicates)
+        // Resolve requested export scope (preserving canonical complete-document DFS reading order even for non-consecutive subsets)
         var (scopedSections, scopeDescription) = ResolveScopeSections(allActiveSections, request);
-        scopedSections = DocumentHierarchyHelper.OrderHierarchically(scopedSections);
+        var canonicalIndex = allActiveSections.Select((s, idx) => (s.Id, idx)).ToDictionary(x => x.Id, x => x.idx);
+        scopedSections = scopedSections
+            .OrderBy(s => canonicalIndex.TryGetValue(s.Id, out var i) ? i : int.MaxValue)
+            .ToList();
         var scopedSectionIds = scopedSections.Select(s => s.Id).ToHashSet();
 
         var includeCover = request.IncludeCoverPage ?? (request.Scope == ExportScopeKind.CompleteProject && profile.IncludeCoverPage);
         var includeToc = request.IncludeTableOfContents ?? (request.Scope == ExportScopeKind.CompleteProject && profile.IncludeTableOfContents);
         var includeLof = request.IncludeListOfFigures ?? (request.Scope == ExportScopeKind.CompleteProject && profile.IncludeListOfFigures);
         var includeLot = request.IncludeListOfTables ?? (request.Scope == ExportScopeKind.CompleteProject && profile.IncludeListOfTables);
-        var includeRefs = request.IncludeReferences ?? profile.IncludeReferences;
+        var includeRefs = request.BibliographyPolicy == BibliographyInclusionPolicy.ExcludeBibliography
+            ? false
+            : request.IncludeReferences ?? (request.Scope == ExportScopeKind.ReferencesOnly || profile.IncludeReferences);
         var includeAppendices = request.IncludeAppendices ?? (request.Scope == ExportScopeKind.CompleteProject && profile.IncludeAppendices);
         var includeWatermark = request.IncludeDraftWatermark ?? profile.IncludeDraftWatermark;
 
@@ -112,9 +125,14 @@ public sealed partial class AcademicDocumentCompiler(
                 var normParent = NormalizeForHeadingMatch(parent.PlainTextSnapshot);
                 var normChildTitle = NormalizeForHeadingMatch(s.Title);
                 var normChildNum = NormalizeForHeadingMatch(s.DisplayNumber);
-                if (!string.IsNullOrWhiteSpace(normChildTitle) &&
-                    normParent.Contains(normChildTitle, StringComparison.OrdinalIgnoreCase) &&
-                    (string.IsNullOrWhiteSpace(normChildNum) || normParent.Contains(normChildNum, StringComparison.OrdinalIgnoreCase)))
+                var hasMatchingTitle = !string.IsNullOrWhiteSpace(normChildTitle)
+                    && normParent.Contains(normChildTitle, StringComparison.OrdinalIgnoreCase);
+                var hasMatchingNumber = !string.IsNullOrWhiteSpace(normChildNum)
+                    && parent.PlainTextSnapshot
+                        .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+                        .Any(line => line.TrimStart().StartsWith(s.DisplayNumber.Trim(), StringComparison.OrdinalIgnoreCase));
+                if ((hasMatchingTitle && (string.IsNullOrWhiteSpace(normChildNum) || normParent.Contains(normChildNum, StringComparison.OrdinalIgnoreCase)))
+                    || hasMatchingNumber)
                 {
                     return false;
                 }
@@ -182,29 +200,28 @@ public sealed partial class AcademicDocumentCompiler(
         // - scopedVisiblyCitedAnchorIds (across scopedSections) drives the exported bibliography so ghost anchors never leak!
         static HashSet<Guid> CollectCitedAnchors(IEnumerable<List<StructuredBlock>> blockLists)
         {
-            var set = new HashSet<Guid>();
-            foreach (var secBlocks in blockLists)
-            {
-                foreach (var blk in secBlocks)
-                {
-                    if (blk.Runs is { Count: > 0 })
-                    {
-                        foreach (var r in blk.Runs)
-                            if (r.CitationAnchorId.HasValue) set.Add(r.CitationAnchorId.Value);
-                    }
-                    if (blk.ListItems is { Count: > 0 })
-                    {
-                        foreach (var item in blk.ListItems)
-                            foreach (var r in item)
-                                if (r.CitationAnchorId.HasValue) set.Add(r.CitationAnchorId.Value);
-                    }
-                }
-            }
+            var set = StructuredContentTraversal.EnumerateRuns(blockLists.SelectMany(b => b))
+                .Where(r => r.CitationAnchorId.HasValue).Select(r => r.CitationAnchorId!.Value).ToHashSet();
             return set;
         }
 
-        var allRawBlocksBySectionId = allActiveSections.ToDictionary(s => s.Id, s => DeserializeBlocks(s.StructuredContentJson));
+        var allRawBlocksBySectionId = allActiveSections.ToDictionary(section => section.Id, section =>
+            AcademicTableObjectNumbering.BindIdentities(DeserializeBlocks(section.StructuredContentJson),
+                allTables.Where(t => t.ResearchDocumentSectionId == section.Id).Select(t =>
+                    new AcademicTableIdentity(t.Id, t.Caption, t.Headers, t.Rows)).ToArray()));
+        var completeTableLabels = AcademicTableObjectNumbering.Assign(allActiveSections.Select(section =>
+        {
+            var inlineIds = allRawBlocksBySectionId[section.Id].Where(b => b.BlockType == "table" && b.TableAnchorId.HasValue)
+                .Select(b => b.TableAnchorId!.Value);
+            var remaining = allTables.Where(t => t.ResearchDocumentSectionId == section.Id).OrderBy(t => t.PositionOrder).Select(t => t.Id);
+            return new AcademicTableNumberingSection(section.Id, section.ParentSectionId, section.DisplayNumber, inlineIds.Concat(remaining).Distinct().ToArray());
+        }).ToArray(), request.TableNumberingMode);
+        scopedTables = scopedTables.Select(table => table with { FormattedLabel = completeTableLabels.GetValueOrDefault(table.TableAnchorId, table.FormattedLabel) }).ToList();
         var rawBlocksBySectionId = scopedSections.ToDictionary(s => s.Id, s => allRawBlocksBySectionId[s.Id]);
+        var sectionsWithStructuredBlocks = allRawBlocksBySectionId
+            .Where(kv => kv.Value.Count > 0 || allActiveSections.Any(s => s.Id == kv.Key && s.LastSavedUtc.HasValue))
+            .Select(kv => kv.Key)
+            .ToHashSet();
         var allDocVisiblyCitedAnchorIds = CollectCitedAnchors(allRawBlocksBySectionId.Values);
         var visiblyCitedAnchorIds = CollectCitedAnchors(rawBlocksBySectionId.Values);
 
@@ -220,10 +237,16 @@ public sealed partial class AcademicDocumentCompiler(
             .Where(k => !string.IsNullOrWhiteSpace(k))
             .ToHashSet(StringComparer.Ordinal);
 
-        // Compute complete-document numeric numbering map (first-appearance order in TRUE hierarchical order)
+        // Compute complete-document numeric numbering map (first-appearance order in TRUE hierarchical order).
+        // Phase 7B.5D: Any section that has authored structured blocks MUST visibly reference an anchor
+        // (or its CitationGroupKey co-member) for that anchor to be counted — preventing ghost-anchor leaks
+        // even when a section has 0 remaining citations. Empty legacy sections retain DB-anchor compatibility.
         var secOrderMap = allActiveSections.Select((s, i) => (s.Id, i)).ToDictionary(x => x.Id, x => x.i);
         var completeOrderedRefIds = allDocAnchors
-            .Where(a => a.ReferenceId.HasValue && (allDocVisiblyCitedAnchorIds.Count == 0 || allDocVisiblyCitedAnchorIds.Contains(a.Id) || allDocVisiblyCitedGroupKeys.Contains(a.CitationGroupKey)))
+            .Where(a => a.ReferenceId.HasValue &&
+                        (!sectionsWithStructuredBlocks.Contains(a.ResearchDocumentSectionId) ||
+                         allDocVisiblyCitedAnchorIds.Contains(a.Id) ||
+                         allDocVisiblyCitedGroupKeys.Contains(a.CitationGroupKey)))
             .OrderBy(a => secOrderMap.TryGetValue(a.ResearchDocumentSectionId, out var o) ? o : int.MaxValue)
             .ThenBy(a => a.PositionOrder)
             .ThenBy(a => a.CreatedUtc)
@@ -236,7 +259,9 @@ public sealed partial class AcademicDocumentCompiler(
 
         var scopedAnchors = allDocAnchors
             .Where(a => scopedSectionIds.Contains(a.ResearchDocumentSectionId) &&
-                        (visiblyCitedAnchorIds.Count == 0 || visiblyCitedAnchorIds.Contains(a.Id) || visiblyCitedGroupKeys.Contains(a.CitationGroupKey)))
+                        (!sectionsWithStructuredBlocks.Contains(a.ResearchDocumentSectionId) ||
+                         visiblyCitedAnchorIds.Contains(a.Id) ||
+                         visiblyCitedGroupKeys.Contains(a.CitationGroupKey)))
             .OrderBy(a => secOrderMap.TryGetValue(a.ResearchDocumentSectionId, out var o) ? o : int.MaxValue)
             .ThenBy(a => a.PositionOrder)
             .ThenBy(a => a.CreatedUtc)
@@ -248,35 +273,59 @@ public sealed partial class AcademicDocumentCompiler(
             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
 
         var scopedRefIds = scopedAnchors.Where(a => a.ReferenceId.HasValue).Select(a => a.ReferenceId!.Value).Distinct().ToList();
-        var activeNumberMap = request.CitationPolicy == PartialExportCitationPolicy.RenumberWithinSelection
+        var activeNumberMap = request.CitationPolicy == PartialExportCitationPolicy.RenumberWithinSelection && request.Scope != ExportScopeKind.ReferencesOnly
             ? scopedRefIds.Select((id, idx) => (id, idx + 1)).ToDictionary(x => x.id, x => x.Item2)
             : completeNumberMap;
 
-        var citedRefs = scopedRefIds
-            .Where(refById.ContainsKey)
-            .Select(id => refById[id])
-            .ToList();
-        var yearSuffixMap = effectiveStyle is CitationStyleOption.APA or CitationStyleOption.Harvard or CitationStyleOption.Chicago
-            ? citationFormatter.ComputeAuthorYearDisambiguationSuffixes(citedRefs)
-            : (IReadOnlyDictionary<Guid, string>)new Dictionary<Guid, string>();
-
-        var bibliography = new List<CompiledBibliographyEntry>();
-        foreach (var refId in scopedRefIds)
+        // Apply explicit BibliographyInclusionPolicy (never silently leaking uncited or ghost references)
+        List<WorkspaceReferenceDto> citedRefs;
+        if (request.BibliographyPolicy == BibliographyInclusionPolicy.ExcludeBibliography || !includeRefs)
         {
-            if (!refById.TryGetValue(refId, out var wRef)) continue;
-            var num = activeNumberMap.TryGetValue(refId, out var n) ? n : bibliography.Count + 1;
-            yearSuffixMap.TryGetValue(refId, out var suffix);
-            var formatted = citationFormatter.FormatBibliographyEntry(effectiveStyle, wRef, num, suffix);
-            bibliography.Add(new CompiledBibliographyEntry(refId, num, formatted, $"[{num}]"));
+            citedRefs = [];
         }
-
-        if (effectiveStyle is CitationStyleOption.APA or CitationStyleOption.Harvard or CitationStyleOption.Chicago or CitationStyleOption.MLA)
+        else if (request.Scope == ExportScopeKind.ReferencesOnly || request.BibliographyPolicy == BibliographyInclusionPolicy.CitedInCompleteDocument)
         {
-            bibliography = bibliography.OrderBy(b => b.FormattedReference, StringComparer.OrdinalIgnoreCase).ToList();
+            citedRefs = completeOrderedRefIds.Where(refById.ContainsKey).Select(id => refById[id]).ToList();
+            if (request.BibliographyPolicy == BibliographyInclusionPolicy.IncludeUncitedLibraryReferences)
+            {
+                var existingSet = citedRefs.Select(r => r.Id).ToHashSet();
+                foreach (var libRef in allWorkspaceRefs.Where(r => r.ActiveInReportCitations && !existingSet.Contains(r.Id)))
+                {
+                    citedRefs.Add(libRef);
+                }
+            }
+        }
+        else if (request.BibliographyPolicy == BibliographyInclusionPolicy.IncludeUncitedLibraryReferences)
+        {
+            citedRefs = scopedRefIds.Where(refById.ContainsKey).Select(id => refById[id]).ToList();
+            var existingSet = citedRefs.Select(r => r.Id).ToHashSet();
+            foreach (var libRef in allWorkspaceRefs.Where(r => r.ActiveInReportCitations && !existingSet.Contains(r.Id)))
+            {
+                citedRefs.Add(libRef);
+            }
         }
         else
         {
-            bibliography = bibliography.OrderBy(b => b.DisplayOrder).ToList();
+            citedRefs = scopedRefIds.Where(refById.ContainsKey).Select(id => refById[id]).ToList();
+        }
+
+        var yearSuffixMap = CitationStyleCatalog.UsesAuthorYearDisambiguation(effectiveStyle)
+            ? citationFormatter.ComputeAuthorYearDisambiguationSuffixes(citedRefs)
+            : (IReadOnlyDictionary<Guid, string>)new Dictionary<Guid, string>();
+
+        var isNumericStyle = CitationStyleCatalog.IsNumericStyle(effectiveStyle);
+        var orderedRefsForBib = isNumericStyle
+            ? citedRefs.OrderBy(r => activeNumberMap.TryGetValue(r.Id, out var n) ? n : int.MaxValue).ThenBy(r => r.Title, StringComparer.OrdinalIgnoreCase).ToList()
+            : citedRefs.OrderBy(r => citationFormatter.BuildBibliographySortKey(effectiveStyle, r), StringComparer.Ordinal).ToList();
+
+        var bibliography = new List<CompiledBibliographyEntry>(orderedRefsForBib.Count);
+        foreach (var wRef in orderedRefsForBib)
+        {
+            var num = activeNumberMap.TryGetValue(wRef.Id, out var n) ? n : bibliography.Count + 1;
+            yearSuffixMap.TryGetValue(wRef.Id, out var suffix);
+            var formatted = citationFormatter.FormatBibliographyEntry(effectiveStyle, wRef, num, suffix);
+            var runs = citationFormatter.FormatBibliographyEntryRuns(effectiveStyle, wRef, num, suffix);
+            bibliography.Add(new CompiledBibliographyEntry(wRef.Id, num, formatted, $"[{num}]", runs));
         }
 
         // Build compiled section items with live citation policy, full citation group preservation,
@@ -323,15 +372,15 @@ public sealed partial class AcademicDocumentCompiler(
                 StartPageNumber: 0));
         }
 
-        // Pre-Export Validation (integrates ManuscriptReviewService + export-specific checks)
+        // Pre-Export Validation (integrates ManuscriptReviewService + institutional template compliance + decision governance + hierarchy integrity)
         var validation = await BuildValidationReportAsync(
-            request, profile, includeCover, compiledSections, scopedFigures, scopedTables, scopedAnchors, refById, ct)
+            request, profile, doc.Title, activeTemplate, starter, includeCover, includeRefs, includeWatermark, allActiveSections, compiledSections, scopedFigures, scopedTables, scopedAnchors, bibliography, refById, ct)
             .ConfigureAwait(false);
 
         // Deterministic Two-Pass Academic Pagination
         var (pages, tocEntries, finalFigures, finalTables, finalSections) = PaginateDocument(
             profile, request, includeCover, includeToc, includeLof, includeLot, includeRefs, includeWatermark,
-            compiledSections, scopedFigures, scopedTables, bibliography);
+            compiledSections, scopedFigures, scopedTables, bibliography, completeTableLabels);
 
         var docRevision = Math.Max(1, doc.Sections.Sum(s => s.ConcurrencyVersion));
 
@@ -378,7 +427,7 @@ public sealed partial class AcademicDocumentCompiler(
                 CollectDescendants(allSections, root.Id, list);
             }
             var label = string.IsNullOrWhiteSpace(root.DisplayNumber) ? root.Title : $"{root.DisplayNumber} {root.Title}";
-            return (list.OrderBy(s => s.DisplayOrder).ToList(), $"Section: {label}");
+            return (DocumentHierarchyHelper.OrderHierarchically(list), $"Section: {label}");
         }
 
         if (request.Scope == ExportScopeKind.IndividualChapter && request.TargetSectionId.HasValue)
@@ -388,11 +437,20 @@ public sealed partial class AcademicDocumentCompiler(
             var list = new List<ResearchDocumentSection> { root };
             CollectDescendants(allSections, root.Id, list);
             var label = string.IsNullOrWhiteSpace(root.DisplayNumber) ? root.Title : $"{root.DisplayNumber} {root.Title}";
-            return (list.OrderBy(s => s.DisplayOrder).ToList(), $"Chapter: {label}");
+            return (DocumentHierarchyHelper.OrderHierarchically(list), $"Chapter: {label}");
         }
 
-        if (request.Scope == ExportScopeKind.SelectedChapters && request.SelectedChapterIds is { Count: > 0 })
+        if (request.Scope == ExportScopeKind.ReferencesOnly)
         {
+            return ([], "References Only");
+        }
+
+        if (request.Scope == ExportScopeKind.SelectedChapters)
+        {
+            if (request.SelectedChapterIds is not { Count: > 0 })
+            {
+                return ([], "Selected Chapters (None Selected)");
+            }
             var set = new HashSet<Guid>();
             var list = new List<ResearchDocumentSection>();
             foreach (var chId in request.SelectedChapterIds)
@@ -407,7 +465,31 @@ public sealed partial class AcademicDocumentCompiler(
                     if (set.Add(d.Id)) list.Add(d);
                 }
             }
-            return (list.OrderBy(s => s.DisplayOrder).ToList(), $"Selected Chapters ({request.SelectedChapterIds.Count})");
+            return (DocumentHierarchyHelper.OrderHierarchically(list), $"Selected Chapters ({request.SelectedChapterIds.Count})");
+        }
+
+        if (request.Scope == ExportScopeKind.SelectedSections)
+        {
+            if (request.SelectedSectionIds is not { Count: > 0 })
+            {
+                return ([], "Selected Content (None Selected)");
+            }
+            // Preserve canonical reading order from allSections while deduplicating overlapping parent+descendant selections.
+            var selectedSet = new HashSet<Guid>();
+            foreach (var secId in request.SelectedSectionIds)
+            {
+                var target = allSections.FirstOrDefault(s => s.Id == secId);
+                if (target is null) continue;
+                selectedSet.Add(target.Id);
+                if (request.IncludeSubsections)
+                {
+                    var desc = new List<ResearchDocumentSection>();
+                    CollectDescendants(allSections, target.Id, desc);
+                    foreach (var d in desc) selectedSet.Add(d.Id);
+                }
+            }
+            var orderedSelection = allSections.Where(s => selectedSet.Contains(s.Id)).ToList();
+            return (orderedSelection, $"Selected Content ({orderedSelection.Count} section(s))");
         }
 
         return (allSections, "Complete Academic Project");
@@ -434,29 +516,157 @@ public sealed partial class AcademicDocumentCompiler(
     private async Task<ExportValidationReportDto> BuildValidationReportAsync(
         ExportCompilationRequest request,
         DocumentExportProfileDto profile,
+        string documentTitle,
+        Domain.Templates.ResearchTemplate? activeTemplate,
+        Domain.ResearchStarter.ResearchStarter? starter,
         bool includeCover,
+        bool includeRefs,
+        bool includeWatermark,
+        List<ResearchDocumentSection> allActiveSections,
         List<CompiledSectionItem> sections,
         List<CompiledFigureItem> figures,
         List<CompiledTableItem> tables,
         List<DocumentCitationAnchor> scopedAnchors,
+        List<CompiledBibliographyEntry> bibliography,
         Dictionary<Guid, WorkspaceReferenceDto> refById,
         CancellationToken ct)
     {
         var issues = new List<ExportValidationIssueDto>();
 
-        if (sections.Count == 0)
+        var hierarchyReport = DocumentHierarchyHelper.ValidateHierarchy(allActiveSections);
+        foreach (var hIssue in hierarchyReport.Issues)
         {
-            issues.Add(new("EXP_NO_SECTIONS", "Document Structure", "No document sections matched the selected export scope.", null, IsBlockingError: true, "Select a valid chapter, section, or complete project scope."));
+            issues.Add(new(
+                hIssue.Code,
+                "Document Hierarchy",
+                hIssue.Message,
+                hIssue.SectionTitle,
+                IsBlockingError: false,
+                "Review section hierarchy in Structure & Section Editor or run Document Recovery."));
+        }
+
+        var isEmptySelection = sections.Count == 0 && !includeCover && !(includeRefs && (request.Scope == ExportScopeKind.ReferencesOnly || bibliography.Count > 0));
+        if (request.Scope == ExportScopeKind.ReferencesOnly && bibliography.Count == 0)
+        {
+            issues.Add(new("EXP_NO_REFERENCES", "Bibliography", "No references matched the selected bibliography policy for References Only export.", null, IsBlockingError: true, "Cite at least one reference or select 'Include Uncited Library References'."));
+        }
+        else if (isEmptySelection)
+        {
+            var code = request.Scope is ExportScopeKind.SelectedChapters or ExportScopeKind.SelectedSections
+                ? "EXP_EMPTY_SELECTION"
+                : "EXP_NO_SECTIONS";
+            issues.Add(new(code, "Document Structure", "No document sections or components matched the selected export scope.", null, IsBlockingError: true, "Select at least one chapter, section, front-matter component, or References Only."));
         }
 
         if (includeCover)
         {
             if (string.IsNullOrWhiteSpace(profile.ResearchTitle))
                 issues.Add(new("EXP_COVER_TITLE", "Cover Page", "Cover page Research Title is empty.", "Cover Page", false, "Set the Research Title in the Cover Page Designer."));
+            else if (!string.IsNullOrWhiteSpace(documentTitle)
+                     && !string.Equals(profile.ResearchTitle.Trim(), documentTitle.Trim(), StringComparison.OrdinalIgnoreCase))
+                issues.Add(new("EXP_COVER_TITLE_MISMATCH", "Cover Page", $"Cover page title (\"{profile.ResearchTitle.Trim()}\") differs from manuscript title (\"{documentTitle.Trim()}\").", "Cover Page", false, "Align Cover Page Research Title with the manuscript title before submission."));
+
             if (string.IsNullOrWhiteSpace(profile.InstitutionName))
                 issues.Add(new("EXP_COVER_INST", "Cover Page", "Cover page Institution Name is empty.", "Cover Page", false, "Set your Institution Name in the Cover Page Designer."));
             if (string.IsNullOrWhiteSpace(profile.StudentName))
                 issues.Add(new("EXP_COVER_STUDENT", "Cover Page", "Cover page Student Name is empty.", "Cover Page", false, "Set the Student Name in the Cover Page Designer."));
+
+            if (!string.IsNullOrWhiteSpace(profile.InstitutionLogoRelativePath) && !File.Exists(profile.InstitutionLogoRelativePath))
+            {
+                issues.Add(new("EXP_COVER_LOGO_MISSING", "Cover Page", $"Configured institution logo file was not found: {profile.InstitutionLogoRelativePath}.", "Cover Page", false, "Re-select the institution logo image in Cover Page Designer or clear the logo path."));
+            }
+        }
+
+        // Phase 7D: Warn on empty enabled preliminary pages and active Draft Watermark on complete-project submission exports
+        if (request.Scope == ExportScopeKind.CompleteProject)
+        {
+            void CheckPrelim(bool enabled, string text, string pageName)
+            {
+                if (enabled && string.IsNullOrWhiteSpace(text))
+                {
+                    issues.Add(new("EXP_EMPTY_PRELIM_PAGE", "Preliminary Pages", $"{pageName} is enabled in Export Profile but has no content (it will be omitted from export).", pageName, false, $"Add {pageName} content in Export & Cover Designer or disable it if not required by your institution."));
+                }
+            }
+            CheckPrelim(profile.IncludeAbstract, profile.AbstractText, "Abstract");
+            CheckPrelim(profile.IncludeDeclaration, profile.DeclarationText, "Declaration");
+            CheckPrelim(profile.IncludeCertification, profile.CertificationText, "Certification");
+            CheckPrelim(profile.IncludeDedication, profile.DedicationText, "Dedication");
+            CheckPrelim(profile.IncludeAcknowledgements, profile.AcknowledgementsText, "Acknowledgements");
+
+            if (includeWatermark)
+            {
+                issues.Add(new("EXP_DRAFT_WATERMARK_ACTIVE", "Submission Readiness", "Draft watermark is enabled on a Complete Project export.", "Export Settings", false, "Disable 'Include Draft Watermark' before final institutional submission."));
+            }
+        }
+
+        // Phase 7D: Institutional Template Formatting & Required-Section Compliance (non-blocking advisories preserving explicit researcher overrides)
+        if (activeTemplate is not null)
+        {
+            var fmt = activeTemplate.Formatting;
+            if (!string.IsNullOrWhiteSpace(fmt.FontFamily)
+                && !string.Equals(AcademicFontNormalizer.Normalize(profile.FontFamily), AcademicFontNormalizer.Normalize(fmt.FontFamily), StringComparison.OrdinalIgnoreCase))
+            {
+                issues.Add(new("EXP_TEMPLATE_FONT_DEVIATION", "Institutional Template Compliance",
+                    $"Export profile font \"{profile.FontFamily}\" differs from active institutional template font \"{fmt.FontFamily}\".",
+                    "Formatting", false, $"Switch font to \"{fmt.FontFamily}\" or confirm this intentional override."));
+            }
+            if (Math.Abs(profile.BodyFontSizePt - fmt.BodyFontSizePt) > 0.25)
+            {
+                issues.Add(new("EXP_TEMPLATE_FONTSIZE_DEVIATION", "Institutional Template Compliance",
+                    $"Body font size ({profile.BodyFontSizePt:0.#} pt) differs from active template requirement ({fmt.BodyFontSizePt:0.#} pt).",
+                    "Formatting", false, $"Set body font size to {fmt.BodyFontSizePt:0.#} pt to match your institutional template."));
+            }
+            if (Math.Abs(profile.LineSpacing - fmt.LineSpacing) > 0.05)
+            {
+                issues.Add(new("EXP_TEMPLATE_LINESPACING_DEVIATION", "Institutional Template Compliance",
+                    $"Line spacing ({profile.LineSpacing:0.##}) differs from active template requirement ({fmt.LineSpacing:0.##}).",
+                    "Formatting", false, $"Set line spacing to {fmt.LineSpacing:0.##} to match your institutional template."));
+            }
+
+            var expectedTopIn = fmt.MarginTopCm / 2.54;
+            var expectedBottomIn = fmt.MarginBottomCm / 2.54;
+            var expectedLeftIn = fmt.MarginLeftCm / 2.54;
+            var expectedRightIn = fmt.MarginRightCm / 2.54;
+            if (Math.Abs(profile.MarginTopInches - expectedTopIn) > 0.08
+                || Math.Abs(profile.MarginBottomInches - expectedBottomIn) > 0.08
+                || Math.Abs(profile.MarginLeftInches - expectedLeftIn) > 0.08
+                || Math.Abs(profile.MarginRightInches - expectedRightIn) > 0.08)
+            {
+                issues.Add(new("EXP_TEMPLATE_MARGIN_DEVIATION", "Institutional Template Compliance",
+                    $"Export margins (T:{profile.MarginTopInches:0.##}\", B:{profile.MarginBottomInches:0.##}\", L:{profile.MarginLeftInches:0.##}\", R:{profile.MarginRightInches:0.##}\") differ from active template margins (T:{expectedTopIn:0.##}\", B:{expectedBottomIn:0.##}\", L:{expectedLeftIn:0.##}\", R:{expectedRightIn:0.##}\").",
+                    "Formatting", false, "Apply the active institutional template margins or confirm your manual override."));
+            }
+
+            var expectedPaper = fmt.PageSize == PageSizeOption.Letter ? PaperSizeKind.Letter : PaperSizeKind.A4;
+            if (profile.PaperSize != expectedPaper)
+            {
+                issues.Add(new("EXP_TEMPLATE_PAPER_DEVIATION", "Institutional Template Compliance",
+                    $"Paper size ({profile.PaperSize}) differs from active template paper size ({expectedPaper}).",
+                    "Formatting", false, $"Set paper size to {expectedPaper} to match your institutional template."));
+            }
+
+            var expectedOrientation = fmt.PageOrientation == PageOrientationOption.Landscape ? PageOrientationKind.Landscape : PageOrientationKind.Portrait;
+            if (profile.Orientation != expectedOrientation)
+            {
+                issues.Add(new("EXP_TEMPLATE_ORIENTATION_DEVIATION", "Institutional Template Compliance",
+                    $"Page orientation ({profile.Orientation}) differs from active template orientation ({expectedOrientation}).",
+                    "Formatting", false, $"Set orientation to {expectedOrientation}."));
+            }
+
+            if (request.Scope == ExportScopeKind.CompleteProject && activeTemplate.Sections.Count > 0)
+            {
+                var presentTemplateIds = allActiveSections.Where(s => s.TemplateSectionId.HasValue).Select(s => s.TemplateSectionId!.Value).ToHashSet();
+                var presentTitles = allActiveSections.Select(s => s.Title.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                foreach (var reqSec in activeTemplate.Sections.Where(ts => !ts.IsOptional).OrderBy(ts => ts.DisplayOrder))
+                {
+                    if (!presentTemplateIds.Contains(reqSec.Id) && !presentTitles.Contains(reqSec.Title.Trim()))
+                    {
+                        issues.Add(new("EXP_TEMPLATE_MISSING_SECTION", "Institutional Template Compliance",
+                            $"Required institutional template section \"{reqSec.Title}\" is missing from the manuscript.",
+                            reqSec.Title, false, "Synchronize the manuscript with the active institutional template in Template Manager or Research Writer."));
+                    }
+                }
+            }
         }
 
         // Check figures for missing PNG files or empty captions
@@ -485,7 +695,7 @@ public sealed partial class AcademicDocumentCompiler(
             }
         }
 
-        // Check for unresolved internal evidence markers ([E1], [E2], etc.) in manuscript sections
+        // Check for unresolved internal evidence markers ([E1], [E2], etc.) and incomplete/truncated content (Phase 7B.6B)
         foreach (var sec in sections)
         {
             var unresolved = ManuscriptSanitizationAndCitationResolver.FindUnresolvedEvidenceMarkers(sec.Blocks);
@@ -499,6 +709,32 @@ public sealed partial class AcademicDocumentCompiler(
                     sec.FullHeading,
                     IsBlockingError: false,
                     "Open Research Writer and replace or re-link these evidence markers with verified citations before final submission."));
+            }
+
+            var incompleteFindings = AcademicCompletenessAnalyzer.AssessStructuredBlocks(sec.Blocks, sec.FullHeading);
+            foreach (var inc in incompleteFindings.Where(f => f.IsCritical))
+            {
+                issues.Add(new(
+                    "EXP_INCOMPLETE_CONTENT",
+                    "Incomplete Content",
+                    $"Section \"{inc.SectionOrSubheading}\" appears to end abruptly: {inc.Reason}",
+                    sec.FullHeading,
+                    IsBlockingError: false,
+                    "Open this section in Research Writer and use Continue Writing or finish the sentence before academic submission."));
+            }
+
+            var secTableCount = tables.Count(t => t.SectionId == sec.SectionId);
+            var secFigCount = figures.Count(f => f.SectionId == sec.SectionId);
+            var missingArts = AcademicQualityAnalyzer.DetectMissingArtefacts(sec.Blocks, sec.FullHeading, secTableCount, secFigCount);
+            foreach (var ma in missingArts)
+            {
+                issues.Add(new(
+                    "EXP_MISSING_ARTEFACT",
+                    "Missing Structured Content",
+                    $"Section \"{sec.FullHeading}\": {ma.Reason}",
+                    sec.FullHeading,
+                    IsBlockingError: false,
+                    ma.SuggestedAction));
             }
         }
 
@@ -515,14 +751,139 @@ public sealed partial class AcademicDocumentCompiler(
             }
         }
 
-        // Integrate existing deterministic ManuscriptReviewService findings
+        foreach (var reference in bibliography.Select(entry => entry.ReferenceId).Distinct()
+            .Where(refById.ContainsKey).Select(id => refById[id]))
+        {
+            var cached = CachedPublicationEvidence.Read(memoryCache, reference, currentUser.ResearcherId, timeProvider.GetUtcNow());
+            if (cached is not null && identityService is not null)
+            {
+                var candidate = cached.Candidate;
+                var validation = identityService.ValidatePublicationDoiIdentity(new(reference.Title,
+                    reference.Authors.Select(a => new ReferenceAuthorInput(a.DisplayName, a.FamilyName, a.GivenName)).ToArray(),
+                    reference.PublicationYear, reference.JournalOrConference, reference.Publisher, reference.Doi, reference.SourceType),
+                    new(candidate.Title, candidate.Authors, candidate.PublicationYear, candidate.JournalOrConference,
+                        candidate.Publisher, candidate.Doi, candidate.SourceType));
+                if (validation.IsIdentityConflict)
+                    issues.Add(new("EXP_PUBLICATION_IDENTITY_CONFLICT", "Publication Identity",
+                        $"The DOI for \"{reference.Title}\" conflicts with recent {cached.Provider} evidence.", null, true,
+                        "Open Citation Finder and compare this reference before exporting."));
+            }
+            if (identityService is not null)
+            {
+                var quality = identityService.AssessQuality(reference.Title,
+                    reference.Authors.Select(a => new ReferenceAuthorInput(a.DisplayName, a.FamilyName, a.GivenName)).ToArray(),
+                    reference.PublicationYear, reference.JournalOrConference, reference.Publisher, reference.Doi, reference.Url,
+                    reference.PageRange, reference.SourceType, new Dictionary<string, SkiliteScholar.Domain.Sources.MetadataFieldOrigin>());
+                if (quality.Issues.Any(issue => issue.Field == "title" && issue.Severity == "INVALID"))
+                    issues.Add(new("EXP_PUBLICATION_TITLE_REVIEW", "Publication Metadata", $"Review the publication title: {reference.Title}",
+                        null, false, "Open the reference and compare its title with publication evidence."));
+            }
+        }
+
+        var citationReferenceIds = scopedAnchors.Where(anchor => anchor.ReferenceId.HasValue).Select(anchor => anchor.ReferenceId!.Value).Distinct().ToArray();
+        if (citationReferenceIds.Length > 0)
+        {
+            await using var historyDb = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            var history = await historyDb.ReferenceMetadataRevisions.AsNoTracking().Where(revision => revision.WorkspaceId == request.WorkspaceId
+                && citationReferenceIds.Contains(revision.ReferenceId)).ToListAsync(ct).ConfigureAwait(false);
+            foreach (var section in sections)
+            {
+                var sectionRefs = scopedAnchors.Where(anchor => anchor.ResearchDocumentSectionId == section.SectionId && anchor.ReferenceId.HasValue)
+                    .Select(anchor => anchor.ReferenceId!.Value).ToHashSet();
+                foreach (var review in SkiliteScholar.Infrastructure.Citations.ReferenceMetadataNarrativeReview.Detect(section.Blocks,
+                    history.Where(revision => sectionRefs.Contains(revision.ReferenceId)), refById))
+                    issues.Add(new("EXP_NARRATIVE_METADATA_REVIEW", "Publication Attribution", review.Message, section.FullHeading, false,
+                        "Review this accepted passage against the corrected reference. Citation connections have been preserved."));
+            }
+        }
+
+        // Phase 7D: Deterministic Research Decision Governance & Cross-Section Consistency Preflight (0 AI credits, non-blocking)
+        if (starter is not null && sections.Count > 0)
+        {
+            IReadOnlyList<ResearchDecisionRecordDto>? persistedDecisions = null;
+            var decisionField = starter.CustomFields.FirstOrDefault(f =>
+                string.Equals(f.NormalizedName, ResearchDecisionGovernor.GovernedDecisionsStorageKey, StringComparison.OrdinalIgnoreCase));
+            if (decisionField is not null && !string.IsNullOrWhiteSpace(decisionField.SerializedValue))
+            {
+                try
+                {
+                    persistedDecisions = JsonSerializer.Deserialize<List<ResearchDecisionRecordDto>>(decisionField.SerializedValue, JsonOpts);
+                }
+                catch
+                {
+                    persistedDecisions = null;
+                }
+            }
+
+            var ext = new Application.ResearchStarter.ResearchStarterExtendedProfileDto(
+                BackgroundOfStudy: starter.BackgroundOfStudy,
+                StudyArea: starter.StudyArea,
+                TargetPopulation: starter.TargetPopulation,
+                ResearchMethodology: starter.ResearchMethodology,
+                DataCollectionMethods: starter.DataCollectionMethods,
+                SoftwareDevelopmentMethodology: starter.SoftwareDevelopmentMethodology,
+                TechnologyStack: starter.TechnologyStack,
+                SystemArchitecture: starter.SystemArchitecture,
+                ImplementationStatus: starter.ImplementationStatus,
+                ProjectInstitution: starter.ProjectInstitution,
+                GovernedDecisions: persistedDecisions);
+
+            var decisions = ResearchDecisionGovernor.ExtractEffectiveDecisions(request.WorkspaceId, ext);
+            var isSoftwareProject = ResearchDecisionGovernor.IsSoftwareEngineeringProject(
+                starter.ProjectType, starter.TechnologyStack, starter.SystemArchitecture,
+                starter.SoftwareDevelopmentMethodology, starter.FunctionalRequirementsSummary);
+
+            var sampleSizeInputs = new List<(string SectionHeading, AcademicSectionPurpose Purpose, string PlainText)>(sections.Count);
+            foreach (var sec in sections)
+            {
+                var purpose = AcademicContentPlanner.ClassifyPurpose(sec.Classification, sec.FullHeading, isSoftwareProject: isSoftwareProject);
+                var tableText = ResearchDecisionGovernor.ExtractTableCellsText(sec.Blocks);
+                var combinedText = string.IsNullOrWhiteSpace(tableText) ? sec.PlainText : $"{sec.PlainText}\n{tableText}";
+                sampleSizeInputs.Add((sec.FullHeading, purpose, combinedText));
+                var conflicts = ResearchDecisionGovernor.DetectDecisionConflicts(
+                    sec.FullHeading, purpose, combinedText, decisions, starter.ImplementationStatus, isDiagramSource: false, isSoftwareProject: isSoftwareProject);
+                foreach (var c in conflicts)
+                {
+                    issues.Add(new(c.Code, "Research Decision Governance", c.Reason, sec.FullHeading, IsBlockingError: false, c.SuggestedAction));
+                }
+            }
+
+            // Also scan saved DiagramArtifact Mermaid sources for decision conflicts (e.g., MySQL in ER diagram when PostgreSQL is approved)
+            await using (var diagDb = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false))
+            {
+                var savedDiagrams = await diagDb.DiagramArtifacts.AsNoTracking()
+                    .Where(d => d.WorkspaceId == request.WorkspaceId && d.SourceSyntax != null && d.SourceSyntax != "")
+                    .Select(d => new { d.Title, d.SourceSyntax })
+                    .ToListAsync(ct)
+                    .ConfigureAwait(false);
+                foreach (var diag in savedDiagrams)
+                {
+                    var diagConflicts = ResearchDecisionGovernor.DetectDecisionConflicts(
+                        $"Diagram: {diag.Title}", AcademicSectionPurpose.SystemDesignArchitecture, diag.SourceSyntax!, decisions, starter.ImplementationStatus, isDiagramSource: true, isSoftwareProject: isSoftwareProject);
+                    foreach (var c in diagConflicts)
+                    {
+                        issues.Add(new(c.Code, "Research Decision Governance", c.Reason, $"Diagram: {diag.Title}", IsBlockingError: false, c.SuggestedAction));
+                    }
+                }
+            }
+
+            foreach (var ssConflict in ResearchDecisionGovernor.DetectCrossSectionSampleSizeConflicts(sampleSizeInputs))
+            {
+                issues.Add(new(ssConflict.Code, "Cross-Chapter Consistency", ssConflict.Reason, ssConflict.SectionHeading, IsBlockingError: false, ssConflict.SuggestedAction));
+            }
+        }
+
+        // Integrate existing deterministic ManuscriptReviewService findings without silent truncation
         try
         {
             var review = await manuscriptReview.RunOfflineReviewAsync(request.WorkspaceId, ManuscriptReviewScope.FullManuscript, null, ct).ConfigureAwait(false);
-            foreach (var f in review.Findings.Where(x => x.Status == ReviewFindingStatus.Open).Take(25))
+            var existingKeys = new HashSet<string>(issues.Select(i => $"{i.Category}|{i.Message}"), StringComparer.Ordinal);
+            foreach (var f in review.Findings
+                         .Where(x => x.Status == ReviewFindingStatus.Open)
+                         .OrderBy(x => x.Severity))
             {
                 var isBlocking = f.Severity == ReviewSeverity.Error && f.Category.Contains("Broken", StringComparison.OrdinalIgnoreCase);
-                if (!issues.Any(i => i.Category == f.Category && i.Message == f.Explanation))
+                if (existingKeys.Add($"{f.Category}|{f.Explanation}"))
                 {
                     issues.Add(new($"REV_{f.Category.Replace(" ", "_").ToUpperInvariant()}", f.Category, f.Explanation, f.SectionHeading, isBlocking, f.RecommendedCorrection));
                 }
@@ -557,7 +918,8 @@ public sealed partial class AcademicDocumentCompiler(
         List<CompiledSectionItem> sections,
         List<CompiledFigureItem> figures,
         List<CompiledTableItem> tables,
-        List<CompiledBibliographyEntry> bibliography)
+        List<CompiledBibliographyEntry> bibliography,
+        IReadOnlyDictionary<Guid, string> tableLabels)
     {
         var (pageW, pageH) = GetPageDimensionsPt(profile.PaperSize, profile.Orientation == PageOrientationKind.Landscape);
         var usableH = pageH - (profile.MarginTopInches + profile.MarginBottomInches) * 72.0 - 48.0; // reserve header/footer
@@ -662,6 +1024,7 @@ public sealed partial class AcademicDocumentCompiler(
         var updatedSections = new List<CompiledSectionItem>();
         var updatedFigures = new List<CompiledFigureItem>();
         var updatedTables = new List<CompiledTableItem>();
+
         var tocEntries = new List<CompiledTocEntry>();
 
         var figBySec = figures.GroupBy(f => f.SectionId).ToDictionary(g => g.Key, g => g.ToList());
@@ -709,10 +1072,214 @@ public sealed partial class AcademicDocumentCompiler(
 
             updatedSections.Add(sec with { StartPageNumber = secStartArabic });
 
-            // Render structured prose and list blocks
+            // Helper that paginates both inline StructuredBlock tables and anchored DocumentTableAnchor tables
+            // using one authoritative dynamic multi-line row height layout calculation so multi-page tables
+            // repeat headers cleanly, wrap long cell text, and never clip or drop final rows.
+            void PaginateTableItem(CompiledTableItem tbl, bool trackInLot)
+            {
+                tbl = tbl with
+                {
+                    FormattedLabel = tableLabels.GetValueOrDefault(tbl.TableAnchorId, tbl.FormattedLabel),
+                    Caption = AcademicTableCaptionNormalizer.NormalizeTitle(tbl.Caption)
+                };
+                if (tbl.IsLandscapeRecommended && !curIsLandscape && curBlocks.Count > 0)
+                {
+                    FlushMainPage(nextLandscape: true);
+                }
+
+                var placedTbl = tbl with { PageNumber = arabicNum };
+                if (trackInLot)
+                {
+                    updatedTables.Add(placedTbl);
+                }
+
+                var effectiveW = tbl.IsLandscapeRecommended ? (pageH - (profile.MarginLeftInches + profile.MarginRightInches) * 72.0) : usableW;
+                var effectiveH = tbl.IsLandscapeRecommended ? (pageW - (profile.MarginTopInches + profile.MarginBottomInches) * 72.0 - 48.0) : usableH;
+                var colCount = Math.Max(1, tbl.Headers.Count);
+                var colW = Math.Max(40.0, effectiveW / colCount);
+                const double cellFontPt = 8.5;
+                const double cellLineH = 11.5;
+                var headerMaxLines = tbl.Headers.Count == 0 ? 1 : tbl.Headers.Max(h => EstimateTableCellLines(h, colW - 8.0, cellFontPt));
+                var headerHeightPt = Math.Max(22.0, headerMaxLines * cellLineH + 8.0);
+                var hasCaption = !string.IsNullOrWhiteSpace(tbl.FormattedLabel) || !string.IsNullOrWhiteSpace(tbl.Caption);
+                var captionAllowance = hasCaption ? 22.0 : 4.0;
+
+                // Precompute per-row heights matching PDF multi-line cell wrapping
+                var rowHeights = new List<double>(Math.Max(1, tbl.Rows.Count));
+                if (tbl.Rows.Count == 0)
+                {
+                    rowHeights.Add(20.0);
+                }
+                else
+                {
+                    foreach (var row in tbl.Rows)
+                    {
+                        var maxLines = 1;
+                        for (var c = 0; c < colCount; c++)
+                        {
+                            var val = c < row.Count ? row[c] : string.Empty;
+                            var lines = EstimateTableCellLines(val, colW - 8.0, cellFontPt);
+                            if (lines > maxLines) maxLines = lines;
+                        }
+                        // Cap single-row height at 85% of page height to prevent infinite pagination loops
+                        var h = Math.Min(effectiveH * 0.85, Math.Max(20.0, maxLines * cellLineH + 8.0));
+                        rowHeights.Add(h);
+                    }
+                }
+
+                var totalRows = rowHeights.Count;
+                var rowCursor = 0;
+
+                while (rowCursor < totalRows)
+                {
+                    var available = effectiveH - curY - headerHeightPt - captionAllowance - 12.0;
+                    if (available < rowHeights[rowCursor] && curBlocks.Count > 0)
+                    {
+                        FlushMainPage(tbl.IsLandscapeRecommended);
+                        available = effectiveH - headerHeightPt - captionAllowance - 12.0;
+                    }
+
+                    // Greedily pack as many complete rows as fit in the remaining vertical budget (always at least 1 row)
+                    var rowsThatFit = 0;
+                    var consumedRowsH = 0.0;
+                    while (rowCursor + rowsThatFit < totalRows)
+                    {
+                        var nextH = rowHeights[rowCursor + rowsThatFit];
+                        if (rowsThatFit > 0 && consumedRowsH + nextH > available)
+                        {
+                            break;
+                        }
+                        consumedRowsH += nextH;
+                        rowsThatFit++;
+                    }
+                    rowsThatFit = Math.Max(1, rowsThatFit);
+
+                    string captionPrefix;
+                    if (!string.IsNullOrWhiteSpace(tbl.FormattedLabel))
+                    {
+                        captionPrefix = rowCursor == 0
+                            ? $"{tbl.FormattedLabel}: {tbl.Caption}".TrimEnd(':', ' ')
+                            : $"{tbl.FormattedLabel} (continued): {tbl.Caption}".TrimEnd(':', ' ');
+                    }
+                    else if (!string.IsNullOrWhiteSpace(tbl.Caption))
+                    {
+                        captionPrefix = rowCursor == 0 ? tbl.Caption : $"{tbl.Caption} (continued)";
+                    }
+                    else
+                    {
+                        captionPrefix = string.Empty;
+                    }
+
+                    curBlocks.Add(new CompiledPageBlock(
+                        "table", captionPrefix, Bold: true, FontSizePt: profile.BodyFontSizePt - 1.0, SpaceAfterPt: 10.0,
+                        Table: placedTbl, TableStartRowIndex: rowCursor, TableRowCount: rowsThatFit));
+                    curY += captionAllowance + headerHeightPt + consumedRowsH + 10.0;
+                    rowCursor += rowsThatFit;
+
+                    if (rowCursor < totalRows)
+                    {
+                        FlushMainPage(tbl.IsLandscapeRecommended);
+                    }
+                }
+
+                if (tbl.IsLandscapeRecommended)
+                {
+                    FlushMainPage(nextLandscape: false);
+                }
+            }
+
+            // Track which anchored tables in this section are already emitted inline via TableAnchorId
+            var renderedAnchoredTableIds = new HashSet<Guid>();
+            var secAnchoredTables = tblBySec.TryGetValue(sec.SectionId, out var secAnchoredList) ? secAnchoredList : [];
+
+            // Render structured prose, internal headings, lists, and inline tables
             foreach (var blk in sec.Blocks)
             {
-                if (blk.BlockType is "image" or "table") continue; // figures & tables rendered from canonical anchors below
+                if (blk.BlockType == "image") continue; // figures rendered from canonical anchors below
+
+                // Phase 7B.7 (GAP-04 & GAP-05): Paginate inline structured tables in-place for both PDF and A4 Preview.
+                // Deduplicate against DocumentTableAnchor using stable TableAnchorId first so two separate
+                // legitimate tables with identical visible text are never falsely dropped.
+                if (blk.BlockType == "table")
+                {
+                    if (blk.TableRows is { Count: >= 1 })
+                    {
+                        if (blk.TableAnchorId.HasValue)
+                        {
+                            var matchedAnchor = secAnchoredTables.FirstOrDefault(a => a.TableAnchorId == blk.TableAnchorId.Value);
+                            if (matchedAnchor is not null && renderedAnchoredTableIds.Add(matchedAnchor.TableAnchorId))
+                            {
+                                var visible = matchedAnchor with
+                                {
+                                    Headers = blk.TableRows[0].VisibleCells,
+                                    Rows = blk.TableRows.Skip(1).Select(r => r.VisibleCells).ToArray(),
+                                    StructuredRows = blk.TableRows
+                                };
+                                PaginateTableItem(visible, trackInLot: true);
+                            }
+                            if (matchedAnchor is not null) continue;
+                        }
+
+                        var inlineHeaders = blk.TableRows[0].VisibleCells;
+                        var inlineRows = blk.TableRows.Skip(1).Select(r => r.VisibleCells).ToList();
+                        var nextInlineNum = updatedTables.Count + 1;
+                        var inlineLabel = $"Table {nextInlineNum}";
+                        var inlineCaption = !string.IsNullOrWhiteSpace(blk.TableCaption)
+                            ? blk.TableCaption
+                            : (inlineHeaders.Count > 0 ? $"{sec.Title} Summary ({string.Join(", ", inlineHeaders.Take(3))})" : $"{sec.Title} Table");
+                        var inlineTbl = new CompiledTableItem(
+                            TableAnchorId: blk.TableAnchorId ?? Guid.NewGuid(),
+                            SectionId: sec.SectionId,
+                            FormattedLabel: inlineLabel,
+                            Caption: inlineCaption,
+                            SourceAttribution: blk.TableSourceAttribution ?? string.Empty,
+                            Headers: inlineHeaders,
+                            Rows: inlineRows,
+                            IsOutdated: false,
+                            IsLandscapeRecommended: inlineHeaders.Count >= 7,
+                            PageNumber: arabicNum,
+                            StructuredRows: blk.TableRows);
+                        PaginateTableItem(inlineTbl, trackInLot: true);
+                    }
+                    continue;
+                }
+
+                // Phase 7B.7 (GAP-08) + 7E.3: Preserve internal academic subheadings (levels 1-4)
+                // with heading typography, keep-with-next protection, and TOC visibility without promoting them
+                // into separate template nodes.
+                if (blk.BlockType is "heading1" or "heading2" or "heading3" or "heading4")
+                {
+                    var headingText = blk.Runs is { Count: > 0 } ? string.Concat(blk.Runs.Select(r => r.Text)).Trim() : string.Empty;
+                    if (string.IsNullOrWhiteSpace(headingText)) continue;
+
+                    var blockHeadingLevel = blk.BlockType switch
+                    {
+                        "heading1" => 1,
+                        "heading2" => 2,
+                        _ => 3
+                    };
+                    var effectiveLevel = Math.Clamp(Math.Max(sec.NestingLevel + 1, blockHeadingLevel), 1, 3);
+                    var subHeadingKind = effectiveLevel <= 1 ? "heading2" : "heading3";
+                    var subHeadingFont = effectiveLevel <= 1 ? profile.BodyFontSizePt + 1.5 : profile.BodyFontSizePt + 0.5;
+                    var subHeadingH = subHeadingFont * 1.4 + 12.0;
+
+                    // Keep-with-next: avoid stranding an internal subheading at the very bottom of a page
+                    if (curY + subHeadingH + 44.0 > usableH && curBlocks.Count > 0)
+                    {
+                        FlushMainPage();
+                    }
+
+                    curBlocks.Add(new CompiledPageBlock(
+                        subHeadingKind, headingText, Bold: true, Alignment: "Left", FontSizePt: subHeadingFont, SpaceAfterPt: 6.0));
+                    curY += subHeadingH;
+
+                    if (effectiveLevel + 1 <= profile.HeadingDepthForToc
+                        && !tocEntries.Any(t => string.Equals(t.Label, headingText, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        tocEntries.Add(new CompiledTocEntry(sec.SectionId, headingText, effectiveLevel, arabicNum.ToString(), physicalIdx, false));
+                    }
+                    continue;
+                }
 
                 if (blk.ListItems is { Count: > 0 })
                 {
@@ -773,51 +1340,12 @@ public sealed partial class AcademicDocumentCompiler(
                 }
             }
 
-            // Render linked Academic Tables for this section (splitting multi-page tables with repeated headers)
-            if (tblBySec.TryGetValue(sec.SectionId, out var secTbls))
+            // Render remaining linked Academic Tables not already placed inline by TableAnchorId
+            foreach (var tbl in secAnchoredTables)
             {
-                foreach (var tbl in secTbls)
+                if (renderedAnchoredTableIds.Add(tbl.TableAnchorId))
                 {
-                    if (tbl.IsLandscapeRecommended && !curIsLandscape && curBlocks.Count > 0)
-                    {
-                        FlushMainPage(nextLandscape: true);
-                    }
-
-                    var placedTbl = tbl with { PageNumber = arabicNum };
-                    updatedTables.Add(placedTbl);
-
-                    var totalRows = Math.Max(1, tbl.Rows.Count);
-                    var rowCursor = 0;
-                    var rowHeightPt = 24.0;
-                    var headerHeightPt = 28.0;
-
-                    while (rowCursor < totalRows)
-                    {
-                        var available = usableH - curY - headerHeightPt - 28.0;
-                        if (available < rowHeightPt && curBlocks.Count > 0)
-                        {
-                            FlushMainPage(tbl.IsLandscapeRecommended);
-                            available = usableH - headerHeightPt - 28.0;
-                        }
-
-                        var rowsThatFit = Math.Max(1, Math.Min(totalRows - rowCursor, (int)(available / rowHeightPt)));
-                        var captionPrefix = rowCursor == 0 ? $"{tbl.FormattedLabel}: {tbl.Caption}" : $"{tbl.FormattedLabel} (continued): {tbl.Caption}";
-                        curBlocks.Add(new CompiledPageBlock(
-                            "table", captionPrefix, Bold: true, FontSizePt: profile.BodyFontSizePt - 1.0, SpaceAfterPt: 10.0,
-                            Table: placedTbl, TableStartRowIndex: rowCursor, TableRowCount: rowsThatFit));
-                        curY += headerHeightPt + rowsThatFit * rowHeightPt + 24.0;
-                        rowCursor += rowsThatFit;
-
-                        if (rowCursor < totalRows)
-                        {
-                            FlushMainPage(tbl.IsLandscapeRecommended);
-                        }
-                    }
-
-                    if (tbl.IsLandscapeRecommended)
-                    {
-                        FlushMainPage(nextLandscape: false);
-                    }
+                    PaginateTableItem(tbl, trackInLot: true);
                 }
             }
         }
@@ -1038,7 +1566,13 @@ public sealed partial class AcademicDocumentCompiler(
                     .ToList();
             }
 
-            result.Add(blk with { Runs = updatedRuns, ListItems = updatedListItems });
+            var updatedRows = blk.TableRows?.Select(row =>
+            {
+                var cells = Enumerable.Range(0, row.Cells.Count)
+                    .Select(i => (IReadOnlyList<StructuredInlineRun>)RewriteRuns(row.GetCellRuns(i))).ToArray();
+                return new StructuredTableRow(cells.Select(c => string.Concat(c.Select(r => r.Text))).ToArray(), cells);
+            }).ToArray();
+            result.Add(blk with { Runs = updatedRuns, ListItems = updatedListItems, TableRows = updatedRows });
         }
         return result;
     }
@@ -1119,6 +1653,18 @@ public sealed partial class AcademicDocumentCompiler(
         var charsPerLine = Math.Max(30, (int)(usableWidthPt / (fontSizePt * 0.52)));
         var lines = Math.Max(1, (int)Math.Ceiling(text.Length / (double)charsPerLine));
         return lines * fontSizePt * lineSpacing;
+    }
+
+    private static int EstimateTableCellLines(string? text, double usableCellWidthPt, double fontSizePt)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return 1;
+        var charsPerLine = Math.Max(8, (int)(usableCellWidthPt / (fontSizePt * 0.54)));
+        var total = 0;
+        foreach (var para in text.Replace("\r\n", "\n").Split('\n'))
+        {
+            total += Math.Max(1, (int)Math.Ceiling(para.Length / (double)charsPerLine));
+        }
+        return Math.Max(1, total);
     }
 
     private static double ComputeFigureRenderHeightPt(int wPx, int hPx, double usableWidthPt)

@@ -5,6 +5,17 @@ using SkiliteScholar.Domain.Workspaces;
 
 namespace SkiliteScholar.Infrastructure.Persistence.Configurations;
 
+public sealed class ReferenceMetadataRevisionConfiguration : IEntityTypeConfiguration<ReferenceMetadataRevision>
+{
+    public void Configure(EntityTypeBuilder<ReferenceMetadataRevision> builder)
+    {
+        builder.HasKey(x => x.Id);
+        builder.HasIndex(x => new { x.ReferenceId, x.Revision }).IsUnique();
+        builder.HasIndex(x => new { x.ReferenceId, x.OperationId }).IsUnique();
+        builder.HasOne<AcademicSource>().WithMany().HasForeignKey(x => x.ReferenceId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
 public sealed class AcademicSourceConfiguration : IEntityTypeConfiguration<AcademicSource>
 {
     public void Configure(EntityTypeBuilder<AcademicSource> builder)
@@ -22,6 +33,7 @@ public sealed class AcademicSourceConfiguration : IEntityTypeConfiguration<Acade
         builder.Property(x => x.Volume).HasMaxLength(60);
         builder.Property(x => x.Issue).HasMaxLength(60);
         builder.Property(x => x.PageRange).HasMaxLength(80);
+        builder.Property(x => x.ArticleNumber).HasMaxLength(80);
         builder.Property(x => x.Doi).HasMaxLength(200);
         builder.Property(x => x.NormalizedDoi).HasMaxLength(200);
         builder.Property(x => x.Isbn).HasMaxLength(60);
@@ -40,6 +52,10 @@ public sealed class AcademicSourceConfiguration : IEntityTypeConfiguration<Acade
         builder.Property(x => x.ProcessingError).HasMaxLength(1000);
         builder.Property(x => x.SemanticIndexingStatus).HasConversion<string>().HasMaxLength(30).IsRequired();
         builder.Property(x => x.LifecycleStatus).HasConversion<string>().HasMaxLength(30).IsRequired();
+        builder.Property(x => x.CitationKey).HasMaxLength(80);
+        builder.Property(x => x.GroundsResearchDesign).HasDefaultValue(true);
+        builder.Property(x => x.ActiveInReportCitations).HasDefaultValue(true);
+        builder.Property(x => x.RelevanceStatus).HasDefaultValue(ReferenceRelevanceStatus.Unreviewed);
         builder.Property(x => x.ConcurrencyVersion).IsConcurrencyToken();
 
         builder.HasOne<Workspace>()
@@ -55,6 +71,7 @@ public sealed class AcademicSourceConfiguration : IEntityTypeConfiguration<Acade
         builder.HasMany(x => x.Chunks).WithOne().HasForeignKey(x => x.AcademicSourceId).OnDelete(DeleteBehavior.Cascade);
 
         builder.HasIndex(x => new { x.WorkspaceId, x.LifecycleStatus });
+        builder.HasIndex(x => new { x.WorkspaceId, x.LifecycleStatus, x.GroundsResearchDesign, x.ActiveInReportCitations });
         builder.HasIndex(x => new { x.WorkspaceId, x.NormalizedDoi });
         builder.HasIndex(x => new { x.WorkspaceId, x.NormalizedTitle });
     }

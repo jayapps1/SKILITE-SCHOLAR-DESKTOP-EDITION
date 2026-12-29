@@ -297,9 +297,13 @@
                     <!-- Filter & Search Bar -->
                     <Border Style="{StaticResource Card.Compact}" Margin="0,0,0,14">
                         <WrapPanel VerticalAlignment="Center">
-                            <TextBox Width="260" Text="{Binding SourceSearchQuery, UpdateSourceTrigger=PropertyChanged}"
+                            <TextBox Style="{StaticResource TextBox.Search}" Tag="Search title, author, DOI, venue, or tag…" Width="260" Text="{Binding SourceSearchQuery, UpdateSourceTrigger=PropertyChanged}"
                                      ToolTip="Search by title, author, DOI, venue, or tag"
-                                     Margin="0,0,8,6" />
+                                     Margin="0,0,8,6">
+                                <TextBox.InputBindings>
+                                    <KeyBinding Key="Enter" Command="{Binding SearchSourcesCommand}" />
+                                </TextBox.InputBindings>
+                            </TextBox>
                             <ComboBox Width="175" ItemsSource="{Binding SourceTypeFilterOptions}"
                                       SelectedItem="{Binding SelectedSourceTypeFilter}"
                                       ToolTip="Filter by source type"
@@ -697,8 +701,12 @@
                     <!-- Filter & Upload Bar -->
                     <Border Style="{StaticResource Card.Compact}" Margin="0,0,0,14">
                         <WrapPanel VerticalAlignment="Center">
-                            <TextBox Width="230" Text="{Binding EvidenceSearchQuery, UpdateSourceTrigger=PropertyChanged}"
-                                     ToolTip="Search project evidence by title, filename, or tag" Margin="0,0,8,6" />
+                            <TextBox Style="{StaticResource TextBox.Search}" Tag="Search project evidence…" Width="230" Text="{Binding EvidenceSearchQuery, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="Search project evidence by title, filename, or tag" Margin="0,0,8,6">
+                                <TextBox.InputBindings>
+                                    <KeyBinding Key="Enter" Command="{Binding SearchEvidenceCommand}" />
+                                </TextBox.InputBindings>
+                            </TextBox>
                             <ComboBox Width="190" ItemsSource="{Binding EvidenceCategoryFilterOptions}"
                                       SelectedItem="{Binding SelectedEvidenceCategoryFilter}"
                                       ToolTip="Filter by evidence category" Margin="0,0,8,6" />

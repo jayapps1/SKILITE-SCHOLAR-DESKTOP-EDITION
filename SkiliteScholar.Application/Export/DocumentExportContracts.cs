@@ -1,3 +1,4 @@
+using SkiliteScholar.Application.Citations;
 using SkiliteScholar.Application.Literature;
 using SkiliteScholar.Application.Writer;
 using SkiliteScholar.Domain.Diagrams;
@@ -96,7 +97,9 @@ public sealed record ExportCompilationRequest(
     bool? IncludeAppendices = null,
     bool? IncludeDraftWatermark = null,
     FigureNumberingMode FigureNumberingMode = FigureNumberingMode.ChapterBased,
-    TableNumberingMode TableNumberingMode = TableNumberingMode.ChapterBased);
+    TableNumberingMode TableNumberingMode = TableNumberingMode.ChapterBased,
+    IReadOnlyList<Guid>? SelectedSectionIds = null,
+    BibliographyInclusionPolicy BibliographyPolicy = BibliographyInclusionPolicy.CitedInSelectedScope);
 
 public sealed record ExportValidationIssueDto(
     string Code,
@@ -136,7 +139,8 @@ public sealed record CompiledTableItem(
     IReadOnlyList<IReadOnlyList<string>> Rows,
     bool IsLandscapeRecommended,
     bool IsOutdated,
-    int PageNumber);
+    int PageNumber,
+    IReadOnlyList<StructuredTableRow>? StructuredRows = null);
 
 public sealed record CompiledSectionItem(
     Guid SectionId,
@@ -163,7 +167,8 @@ public sealed record CompiledBibliographyEntry(
     Guid ReferenceId,
     int DisplayOrder,
     string FormattedReference,
-    string CitationKey);
+    string CitationKey,
+    IReadOnlyList<StructuredInlineRun>? Runs = null);
 
 public sealed record CompiledPageBlock(
     string Kind, // "cover" | "heading1" | "heading2" | "heading3" | "paragraph" | "toc_row" | "lof_row" | "lot_row" | "figure" | "table" | "reference" | "spacer"

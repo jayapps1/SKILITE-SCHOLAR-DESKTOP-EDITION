@@ -680,18 +680,7 @@ public sealed partial class PdfTemplateImporter(
     }
 
     private static string CleanPdfFontName(string raw)
-    {
-        // Strip PDF subset prefix like "ABCDEE+TimesNewRomanPSMT" -> "TimesNewRomanPSMT".
-        var plus = raw.IndexOf('+');
-        var name = plus >= 0 && plus < raw.Length - 1 ? raw[(plus + 1)..] : raw;
-        if (name.Contains("Times", StringComparison.OrdinalIgnoreCase)) return "Times New Roman";
-        if (name.Contains("Calibri", StringComparison.OrdinalIgnoreCase)) return "Calibri";
-        if (name.Contains("Arial", StringComparison.OrdinalIgnoreCase)) return "Arial";
-        if (name.Contains("Helvetica", StringComparison.OrdinalIgnoreCase)) return "Helvetica";
-        if (name.Contains("Georgia", StringComparison.OrdinalIgnoreCase)) return "Georgia";
-        if (name.Contains("Garamond", StringComparison.OrdinalIgnoreCase)) return "Garamond";
-        return name.Length > 60 ? name[..60] : name;
-    }
+        => SkiliteScholar.Application.Export.AcademicFontNormalizer.Normalize(raw);
 
     private static DocxImportPreviewResult Fail(string message) =>
         new(false, null, null, null, [], TemplateFormattingDto.Default, [], false, message, TemplateOrigin.ImportedPdf, false);

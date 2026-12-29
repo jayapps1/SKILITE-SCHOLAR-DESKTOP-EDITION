@@ -299,11 +299,15 @@ public sealed class Phase7CVersionReviewTraceabilityTests
         var ref1 = await h.RefLib.SaveReferenceAsync(new SaveReferenceRequest(
             wsId, null, "Historical Source", AcademicSourceType.JournalArticle,
             [new ReferenceAuthorInput("Kwame Boateng", "Boateng", "Kwame")], PublicationYear: 2023));
-        await h.CiteSvc.InsertCitationGroupAsync(new InsertDocumentCitationRequest(wsId, sec1.Id, [ref1.Id]));
+        var insertedV1 = await h.CiteSvc.InsertCitationGroupAsync(new InsertDocumentCitationRequest(wsId, sec1.Id, [ref1.Id]));
 
         await h.DocSvc.SaveSectionContentAsync(new SaveSectionContentRequest(
             wsId, sec1.Id,
-            new StructuredSectionContent(1, [new StructuredBlock("paragraph", "Left", Runs: [new StructuredInlineRun("Version one original prose.")])]),
+            new StructuredSectionContent(1, [new StructuredBlock("paragraph", "Left", Runs: [
+                new StructuredInlineRun("Version one original prose "),
+                new StructuredInlineRun(insertedV1[0].FormattedInTextLabel, CitationAnchorId: insertedV1[0].Id),
+                new StructuredInlineRun(".")
+            ])]),
             "Version one original prose.", 1));
 
         // 1. Manual protected checkpoint
@@ -330,7 +334,7 @@ public sealed class Phase7CVersionReviewTraceabilityTests
         Assert.NotEmpty(restore.Warnings);
 
         var restoredSec = await h.DocSvc.GetSectionAsync(wsId, sec1.Id);
-        Assert.Equal("Version one original prose.", restoredSec!.PlainTextSnapshot);
+        Assert.Equal("Version one original prose [Broken Citation].", restoredSec!.PlainTextSnapshot);
 
         // Intervening history preserved (V1 Baseline + PreRestoreBackup + RestoredVersion = 3 versions)
         var allVersions = await h.VersionSvc.ListVersionsAsync(wsId, sec1.Id);
@@ -410,11 +414,15 @@ public sealed class Phase7CVersionReviewTraceabilityTests
         var guestRef = await h.RefLib.SaveReferenceAsync(new SaveReferenceRequest(
             guestWsId, null, "Guest Software Study", AcademicSourceType.JournalArticle,
             [new ReferenceAuthorInput("Efua Darko", "Darko", "Efua")], PublicationYear: 2025));
-        await h.CiteSvc.InsertCitationGroupAsync(new InsertDocumentCitationRequest(guestWsId, sec1.Id, [guestRef.Id]));
+        var insertedGuest = await h.CiteSvc.InsertCitationGroupAsync(new InsertDocumentCitationRequest(guestWsId, sec1.Id, [guestRef.Id]));
 
         await h.DocSvc.SaveSectionContentAsync(new SaveSectionContentRequest(
             guestWsId, sec1.Id,
-            new StructuredSectionContent(1, [new StructuredBlock("paragraph", "Left", Runs: [new StructuredInlineRun("Guest written introduction text.")])]),
+            new StructuredSectionContent(1, [new StructuredBlock("paragraph", "Left", Runs: [
+                new StructuredInlineRun("Guest written introduction text "),
+                new StructuredInlineRun(insertedGuest[0].FormattedInTextLabel, CitationAnchorId: insertedGuest[0].Id),
+                new StructuredInlineRun(".")
+            ])]),
             "Guest written introduction text.", 1, SectionCompletionStatus.DraftComplete));
 
         await h.TraceSvc.SaveLinkAsync(new SaveTraceabilityLinkRequest(

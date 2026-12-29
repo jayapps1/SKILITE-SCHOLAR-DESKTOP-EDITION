@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.IO;
 using System.Text;
 using System.Windows;
@@ -17,7 +17,7 @@ using SkiliteScholar.Domain.Analysis;
 
 namespace SkiliteScholar.Desktop.ViewModels.Pages;
 
-public sealed record AnalysisIntentOption(string Title, string Description, AnalysisMethodKind DefaultMethod);
+public sealed record AnalysisIntentOption(string Title, string Description, AnalysisMethodKind DefaultMethod, QuestionnaireAnalysisScope? Scope = null);
 public sealed record ReportSectionOption(Guid Id, string DisplayLabel);
 
 /// <summary>
@@ -54,10 +54,12 @@ public sealed partial class ResearchAnalysisViewModel : PageViewModel, IDisposab
         INavigationService navigationService,
         INotificationService notifications,
         ILogger<ResearchAnalysisViewModel> logger,
-        IResearchIntelligenceService? intelligenceService = null)
+        IResearchIntelligenceService? intelligenceService = null,
+        SkiliteScholar.Application.ResearchStarter.IResearchStarterService? starterService = null)
         : base(AppRoutes.ResearchAnalysis)
     {
         _intelligenceService = intelligenceService;
+        _starterService = starterService;
         _analysisService = analysisService;
         _chartRenderer = chartRenderer;
         _reportService = reportService;
@@ -75,12 +77,16 @@ public sealed partial class ResearchAnalysisViewModel : PageViewModel, IDisposab
         ColorPalettes = ["AcademicBlue", "ColorblindSafe", "GrayscalePrint", "DivergingLikert"];
         GuidedIntents =
         [
-            new("Summarize questionnaire responses", "Frequencies, percentages, mode, median, mean, SD and IQR.", AnalysisMethodKind.DescriptiveSummary),
-            new("Analyse respondent characteristics", "Demographic frequency distributions and proportions.", AnalysisMethodKind.FrequencyDistribution),
+            new("Analyse Entire Questionnaire", "Summarise all eligible items independently, without individual mapping or a secondary variable.", AnalysisMethodKind.DescriptiveSummary, QuestionnaireAnalysisScope.EntireQuestionnaire),
+            new("Analyse Respondent Characteristics", "Summarise demographic items with their own valid and missing counts.", AnalysisMethodKind.FrequencyDistribution, QuestionnaireAnalysisScope.Demographics),
+            new("Analyse by Research Objective", "Summarise approved items linked to a selected objective.", AnalysisMethodKind.DescriptiveSummary, QuestionnaireAnalysisScope.Objective),
+            new("Analyse by Research Question", "Summarise approved items linked to a selected research question.", AnalysisMethodKind.DescriptiveSummary, QuestionnaireAnalysisScope.ResearchQuestion),
+            new("Analyse Questionnaire Sections", "Summarise items in a chosen questionnaire section.", AnalysisMethodKind.DescriptiveSummary, QuestionnaireAnalysisScope.Sections),
+            new("Analyse Selected Questions", "Choose any eligible items; each is analysed independently.", AnalysisMethodKind.DescriptiveSummary, QuestionnaireAnalysisScope.SelectedQuestions),
             new("Compare respondent groups", "Welch's t-test, Mann-Whitney U, One-Way ANOVA or Kruskal-Wallis.", AnalysisMethodKind.IndependentTTest),
             new("Explore relationships", "Cross-tabulation/Chi-square, Pearson/Spearman correlation or Linear Regression.", AnalysisMethodKind.PearsonCorrelation),
             new("Evaluate scale reliability", "Cronbach's alpha internal consistency for multi-item Likert scales.", AnalysisMethodKind.CronbachAlpha),
-            new("Analyse written responses", "Review, search and code qualitative themes with supporting quotes.", AnalysisMethodKind.QualitativeThematicSummary),
+            new("Analyse Written Responses", "Count written responses, then review actual answers and approve themes.", AnalysisMethodKind.QualitativeThematicSummary, QuestionnaireAnalysisScope.WrittenResponses),
             new("Evaluate research objectives", "Multi-questionnaire synthesis preserving population denominators.", AnalysisMethodKind.ObjectiveMultiQuestionnaireSynthesis)
         ];
     }
@@ -223,6 +229,8 @@ public sealed partial class ResearchAnalysisViewModel : PageViewModel, IDisposab
     {
         if (intent is null) return;
         SelectedMethod = intent.DefaultMethod;
+        if (intent.Scope.HasValue) GuidedScope = intent.Scope.Value;
+        IsAdvancedAnalysisExpanded = !intent.Scope.HasValue;
         ActiveTabIndex = 1;
         if (intent.DefaultMethod == AnalysisMethodKind.QualitativeThematicSummary && PrimaryVariable?.MeasurementLevel != Domain.Analysis.VariableMeasurementLevel.OpenEndedText)
         {
@@ -255,17 +263,21 @@ public sealed partial class ResearchAnalysisViewModel : PageViewModel, IDisposab
                 return;
             }
 
-            var selectedIds = SelectedMethod == AnalysisMethodKind.CronbachAlpha
-                ? DatasetVariables.Where(v => v.IsEligibleForNumericStats).Select(v => v.QuestionId).ToList()
-                : PrimaryVariable is not null ? [PrimaryVariable.QuestionId] : new List<Guid>();
+            var selectedIds = QuestionSelections.Where(v => v.IsSelected).Select(v => v.Question.Id).ToList();
+            if (UsesSecondaryVariable) selectedIds = PrimaryVariable is not null ? [PrimaryVariable.QuestionId] : [];
+            if (selectedIds.Count == 0)
+            {
+                ErrorMessage = "Select the items to analyse, or use Analyse Entire Questionnaire. Reliability requires explicitly selected related scale items.";
+                return;
+            }
 
             var res = await _analysisService.RunAnalysisAsync(new RunStatisticalAnalysisRequest(
                 WorkspaceId: _loadedWorkspaceId.Value,
                 QuestionnaireId: SelectedDataset.Id,
                 Method: SelectedMethod,
                 SelectedQuestionIds: selectedIds,
-                GroupingQuestionId: SecondaryVariable?.QuestionId,
-                SecondaryQuestionId: SecondaryVariable?.QuestionId,
+                GroupingQuestionId: UsesSecondaryVariable ? SecondaryVariable?.QuestionId : null,
+                SecondaryQuestionId: UsesSecondaryVariable ? SecondaryVariable?.QuestionId : null,
                 ExcludePotentialDuplicates: ExcludePotentialDuplicates));
 
             if (!res.Succeeded)
@@ -335,7 +347,7 @@ public sealed partial class ResearchAnalysisViewModel : PageViewModel, IDisposab
         {
             await _analysisService.SaveAnalysisRunAsync(new SaveAnalysisRunRequest(
                 WorkspaceId: _loadedWorkspaceId.Value,
-                QuestionnaireId: SelectedDataset.Id,
+                QuestionnaireId: ActiveResult.QuestionnaireId,
                 Title: $"{ActiveResult.MethodDisplayName}: {ActiveResult.VariableSummaryTitle}",
                 Result: ActiveResult,
                 ChartOptions: BuildCurrentChartOptions(),
@@ -422,51 +434,68 @@ public sealed partial class ResearchAnalysisViewModel : PageViewModel, IDisposab
     private async Task InsertIntoReportAsync()
     {
         if (!_loadedWorkspaceId.HasValue || ActiveResult is null || !ActiveResult.Succeeded || SelectedReportSection is null) return;
+        if (SelectedFindingStatus != AnalysisFindingStatus.ApprovedFinding)
+        {
+            ErrorMessage = "Review this finding and choose Approved Finding before inserting it into Research Writer.";
+            return;
+        }
         await RunBusyAsync(async () =>
         {
-            var (ok, msg) = await _reportService.InsertResultIntoReportAsync(
-                _loadedWorkspaceId.Value,
-                SelectedReportSection.Id,
-                ActiveResult,
-                BuildCurrentChartOptions(),
-                AcademicInterpretationText,
-                InsertIncludeChart,
-                InsertIncludeTable,
-                InsertIncludeInterpretation);
+            var saved = await _analysisService.SaveAnalysisRunAsync(new(_loadedWorkspaceId.Value, ActiveResult.QuestionnaireId,
+                ActiveResult.VariableSummaryTitle, ActiveResult, BuildCurrentChartOptions(), AcademicInterpretationText,
+                AnalysisFindingStatus.ApprovedFinding));
+            var (ok, msg) = await _reportService.InsertSavedAnalysisRunIntoReportAsync(_loadedWorkspaceId.Value,
+                SelectedReportSection.Id, saved.Id, InsertIncludeChart, InsertIncludeTable, InsertIncludeInterpretation);
 
             if (ok) _notifications.ShowSuccess("Inserted into Report", msg);
             else ErrorMessage = msg;
         }, "Inserting results into Research Writer…", "Could not insert results into report.", _logger);
     }
 
+    private (Guid QuestionnaireId, Guid QuestionId)? CurrentWrittenResponseSource =>
+        ActiveResult is { Method: AnalysisMethodKind.QualitativeThematicSummary } && ActiveResult.QuestionIds.Count == 1
+            ? (ActiveResult.QuestionnaireId, ActiveResult.QuestionIds[0])
+            : SelectedDataset is not null && PrimaryVariable?.MeasurementLevel == VariableMeasurementLevel.OpenEndedText
+                ? (SelectedDataset.Id, PrimaryVariable.QuestionId) : null;
+
     [RelayCommand]
     private async Task LoadOpenEndedResponsesAndThemesAsync()
     {
-        if (!_loadedWorkspaceId.HasValue || SelectedDataset is null || PrimaryVariable is null) return;
-        var responses = await _analysisService.GetOpenEndedResponsesAsync(
-            _loadedWorkspaceId.Value, SelectedDataset.Id, PrimaryVariable.QuestionId, QualitativeSearchQuery);
-        OpenEndedResponses.Clear();
-        foreach (var r in responses) OpenEndedResponses.Add(r);
-
-        var themes = await _analysisService.ListQualitativeThemesAsync(
-            _loadedWorkspaceId.Value, SelectedDataset.Id, PrimaryVariable.QuestionId);
-        QualitativeThemes.Clear();
-        foreach (var t in themes) QualitativeThemes.Add(t);
+        if (!_loadedWorkspaceId.HasValue || CurrentWrittenResponseSource is not { } source) return;
+        var workspace = _loadedWorkspaceId.Value;
+        await RunBusyAsync(async () =>
+        {
+            var responses = await _analysisService.GetOpenEndedResponsesAsync(workspace, source.QuestionnaireId, source.QuestionId, QualitativeSearchQuery);
+            var themes = await _analysisService.ListQualitativeThemesAsync(workspace, source.QuestionnaireId, source.QuestionId);
+            if (_loadedWorkspaceId != workspace || CurrentWrittenResponseSource != source) return;
+            OpenEndedResponses.Clear(); foreach (var response in responses) OpenEndedResponses.Add(response);
+            QualitativeThemes.Clear(); foreach (var theme in themes) QualitativeThemes.Add(theme);
+        }, "Loading original written responses...", "Could not load written responses for the selected questionnaire item.", _logger);
     }
 
     [RelayCommand]
     private async Task SaveQualitativeThemeAsync()
     {
-        if (!_loadedWorkspaceId.HasValue || SelectedDataset is null || PrimaryVariable is null || string.IsNullOrWhiteSpace(NewThemeName)) return;
-        await _analysisService.SaveQualitativeThemeAsync(new SaveQualitativeThemeRequest(
-            _loadedWorkspaceId.Value, SelectedDataset.Id, PrimaryVariable.QuestionId,
-            NewThemeName, NewThemeDescription, IsAiSuggested: false, IsApproved: true,
-            [], string.IsNullOrWhiteSpace(NewThemeQuote) ? [] : [NewThemeQuote.Trim()]));
-        NewThemeName = string.Empty;
-        NewThemeDescription = string.Empty;
-        NewThemeQuote = string.Empty;
+        if (!_loadedWorkspaceId.HasValue || CurrentWrittenResponseSource is not { } source || string.IsNullOrWhiteSpace(NewThemeName)) return;
+        var workspace = _loadedWorkspaceId.Value;
+        var quote = NewThemeQuote.Trim();
+        var supporting = string.IsNullOrWhiteSpace(quote) ? Array.Empty<Guid>() : OpenEndedResponses
+            .Where(response => response.ResponseText.Contains(quote, StringComparison.Ordinal)).Select(response => response.RespondentId).ToArray();
+        if (!string.IsNullOrWhiteSpace(quote) && supporting.Length == 0)
+        {
+            ErrorMessage = "Load the original responses and use a verbatim quotation from the selected questionnaire item.";
+            return;
+        }
+        var saved = await RunBusyAsync(async () =>
+        {
+            await _analysisService.SaveQualitativeThemeAsync(new(workspace, source.QuestionnaireId, source.QuestionId,
+                NewThemeName, NewThemeDescription, IsAiSuggested: false, IsApproved: true, supporting,
+                string.IsNullOrWhiteSpace(quote) ? [] : [quote]));
+        }, "Saving approved theme...", "Could not save the theme. Check its source item and supporting quotation.", _logger);
+        if (!saved || _loadedWorkspaceId != workspace || CurrentWrittenResponseSource != source) return;
+        NewThemeName = string.Empty; NewThemeDescription = string.Empty; NewThemeQuote = string.Empty;
         await LoadOpenEndedResponsesAndThemesAsync();
-        _notifications.ShowSuccess("Theme saved", "Saved qualitative theme code.");
+        _notifications.ShowSuccess("Theme saved", "Saved the approved theme with its originating questionnaire and supporting responses.");
     }
 
     [RelayCommand]
@@ -582,13 +611,29 @@ public sealed partial class ResearchAnalysisViewModel : PageViewModel, IDisposab
         try
         {
             var report = await _analysisService.ValidateDatasetAsync(_loadedWorkspaceId.Value, questionnaireId);
+            if (SelectedDataset?.Id != questionnaireId || _loadedWorkspaceId != report.WorkspaceId) return;
+            var detail = await _questionnaireService.GetByIdAsync(report.WorkspaceId, questionnaireId);
+            if (SelectedDataset?.Id != questionnaireId || _loadedWorkspaceId != report.WorkspaceId) return;
+            QuestionSelections.Clear(); QuestionnaireSections.Clear();
+            foreach (var item in detail?.Questions ?? []) QuestionSelections.Add(new() { Question = item });
+            foreach (var section in (detail?.Questions ?? []).Select(q => q.SectionTitle).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct()) QuestionnaireSections.Add(section!);
+            QuestionnaireSelections.Clear();
+            foreach (var dataset in AvailableDatasets) QuestionnaireSelections.Add(new() { Dataset = dataset, IsSelected = dataset.Id == questionnaireId });
+            if (_starterService is not null)
+            {
+                var starter = await _starterService.GetForWorkspaceAsync(report.WorkspaceId);
+                if (SelectedDataset?.Id != questionnaireId || _loadedWorkspaceId != report.WorkspaceId) return;
+                AnalysisObjectives.Clear(); AnalysisResearchQuestions.Clear();
+                foreach (var objective in starter?.Objectives ?? []) AnalysisObjectives.Add(new() { Id = objective.Id, Label = objective.Statement });
+                foreach (var question in starter?.Questions ?? []) AnalysisResearchQuestions.Add(new() { Id = question.Id, Label = question.QuestionText });
+            }
             ValidationReport = report;
             DatasetVariables.Clear();
             foreach (var v in report.Variables) DatasetVariables.Add(v);
             ValidationWarnings.Clear();
             foreach (var w in report.DatasetWarnings) ValidationWarnings.Add(w);
             PrimaryVariable = DatasetVariables.FirstOrDefault(v => !v.IsPotentialPiiOrIdentifier) ?? DatasetVariables.FirstOrDefault();
-            SecondaryVariable = DatasetVariables.Skip(1).FirstOrDefault(v => !v.IsPotentialPiiOrIdentifier);
+            SecondaryVariable = null;
             await RefreshSavedRunsAsync();
         }
         catch (Exception ex)
@@ -622,12 +667,21 @@ public sealed partial class ResearchAnalysisViewModel : PageViewModel, IDisposab
         }
     }
 
-    private void OnWorkspaceContextChanged(object? sender, EventArgs e) => _ = LoadForActiveWorkspaceAsync();
+    private void OnWorkspaceContextChanged(object? sender, EventArgs e)
+    {
+        _questionnaireAnalysisCancellation?.Cancel();
+        QuestionResults.Clear(); QuestionSelections.Clear(); QuestionnaireSelections.Clear();
+        AnalysisObjectives.Clear(); AnalysisResearchQuestions.Clear();
+        SelectedQuestionResult = null; ActiveResult = null; ChartPreviewImage = null;
+        CurrentPngBytes = null; CurrentSvgMarkup = null;
+        _ = LoadForActiveWorkspaceAsync();
+    }
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
+        _questionnaireAnalysisCancellation?.Cancel();
         _workspaceContext.Changed -= OnWorkspaceContextChanged;
     }
 }

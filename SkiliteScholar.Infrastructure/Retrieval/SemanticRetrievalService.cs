@@ -188,7 +188,8 @@ public sealed class SemanticRetrievalService(
             }
 
             if (!VectorMath.TryCosineSimilarity(queryVector, docVec, out var sim)) continue;
-            if (request.MinSimilarity.HasValue && sim < request.MinSimilarity.Value) continue;
+            var effectiveMinSim = request.MinSimilarity ?? 0.12;
+            if (sim < effectiveMinSim) continue;
 
             semanticScored.Add((meta, sim));
         }
@@ -267,7 +268,10 @@ public sealed class SemanticRetrievalService(
             .Include(s => s.Attachments.Where(a => a.IsCurrent))
             .Where(s => s.WorkspaceId == request.WorkspaceId &&
                         s.LifecycleStatus == SourceLifecycleStatus.Active &&
-                        s.ProcessingStatus == DocumentProcessingStatus.ReadyForEmbedding);
+                        s.ProcessingStatus == DocumentProcessingStatus.ReadyForEmbedding &&
+                        s.GroundsResearchDesign &&
+                        s.RelevanceStatus != ReferenceRelevanceStatus.Irrelevant &&
+                        !s.Tags.Any(t => t.NormalizedName == "__ref:design=0" || t.NormalizedName == "__ref:rel=irrelevant"));
 
         if (request.SelectedSourceIds is { Count: > 0 })
         {
@@ -305,6 +309,8 @@ public sealed class SemanticRetrievalService(
             if (!sourceMap.TryGetValue(ch.AcademicSourceId, out var src)) continue;
             // Ensure chunk belongs to the current revision of the source (never stale revisions).
             if (src.CurrentRevisionId.HasValue && ch.SourceRevisionId != src.CurrentRevisionId.Value) continue;
+            // Filter out bibliography/references lists and copyright/header-only boilerplate chunks
+            if (IsNonSubstantiveEvidenceChunk(ch.Text, ch.RelevantHeading)) continue;
 
             var authors = src.Authors.OrderBy(a => a.DisplayOrder).Select(a => a.DisplayName).ToList();
             var storedFile = src.Attachments.FirstOrDefault(a => a.IsCurrent)?.StoredFileName;
@@ -350,6 +356,41 @@ public sealed class SemanticRetrievalService(
         }
 
         return results;
+    }
+
+    /// <summary>
+    /// Rejects non-substantive chunks such as bibliography/references sections and pure copyright/header notices
+    /// so reference lists are never cited back as primary academic evidence.
+    /// </summary>
+    public static bool IsNonSubstantiveEvidenceChunk(string? text, string? heading)
+    {
+        if (string.IsNullOrWhiteSpace(text) || text.Trim().Length < 30) return true;
+
+        if (!string.IsNullOrWhiteSpace(heading)
+            && System.Text.RegularExpressions.Regex.IsMatch(
+                heading.Trim(),
+                @"^(?:\d+\.?\s+)?(?:references|bibliography|works\s+cited|literature\s+cited)$",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+        {
+            return true;
+        }
+
+        var trimmed = text.Trim();
+        // Detect dense reference-list chunks (e.g. multiple "[1] ... [2] ... [3] ..." or DOI-dense bibliography lines)
+        var doiCount = System.Text.RegularExpressions.Regex.Matches(trimmed, @"10\.\d{4,9}/\S+").Count;
+        if (doiCount >= 4 && trimmed.Length < 2500) return true;
+
+        var bracketedRefLines = System.Text.RegularExpressions.Regex.Matches(trimmed, @"(?:^|\n)\s*\[\d{1,3}\]\s+[A-Z]").Count;
+        if (bracketedRefLines >= 4) return true;
+
+        // Pure copyright/open-access boilerplate with very little substantive prose
+        if (trimmed.Length < 260
+            && System.Text.RegularExpressions.Regex.IsMatch(trimmed, @"all\s+rights\s+reserved|creative\s+commons\s+attribution|open\s+access\s+article\s+distributed", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+        {
+            return true;
+        }
+
+        return false;
     }
 
     private static List<(CandidateChunkMeta Meta, double Score)> RankByLocalKeyword(

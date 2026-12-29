@@ -170,6 +170,30 @@ public sealed record InsertTableIntoSectionRequest(
     TableNumberingMode NumberingMode = TableNumberingMode.ChapterBased,
     bool InsertCrossReferenceSentence = true);
 
+public sealed record InsertCustomTableIntoSectionRequest(
+    Guid WorkspaceId,
+    Guid DocumentId,
+    Guid SectionId,
+    string Caption,
+    IReadOnlyList<string> Headers,
+    IReadOnlyList<IReadOnlyList<string>> Rows,
+    string? SourceAttribution = null,
+    Guid? SupportingReferenceId = null,
+    TableNumberingMode NumberingMode = TableNumberingMode.ChapterBased,
+    bool InsertCrossReferenceSentence = false,
+    Guid? AnalysisRunId = null,
+    int? DatasetRevisionAtRun = null);
+
+public sealed record UpdateTableContentRequest(
+    Guid WorkspaceId,
+    Guid TableAnchorId,
+    string Caption,
+    string? SourceAttribution,
+    IReadOnlyList<string> Headers,
+    IReadOnlyList<IReadOnlyList<string>> Rows,
+    IReadOnlyList<SkiliteScholar.Application.Writer.StructuredTableRow>? StructuredRows = null,
+    int? ExpectedSectionConcurrencyVersion = null);
+
 public sealed record InsertTableResult(
     bool Succeeded,
     DocumentTableAnchorDto? Anchor,
@@ -335,6 +359,14 @@ public interface IDocumentTableService
 
     Task<InsertTableResult> InsertMatrixTableIntoSectionAsync(
         InsertTableIntoSectionRequest request,
+        CancellationToken ct = default);
+
+    Task<InsertTableResult> InsertCustomTableIntoSectionAsync(
+        InsertCustomTableIntoSectionRequest request,
+        CancellationToken ct = default);
+
+    Task<DocumentTableAnchorDto?> UpdateTableContentAsync(
+        UpdateTableContentRequest request,
         CancellationToken ct = default);
 
     Task<DocumentTableAnchorDto?> SyncLinkedTableAsync(

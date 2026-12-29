@@ -26,13 +26,89 @@
             <Border Style="{StaticResource Card}" Padding="32"
                     Visibility="{Binding IsWorkspaceMissing, Converter={StaticResource BoolToVisibility}}">
                 <controls:EmptyState Glyph="&#xE8B7;" Title="No workspace selected"
-                                     Description="Select or create a Software Development research workspace before configuring its Research Starter.">
+                                     Description="Select or create a research workspace before configuring its Research Starter.">
                     <Button Style="{StaticResource Button.Primary}" Content="Go to Workspaces"
                             Command="{Binding OpenWorkspacesCommand}" />
                 </controls:EmptyState>
             </Border>
 
             <StackPanel Visibility="{Binding HasActiveWorkspace, Converter={StaticResource BoolToVisibility}}">
+
+                <Expander Header="Research planning and alignment" Margin="0,0,0,16">
+                    <StackPanel Margin="12">
+                        <TextBlock Text="{Binding AlignmentSummary}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                        <TextBlock Text="Planning is running. You can cancel; saved research is preserved." Visibility="{Binding IsAlignmentBusy, Converter={StaticResource BoolToVisibility}}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                        <ProgressBar IsIndeterminate="True" Height="4" Visibility="{Binding IsAlignmentBusy, Converter={StaticResource BoolToVisibility}}" Margin="0,0,0,8" />
+                        <TextBlock Text="Plan from a topic, objectives, academic questions or existing instruments. All recommendations require review. Manual entry below remains available." TextWrapping="Wrap" Margin="0,0,0,8" />
+                        <WrapPanel>
+                            <ComboBox ItemsSource="{Binding PlanningModes}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding PlanningMode}" AutomationProperties.Name="Research planning mode" MinWidth="230" Margin="0,0,8,8" />
+                            <ComboBox ItemsSource="{Binding PlanningTasks}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding PlanningTask}" AutomationProperties.Name="Research planning task" MinWidth="260" Margin="0,0,8,8" />
+                        </WrapPanel>
+                        <WrapPanel>
+                            <ComboBox ItemsSource="{Binding Objectives}" DisplayMemberPath="Statement" SelectedItem="{Binding AlignmentSelectedObjective}" AutomationProperties.Name="Objective to review" Width="260" Margin="0,0,8,8" />
+                            <ComboBox ItemsSource="{Binding Questions}" DisplayMemberPath="QuestionText" SelectedItem="{Binding AlignmentSelectedQuestion}" AutomationProperties.Name="Academic question to review" Width="260" Margin="0,0,8,8" />
+                        </WrapPanel>
+                        <TextBlock Text="{Binding AlignmentProviderInfo}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                        <CheckBox Content="Use configured AI for this task in AI-assisted mode" IsChecked="{Binding UseAlignmentAi}" Margin="0,0,0,6" />
+                        <CheckBox Content="I reviewed the provider and approve sending the planning structure and project text" IsChecked="{Binding ApproveAlignmentTransmission}" Margin="0,0,0,8" />
+                        <WrapPanel>
+                            <Button Content="Refresh plan summary" Command="{Binding RefreshAlignmentCommand}" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" />
+                            <Button Content="Recommend and review" Command="{Binding RecommendAlignmentCommand}" Style="{StaticResource Button.Primary}" Margin="0,0,8,8" />
+                            <Button Content="Cancel" Command="{Binding CancelAlignmentCommand}" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8" />
+                        </WrapPanel>
+                        <ItemsControl ItemsSource="{Binding AlignmentIssues}">
+                            <ItemsControl.ItemTemplate><DataTemplate>
+                                <TextBlock TextWrapping="Wrap" Margin="0,0,0,6"><Run Text="{Binding Severity}" /><Run Text=": " /><Run Text="{Binding Message}" /></TextBlock>
+                            </DataTemplate></ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <ListBox ItemsSource="{Binding AlignmentEntries}" SelectedItem="{Binding SelectedAlignmentEntry}" MaxHeight="280" AutomationProperties.Name="Research suggestions and decisions">
+                            <ListBox.ItemTemplate><DataTemplate>
+                                <StackPanel Margin="4">
+                                    <TextBlock Text="{Binding KindLabel}" FontWeight="SemiBold" />
+                                    <TextBlock Text="{Binding Suggestion.Text}" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Suggestion.Explanation}" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding ConfidenceLabel}" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding ReviewLabel}" />
+                                    <TextBlock Text="{Binding Suggestion.Instrument.Population}" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Suggestion.Instrument.Purpose}" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Suggestion.Instrument.Stage}" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Suggestion.Instrument.Limitations}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </DataTemplate></ListBox.ItemTemplate>
+                        </ListBox>
+                        <TextBlock Text="Edit the selected recommendation before approving it" Style="{StaticResource Text.FieldLabel}" Margin="0,8,0,4" />
+                        <TextBox Text="{Binding AlignmentEditedText, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" AutomationProperties.Name="Recommendation text" />
+                        <Expander Header="Edit or add an instrument plan" Margin="0,8,0,8">
+                            <StackPanel Margin="8">
+                                <TextBlock Text="For a new instrument, choose supported objectives/questions above. Existing plan links are preserved when editing. Instrument plans remain distinct from questionnaires." TextWrapping="Wrap" />
+                                <TextBlock Text="Instrument type" Style="{StaticResource Text.FieldLabel}" />
+                                <TextBox Text="{Binding InstrumentTypeText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Instrument type" />
+                                <TextBlock Text="Intended population or evidence corpus" Style="{StaticResource Text.FieldLabel}" />
+                                <TextBox Text="{Binding InstrumentPopulationText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Instrument population" />
+                                <TextBlock Text="Research purpose" Style="{StaticResource Text.FieldLabel}" />
+                                <TextBox Text="{Binding InstrumentPurposeText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Instrument purpose" />
+                                <TextBlock Text="Collection stage" Style="{StaticResource Text.FieldLabel}" />
+                                <TextBox Text="{Binding InstrumentStageText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Instrument collection stage" />
+                                <ComboBox ItemsSource="{Binding AlignmentQuestionnaireLinks}" DisplayMemberPath="Label" SelectedValuePath="Value" SelectedValue="{Binding InstrumentQuestionnaireLink}" AutomationProperties.Name="Link existing questionnaire" Margin="0,8,0,8" />
+                                <Button Content="Add instrument proposal for review" Command="{Binding AddInstrumentPlanCommand}" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" />
+                                <TextBlock Text="Combine compatible plans without pooling responses" Style="{StaticResource Text.FieldLabel}" />
+                                <ComboBox ItemsSource="{Binding AlignmentEntries}" DisplayMemberPath="Suggestion.Text" SelectedItem="{Binding SecondInstrumentPlan}" AutomationProperties.Name="Second instrument plan" />
+                                <Button Content="Propose combined instrument plan" Command="{Binding CombineInstrumentPlansCommand}" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,8,0,0" />
+                            </StackPanel>
+                        </Expander>
+                        <Button Content="Preview affected components" Command="{Binding PreviewAlignmentImpactCommand}" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,8,0,6" />
+                        <Button Content="Preview impact of unsaved manual changes" Command="{Binding PreviewManualAlignmentImpactCommand}" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,0,0,6" />
+                        <TextBlock Text="{Binding AlignmentImpactText}" TextWrapping="Wrap" />
+                        <CheckBox Content="I reviewed the affected components" IsChecked="{Binding AlignmentImpactReviewed}" Margin="0,6,0,6" />
+                        <CheckBox Content="I explicitly approve replacing protected research content" IsChecked="{Binding ApproveAlignmentReplacement}" Margin="0,0,0,6" />
+                        <TextBlock Text="For collected-data amendments, state the prospective, corrective or exploratory reason" TextWrapping="Wrap" />
+                        <TextBox Text="{Binding AlignmentAmendmentReason, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Research amendment reason" Margin="0,4,0,8" />
+                        <WrapPanel>
+                            <Button Content="Approve selected recommendation" Command="{Binding ApproveAlignmentCommand}" Style="{StaticResource Button.Primary}" Margin="0,0,8,0" />
+                            <Button Content="Reject selected recommendation" Command="{Binding RejectAlignmentCommand}" Style="{StaticResource Button.Secondary}" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Expander>
 
                 <!-- Archived workspace read-only banner -->
                 <controls:InfoBar Severity="Warning" Margin="0,0,0,16" Title="Archived workspace (read-only)"
@@ -564,6 +640,86 @@
                                         Visibility="{Binding HasActiveTemplate, Converter={StaticResource InverseBoolToVisibility}}" />
                             </WrapPanel>
                         </Grid>
+                    </Border>
+
+                    <!-- Researcher Decision Manager (Phase 7B.7 — Persistent Governance UI) -->
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.CardTitle}" Text="Researcher Decision Manager" />
+                                    <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding DecisionManagerStatusText}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <ComboBox ItemsSource="{Binding DecisionFilterOptions}" SelectedItem="{Binding SelectedDecisionFilter, Mode=TwoWay}" MinWidth="130" Margin="0,0,8,0" />
+                                    <Button Style="{StaticResource Button.Secondary}" Content="Refresh Decisions" Command="{Binding LoadGovernedDecisionsCommand}" />
+                                </StackPanel>
+                            </Grid>
+
+                            <ListBox ItemsSource="{Binding FilteredGovernedDecisions}"
+                                     SelectedItem="{Binding SelectedGovernedDecision, Mode=TwoWay}"
+                                     MaxHeight="180" Margin="0,0,0,10">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="2,3">
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding State}" FontSize="11" Foreground="{DynamicResource Brush.Accent}" Margin="8,0,0,0" />
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Label}" FontWeight="SemiBold" FontSize="12" />
+                                                <TextBlock Text="{Binding Value}" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="8" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox Grid.Column="0" Text="{Binding EditDecisionValue, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource TextBox.Compact}" ToolTip="Selected decision value (edit before approving or changing)" />
+                                <TextBox Grid.Column="2" Text="{Binding EditDecisionReasoning, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource TextBox.Compact}" ToolTip="Supporting reasoning or decision note" />
+                            </Grid>
+
+                            <WrapPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                <Button Style="{StaticResource Button.Primary}" Content="Approve / Edit &amp; Approve" Command="{Binding ApproveSelectedDecisionCommand}" Margin="0,0,6,6" />
+                                <Button Style="{StaticResource Button.Secondary}" Content="Preview Change Impact" Command="{Binding PreviewDecisionChangeImpactCommand}" Margin="0,0,6,6" />
+                                <Button Style="{StaticResource Button.Secondary}" Content="Reject" Command="{Binding RejectSelectedDecisionCommand}" Margin="0,0,6,6" />
+                                <Button Style="{StaticResource Button.Secondary}" Content="Defer" Command="{Binding DeferSelectedDecisionCommand}" Margin="0,0,6,6" />
+                                <Button Style="{StaticResource Button.Secondary}" Content="Reconsider" Command="{Binding ReconsiderSelectedDecisionCommand}" Margin="0,0,0,6" />
+                            </WrapPanel>
+
+                            <Border Visibility="{Binding HasPendingDecisionImpact, Converter={StaticResource BoolToVisibility}}"
+                                    Background="{DynamicResource Brush.WarningSubtle}" BorderBrush="{DynamicResource Brush.WarningBorder}"
+                                    BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding PendingDecisionImpactPreview.Summary}" TextWrapping="Wrap" FontSize="11.5" Foreground="{DynamicResource Brush.WarningText}" Margin="0,0,0,6" />
+                                    <Button Style="{StaticResource Button.Primary}" Content="Confirm Approved Decision Change" HorizontalAlignment="Left" Command="{Binding ConfirmDecisionChangeCommand}" />
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="Add New Approved Researcher Decision" FontWeight="SemiBold" FontSize="12" Margin="0,4,0,6" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="150" />
+                                    <ColumnDefinition Width="8" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="8" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="8" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ComboBox Grid.Column="0" ItemsSource="{Binding DecisionCategories}" SelectedItem="{Binding NewDecisionCategory, Mode=TwoWay}" />
+                                <TextBox Grid.Column="2" Text="{Binding NewDecisionLabel, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource TextBox.Compact}" ToolTip="Label (e.g., Primary Database)" />
+                                <TextBox Grid.Column="4" Text="{Binding NewDecisionValue, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource TextBox.Compact}" ToolTip="Approved value (e.g., PostgreSQL 16)" />
+                                <Button Grid.Column="6" Style="{StaticResource Button.Primary}" Content="Add Decision" Command="{Binding AddResearcherDecisionCommand}" />
+                            </Grid>
+                        </StackPanel>
                     </Border>
 
                     <Border Style="{StaticResource Card}">

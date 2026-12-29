@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using SkiliteScholar.Application.AI;
 using SkiliteScholar.Application.Auth;
@@ -268,11 +269,27 @@ public sealed class SemanticRetrievalTests
         Assert.Equal(0, job1.ChunksReused);
         var callsAfterFirst = h.FakeProvider.EmbeddingBatchCalls;
 
+        // An explicitly saved bibliographic correction must survive reindexing without changing document vectors.
+        var detail = (await h.Sources.GetByIdAsync(ws.Id, srcId))!;
+        int usageBeforeCorrection;
+        await using (var metadataDb = h.Scope.ContextFactory.CreateDbContext())
+            usageBeforeCorrection = await metadataDb.AiUsageRecords.CountAsync();
+        await h.Sources.UpdateMetadataAsync(ws.Id, srcId, new SaveAcademicSourceMetadataRequest(
+            detail.Title, detail.PublicationYear, detail.PublicationDate, detail.SourceType, detail.JournalOrConference,
+            detail.Publisher, detail.Edition, detail.Volume, detail.Issue, detail.PageRange, "10.1000/approved-indexing",
+            detail.Isbn, detail.Issn, detail.Url, detail.Abstract, detail.Keywords, detail.Language, detail.Institution,
+            detail.AccessDate, detail.UserNotes, MetadataProvenance.Manual, detail.Authors, detail.Tags, detail.ConcurrencyVersion));
+        await using (var metadataDb = h.Scope.ContextFactory.CreateDbContext())
+            Assert.Equal(usageBeforeCorrection, await metadataDb.AiUsageRecords.CountAsync());
+
         // 3. Re-indexing unchanged source reuses 100% of vectors with ZERO extra API calls!
         var job2 = await h.Indexer.IndexSourcesAsync(new IndexSourcesRequest(ws.Id, UserAuthorizedExternalTransmission: true));
         Assert.Equal(0, job2.ChunksEmbedded);
         Assert.Equal(job1.ChunksEmbedded, job2.ChunksReused);
         Assert.Equal(callsAfterFirst, h.FakeProvider.EmbeddingBatchCalls);
+        var metadataAfterIndexing = (await h.Sources.GetByIdAsync(ws.Id, srcId))!;
+        Assert.Equal("10.1000/approved-indexing", metadataAfterIndexing.Doi);
+        Assert.Equal(detail.CurrentRevisionId, metadataAfterIndexing.CurrentRevisionId);
 
         // 4. Changing embedding model marks existing vectors incompatible (no mixing!)
         await h.AiConfig.SaveForCurrentResearcherAsync(new SaveAiConfigurationRequest(

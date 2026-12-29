@@ -200,7 +200,22 @@ public sealed record InsertFigureIntoReportRequest(
     string? SourceAttribution = null,
     Guid? SupportingReferenceId = null,
     Guid? ReplaceExistingFigureAnchorId = null,
-    bool ConfirmedReplaceExisting = false);
+    bool ConfirmedReplaceExisting = false,
+    bool InsertCrossReferenceSentence = false);
+
+public sealed record InsertRenderedImageFigureRequest(
+    Guid WorkspaceId,
+    Guid SectionId,
+    string Caption,
+    string RelativeWorkspaceImagePath,
+    double WidthPx = 540,
+    double HeightPx = 340,
+    string? AcademicExplanation = null,
+    string? SourceAttribution = null,
+    Guid? SupportingReferenceId = null,
+    bool InsertCrossReferenceSentence = false,
+    Guid? AnalysisRunId = null,
+    int? DatasetRevisionAtRun = null);
 
 public sealed record ListOfFiguresReportDto(
     Guid WorkspaceId,
@@ -238,6 +253,7 @@ public interface IDiagramStudioService
 public interface IDocumentFigureService
 {
     Task<DocumentFigureAnchorDto> InsertDiagramIntoSectionAsync(InsertFigureIntoReportRequest request, CancellationToken ct = default);
+    Task<DocumentFigureAnchorDto> InsertRenderedImageFigureIntoSectionAsync(InsertRenderedImageFigureRequest request, CancellationToken ct = default);
     Task<DocumentFigureAnchorDto> UpdateFigureCaptionOrSyncAsync(Guid workspaceId, Guid figureAnchorId, string? newCaption = null, string? newExplanation = null, bool syncToLatestRevision = true, CancellationToken ct = default);
     Task RemoveFigureAsync(Guid workspaceId, Guid figureAnchorId, CancellationToken ct = default);
     Task<IReadOnlyList<DocumentFigureAnchorDto>> ListSectionFiguresAsync(Guid workspaceId, Guid sectionId, CancellationToken ct = default);

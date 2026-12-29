@@ -63,7 +63,8 @@ public sealed record AssembledResearchContext(
     Guid? ActiveProviderProfileId = null,
     ResearchDocumentType DocumentType = ResearchDocumentType.FinalYearProjectReport,
     IReadOnlyList<QuestionnaireContextSummaryDto>? QuestionnaireContextSummaries = null,
-    IReadOnlyList<StatisticalFindingContextSummaryDto>? StatisticalFindingSummaries = null);
+    IReadOnlyList<StatisticalFindingContextSummaryDto>? StatisticalFindingSummaries = null,
+    string? ApprovedAlignmentContext = null);
 
 public sealed record ResearchPromptBundle(
     string SystemPrompt,

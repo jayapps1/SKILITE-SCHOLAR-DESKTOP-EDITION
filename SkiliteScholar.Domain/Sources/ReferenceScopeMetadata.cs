@@ -37,30 +37,31 @@ public static partial class ReferenceScopeMetadata
     public static (string CitationKey, bool GroundsResearchDesign, bool ActiveInReportCitations, ReferenceRelevanceStatus Relevance)
         ReadFromSource(AcademicSource source)
     {
-        string? storedKey = null;
-        var groundsResearchDesign = true;
-        var activeInReportCitations = true;
-        var relevance = ReferenceRelevanceStatus.Unreviewed;
+        string? storedKey = string.IsNullOrWhiteSpace(source.CitationKey) ? null : source.CitationKey.Trim();
+        var groundsResearchDesign = source.GroundsResearchDesign;
+        var activeInReportCitations = source.ActiveInReportCitations;
+        var relevance = source.RelevanceStatus;
 
+        // Backward-compatibility fallback for any legacy __ref: system tags not yet migrated
         foreach (var tag in source.Tags)
         {
             var raw = tag.Name?.Trim() ?? string.Empty;
             if (!IsSystemTag(raw)) continue;
 
-            if (raw.StartsWith(KeyPrefix, StringComparison.OrdinalIgnoreCase))
+            if (raw.StartsWith(KeyPrefix, StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(storedKey))
             {
                 var val = raw[KeyPrefix.Length..].Trim();
                 if (!string.IsNullOrWhiteSpace(val)) storedKey = val;
             }
-            else if (raw.StartsWith(DesignPrefix, StringComparison.OrdinalIgnoreCase))
+            else if (raw.StartsWith(DesignPrefix, StringComparison.OrdinalIgnoreCase) && groundsResearchDesign)
             {
                 groundsResearchDesign = raw[DesignPrefix.Length..].Trim() != "0";
             }
-            else if (raw.StartsWith(ReportPrefix, StringComparison.OrdinalIgnoreCase))
+            else if (raw.StartsWith(ReportPrefix, StringComparison.OrdinalIgnoreCase) && activeInReportCitations)
             {
                 activeInReportCitations = raw[ReportPrefix.Length..].Trim() != "0";
             }
-            else if (raw.StartsWith(RelevancePrefix, StringComparison.OrdinalIgnoreCase))
+            else if (raw.StartsWith(RelevancePrefix, StringComparison.OrdinalIgnoreCase) && relevance == ReferenceRelevanceStatus.Unreviewed)
             {
                 if (Enum.TryParse<ReferenceRelevanceStatus>(raw[RelevancePrefix.Length..].Trim(), ignoreCase: true, out var parsed))
                 {

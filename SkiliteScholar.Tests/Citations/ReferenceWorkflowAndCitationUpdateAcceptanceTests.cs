@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using SkiliteScholar.Application.Auth;
@@ -231,10 +231,13 @@ public sealed class ReferenceWorkflowAndCitationUpdateAcceptanceTests
         Assert.Single(parsedEnw.Candidates);
         var enwProp = await h.Reconciliation.BuildCitationImportReviewProposalForCandidateAsync(
             h.WorkspaceId, stableSourceId, parsedEnw.Candidates[0], "agricart.enw", MetadataFieldOrigin.ImportedEndNote);
-        await h.Reconciliation.ApplyMetadataReviewAsync(new ApplyMetadataReviewRequest(
+        var issueCorrection = new ApplyMetadataReviewRequest(
             h.WorkspaceId, stableSourceId, enwProp.ExpectedConcurrencyVersion,
             new Dictionary<string, string?> { ["issue"] = "4" },
-            null, MetadataFieldOrigin.ImportedEndNote, MarkAsResearcherConfirmed: true));
+            null, MetadataFieldOrigin.ImportedEndNote, MarkAsResearcherConfirmed: true);
+        // Confirming the proposed result must not itself authorize replacing a protected value.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => h.Reconciliation.ApplyMetadataReviewAsync(issueCorrection));
+        await h.Reconciliation.ApplyMetadataReviewAsync(issueCorrection with { AllowReplaceProtectedMetadata = true });
 
         Assert.Single(await h.RefLib.ListForWorkspaceAsync(h.WorkspaceId));
 

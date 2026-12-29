@@ -27,6 +27,7 @@ public sealed partial class AcademicSource
     public string? Volume { get; set; }
     public string? Issue { get; set; }
     public string? PageRange { get; set; }
+    public string? ArticleNumber { get; set; }
     public string? Doi { get; set; }
     public string? NormalizedDoi { get; set; }
     public string? Isbn { get; set; }
@@ -53,6 +54,18 @@ public sealed partial class AcademicSource
 
     /// <summary>JSON array of normalized DOIs explicitly rejected/removed by the researcher so rescanning never restores them.</summary>
     public string RejectedDoisJson { get; set; } = "[]";
+
+    /// <summary>Stable workspace-scoped citation key (e.g. mensah2024attendance).</summary>
+    public string? CitationKey { get; set; }
+
+    /// <summary>Whether this source is eligible for Research Design / RAG AI retrieval.</summary>
+    public bool GroundsResearchDesign { get; set; } = true;
+
+    /// <summary>Whether this reference is active for Report Citations and bibliography generation.</summary>
+    public bool ActiveInReportCitations { get; set; } = true;
+
+    /// <summary>Researcher-assigned relevance triage status for this workspace.</summary>
+    public ReferenceRelevanceStatus RelevanceStatus { get; set; } = ReferenceRelevanceStatus.Unreviewed;
 
     public Guid? CurrentRevisionId { get; set; }
     public bool IsCitedInDocuments { get; set; }
@@ -95,6 +108,55 @@ public sealed partial class AcademicSource
         if (string.IsNullOrWhiteSpace(isbn)) return null;
         var digits = new string(isbn.Where(c => char.IsDigit(c) || c is 'X' or 'x').ToArray()).ToUpperInvariant();
         return string.IsNullOrWhiteSpace(digits) ? null : digits;
+    }
+
+    /// <summary>
+    /// Validates ISBN-10 (mod-11 checksum) or ISBN-13 (978/979 prefix + mod-10 checksum)
+    /// to reject arbitrary 10–13 digit grant/phone/ORCID numbers extracted from PDFs.
+    /// </summary>
+    public static bool IsValidIsbn(string? isbn)
+    {
+        var digits = NormalizeIsbn(isbn);
+        if (string.IsNullOrWhiteSpace(digits)) return false;
+
+        if (digits.Length == 10)
+        {
+            var sum = 0;
+            for (var i = 0; i < 10; i++)
+            {
+                var c = digits[i];
+                int val;
+                if (c == 'X')
+                {
+                    if (i != 9) return false;
+                    val = 10;
+                }
+                else if (char.IsDigit(c))
+                {
+                    val = c - '0';
+                }
+                else
+                {
+                    return false;
+                }
+                sum += val * (10 - i);
+            }
+            return sum % 11 == 0;
+        }
+
+        if (digits.Length == 13 && (digits.StartsWith("978", StringComparison.Ordinal) || digits.StartsWith("979", StringComparison.Ordinal)))
+        {
+            var sum = 0;
+            for (var i = 0; i < 13; i++)
+            {
+                if (!char.IsDigit(digits[i])) return false;
+                var val = digits[i] - '0';
+                sum += (i % 2 == 0) ? val : val * 3;
+            }
+            return sum % 10 == 0;
+        }
+
+        return false;
     }
 }
 

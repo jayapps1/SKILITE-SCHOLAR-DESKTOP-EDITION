@@ -73,12 +73,16 @@ public static class ResearchDocumentTypeMetadata
     public static bool IsProposal(ResearchDocumentType type) =>
         type is ResearchDocumentType.ProjectProposal or ResearchDocumentType.ResearchProposal;
 
-    public static string GetAiWritingDirective(ResearchDocumentType type) => IsProposal(type)
+    public static string GetAiWritingDirective(ResearchDocumentType type, bool isSoftwareProject = true) => IsProposal(type)
         ? $"DOCUMENT PURPOSE: {GetDisplayName(type)} (PLANNED RESEARCH / PROPOSAL). " +
-          "Write in prospective/planned framing (e.g., 'will design', 'is proposed to', 'expected outcomes'). " +
-          "Focus on problem motivation, proposed architecture/solution, planned methodology, expected deliverables, work plan, and resource/budget justification. " +
-          "CRITICAL: NEVER fabricate completed implementation details, fake test metrics, invented evaluation results, or completed findings."
+          "Write in prospective/planned framing (e.g., 'will investigate', 'is proposed to', 'expected outcomes'). " +
+          (isSoftwareProject
+              ? "Focus on problem motivation, proposed architecture/solution, planned methodology, expected deliverables, work plan, and resource/budget justification. "
+              : "Focus on problem motivation, theoretical/conceptual framing, planned research methodology, data collection and analysis strategy, ethical considerations, work plan, and expected contributions. ") +
+          "CRITICAL: NEVER fabricate completed implementation details, fake test metrics, invented evaluation results, or completed empirical findings."
         : $"DOCUMENT PURPOSE: {GetDisplayName(type)} (COMPLETED / EVIDENCE-BASED ACADEMIC DOCUMENT). " +
-          "Ground all claims about implementation, architecture, testing, and evaluation strictly in confirmed workspace facts and project evidence. " +
-          "If implementation or evaluation evidence is not yet present in the workspace, state honestly that the activity is planned or in progress rather than fabricating completed results or citations.";
+          (isSoftwareProject
+              ? "Ground all claims about implementation, architecture, testing, and evaluation strictly in confirmed workspace facts and project evidence. "
+              : "Ground all claims about research methodology, empirical data collection, analysis, findings, and evaluation strictly in confirmed workspace facts and verified research evidence. ") +
+          "If empirical, implementation, or evaluation evidence is not yet present in the workspace, state honestly that the activity is planned or in progress rather than fabricating completed results or citations.";
 }
