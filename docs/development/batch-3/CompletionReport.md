@@ -6,7 +6,7 @@ The existing Assistant, context engine and Writer now share a stronger academic 
 
 **Batch 3 implementation complete — automated verification passed — consolidated manual acceptance pending.**
 
-The final unfiltered suite passed **992 tests: 867 application, 91 desktop, 34 cloud; zero failures and zero skips**. Exact TRX comparison preserved all **961 original case names** and identified **31 added cases**. Release passed with zero warnings/errors; EF reported no model changes. The implementation backup receipt is completed after the authorized push. Interactive, live-provider, qualitative and commercial acceptance remain Pending.
+The final unfiltered suite passed **992 tests: 867 application, 91 desktop, 34 cloud; zero failures and zero skips**. Exact TRX comparison preserved all **961 original case names** and identified **31 added cases**. Release passed with zero warnings/errors; EF reported no model changes. Implementation commit `48827100d2b7698bcc0b9887251ddf93c2eda52e` was pushed and its actual remote hash verified. Interactive, live-provider, qualitative and commercial acceptance remain Pending.
 
 ## 2. Initial implementation audit
 
@@ -114,7 +114,7 @@ XML/comments explain bounded canonical context, character-based budgets, shared 
 
 ## 25. Modified files
 
-The source changes span Application additive contracts/policy, Infrastructure context/generation/recovery, Desktop Assistant/Writer view models/XAML, one extended isolated Writer fixture and three new regression files. A frozen inventory records **23 source/test/XAML hashes**. Documentation includes the initial audit, defect register, researcher/architecture guides, unscored fixtures/evaluation, consolidated acceptance and verification receipts. The final sanitized [verification inventory](ImplementationVerification.json) lists exact paths and evidence hashes. No Java, migration, dependency, release or verification-settings file is changed.
+The source changes span Application additive contracts/policy, Infrastructure context/generation/recovery, Desktop Assistant/Writer view models/XAML, one extended isolated Writer fixture and three new regression files. A frozen inventory records **23 source/test/XAML hashes** and **23 sanitized evidence hashes**. The implementation review covered 35 paths across this batch; the later documentation-only Git receipt brings the complete inventory to 36. Documentation includes the initial audit, defect register, researcher/architecture guides, unscored fixtures/evaluation, consolidated acceptance and verification receipts. The final sanitized [verification inventory](ImplementationVerification.json) lists exact paths and evidence hashes. No Java, migration, dependency, release or verification-settings file is changed.
 
 ## 26. Automated test results
 
@@ -154,12 +154,12 @@ All **30 scenarios remain Pending / Not Executed**, blank tested commit/date, Pe
 | Active development branch | `checkpoint/desktop-research-workflows-20261229` |
 | Initial local / actual remote | `4cdfe948c56c0132a7728fcf7f9ca72663e023a5` / identical |
 | Pre-implementation backup, actual remote verified | `face611b6f918d9a4ca8dfafd17a595e145bc895` |
-| Final implementation / verified actual remote | Pending |
-| Ahead/behind / working tree | Final verification Pending |
-| Main local / actual remote | `12c15a4d364251e6bfea697b48e0c270c8dc9d37` at initial verification; final check Pending |
+| Final implementation / actual remote at implementation push | `48827100d2b7698bcc0b9887251ddf93c2eda52e` / identical independently read-back hash |
+| Ahead/behind / working tree at implementation push | `0 / 0`; clean; subsequent changes only record the completed documentation receipt |
+| Main local / actual remote | `12c15a4d364251e6bfea697b48e0c270c8dc9d37`; unchanged after implementation push |
 | Java | Untouched; no Java command, file edit, commit or push |
 
-The implementation commit is recorded after completed test/build/EF checks and staged privacy review. A separate documentation-only Git receipt records its actual push and final synchronized state. No force push, history rewrite, main merge, visibility change or production release is part of this work.
+The implementation was committed after completed test/build/EF checks and staged privacy review. Its actual remote hash and clean synchronized state were verified before writing the documentation-only [GitReceipt.md](GitReceipt.md). That later receipt commit records completed checks without changing the tested application source. No force push, history rewrite, main merge, visibility change or production release is part of this work.
 
 ## 31. Remaining limitations
 
