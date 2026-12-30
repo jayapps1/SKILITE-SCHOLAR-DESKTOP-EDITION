@@ -1,0 +1,219 @@
+{
+  "candidates": [
+    {
+      "candidate": "CoreCandidate",
+      "counters": {
+        "total": "11",
+        "executed": "11",
+        "passed": "11",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      },
+      "nonPassing": [],
+      "trxSha256": "94b1a482a9f4c567203ccac8b661245fc615af75ef773bbd7e9f470f85add331"
+    },
+    {
+      "candidate": "EvidenceCandidate",
+      "counters": {
+        "total": "20",
+        "executed": "20",
+        "passed": "20",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      },
+      "nonPassing": [],
+      "trxSha256": "82ef0bb41cdf7d614bf8723c2bb7b71a331a97384f8e2724fd721a17e2d97858"
+    },
+    {
+      "candidate": "DesktopExistingCandidate",
+      "counters": {
+        "total": "70",
+        "executed": "70",
+        "passed": "70",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      },
+      "nonPassing": [],
+      "trxSha256": "002eaf00e6deb37727244e0ac6f290af0b842837c5b977424992bcdc6645beed"
+    },
+    {
+      "candidate": "DesktopCommandsCandidate",
+      "counters": {
+        "total": "13",
+        "executed": "13",
+        "passed": "13",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      },
+      "nonPassing": [],
+      "trxSha256": "60f1f60162c9714b62c7cb609c71e95a559d74ffb995a79c7bb0b0eca012bb83"
+    },
+    {
+      "candidate": "IntegrationCandidate",
+      "counters": {
+        "total": "30",
+        "executed": "30",
+        "passed": "30",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      },
+      "nonPassing": [],
+      "trxSha256": "c393b97a20a16db0c43971dc138d401aae016454f6242f6d8507d2776209631c"
+    }
+  ],
+  "corrections": [
+    "Simulation chart caption referenced a nonexistent finding.Title; corrected to the actual Question contract.",
+    "Two new desktop test files required Desktop.Services namespace for INavigationService; fixed imports.",
+    "A collection Any assertion emitted xUnit2012; retained behavior with Assert.DoesNotContain.",
+    "Any additional integration failures and fixes are recorded in the completion update before final verification."
+  ],
+  "baselineInvestigation": {
+    "observedUtc": "2026-12-30T09:49:46.187281+00:00",
+    "status": "BLOCKED_BASELINE_TIMING_REQUIREMENT_NOT_MET",
+    "head": "26eabe03077c73e8e050eacc72aeadf29f5d32c9",
+    "branch": "checkpoint/desktop-research-workflows-20261229",
+    "remote": "https://github.com/jayapps1/SKILITE-SCHOLAR-DESKTOP-EDITION.git",
+    "authenticatedRemoteHead": "26eabe03077c73e8e050eacc72aeadf29f5d32c9",
+    "ahead": 0,
+    "behind": 0,
+    "initialWorkingTree": "clean",
+    "currentWorkingTree": "clean",
+    "priorSourceFilesMatching": 53,
+    "allPriorSourceHashesMatch": true,
+    "releaseBuild": {
+      "passed": true,
+      "warnings": 0,
+      "errors": 0,
+      "sha256": "14eb344387e68130f8322191b789268c20b2d94d4072cbe0cfdd85743d13e789"
+    },
+    "efModelConsistent": true,
+    "completeBaselineRegressionVerified": false,
+    "expectedBaselineTests": 864,
+    "timingFailure": {
+      "test": "SubmissionPreflight_DetectsTemplateDeviations_EmptyPrelims_Watermark_TitleMismatch_AndDecisionConflicts",
+      "unchangedLimitMilliseconds": 5000,
+      "observedMilliseconds": [
+        7429,
+        5566,
+        5328,
+        5596
+      ],
+      "firstObservation": "Unfiltered baseline candidate",
+      "laterObservations": "Two separate isolated fresh test-host executions"
+    },
+    "observedMachineLoad": {
+      "cpuPercent": 100,
+      "logicalProcessors": 8,
+      "freePhysicalMemoryKiB": 1419680,
+      "totalVisibleMemoryKiB": 16364016,
+      "timeUtc": "2026-12-30T09:49:12.1584060Z"
+    },
+    "causeAssessment": "Timing requirement is reproducibly unmet. High observed external machine load is a material confounder; it does not prove the only cause. Functional assertions preceding the stopwatch assertion did not fail in the isolated observations. No source defect or fix is claimed.",
+    "candidateHistory": [
+      "Initial overlapping build/test caused 38 DLL-copy warnings and 6 errors; only owned test processes stopped. Candidate retained.",
+      "Serialized full Release build then passed with zero warnings/errors.",
+      "Next unfiltered candidate passed desktop 70 and cloud 34 but hit export timing assertion; stopped after recorded failure for isolated investigation. No complete application-suite success is claimed."
+    ],
+    "approvalHistory": "First authenticated fetch attempt was not executed because automatic approval review hit a usage limit. Later reviewed regression/fetch commands were accepted; authenticated remote equality succeeded. No approval bypass used.",
+    "implementationStarted": false,
+    "applicationSourceChanged": false,
+    "testAssertionsChanged": false,
+    "testsExcludedFromFinalVerification": false,
+    "originalResearcherDatabasesModified": false,
+    "manualAcceptance": "PAUSED / PENDING",
+    "nextAction": "Wait for confirmation that competing machine work is paused, remeasure the unchanged timing case, then complete a fresh unfiltered baseline before Part D.2A implementation.",
+    "profiler": {
+      "scope": "Existing synthetic fixture and unchanged compiler; temporary timing proxies, outside the repository source and test suite",
+      "compilerMilliseconds": [
+        5186.68,
+        96.92
+      ],
+      "sameValidationIssueCount": 18,
+      "bothBlocking": false,
+      "limitations": "Cold/second-call comparison demonstrates first-use overhead. It does not isolate the sole cause or replace the unchanged regression assertion."
+    },
+    "resumeVerification": "Uninterrupted full suite active after another zero-warning Release build; original runner settings and all assertions retained."
+  },
+  "limits": "Only FinalResumedComplete TRX/build/model and frozen source hashes certify the final implementation. Earlier successful candidates certify their earlier bytes only.",
+  "resumedVerificationAttempts": [
+    {
+      "attempt": "FinalResumed",
+      "result": "Incomplete: Desktop 83 and Cloud 34 passed; process ended without application TRX. Not counted as full verification."
+    },
+    {
+      "attempt": "FinalResumedComplete",
+      "result": "Completed with exit code 0; all 907 cases passed, zero failed/skipped."
+    },
+    {
+      "attempt": "Sandbox default Release build",
+      "result": "NU1301: sandbox blocked NuGet socket access; approved normal-profile retry requested."
+    },
+    {
+      "attempt": "Normal-profile retry using sandbox-created log",
+      "result": "Log access denied before build; not counted as a build."
+    },
+    {
+      "attempt": "Normal-profile Release build with fresh log",
+      "result": "Restore succeeded; CS2012 on sandbox-created Desktop obj DLL. No source compilation defect diagnosed."
+    },
+    {
+      "attempt": "Sandbox Release build --no-restore",
+      "result": "Completed with exit code 0, zero warnings/errors using restored dependencies."
+    }
+  ]
+}

@@ -1,0 +1,89 @@
+{
+  "status": "PASS",
+  "scope": "Executed automated behavior; live/visual acceptance pending",
+  "cases": [
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_CrossDisciplineWholeAnalysisPersistsActualDistributionsTablesAndRecoverableChartsWithoutObjectives(discipline: \"Engineering\")",
+      "outcome": "Passed",
+      "duration": "00:00:03.1942876"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_CrossDisciplineWholeAnalysisPersistsActualDistributionsTablesAndRecoverableChartsWithoutObjectives(discipline: \"Agriculture\")",
+      "outcome": "Passed",
+      "duration": "00:00:02.3768180"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_CrossDisciplineWholeAnalysisPersistsActualDistributionsTablesAndRecoverableChartsWithoutObjectives(discipline: \"Education\")",
+      "outcome": "Passed",
+      "duration": "00:00:02.6164535"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_CrossDisciplineWholeAnalysisPersistsActualDistributionsTablesAndRecoverableChartsWithoutObjectives(discipline: \"Environmental studies\")",
+      "outcome": "Passed",
+      "duration": "00:00:03.0382753"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_CrossDisciplineWholeAnalysisPersistsActualDistributionsTablesAndRecoverableChartsWithoutObjectives(discipline: \"Social science\")",
+      "outcome": "Passed",
+      "duration": "00:00:02.6802295"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_CrossDisciplineWholeAnalysisPersistsActualDistributionsTablesAndRecoverableChartsWithoutObjectives(discipline: \"Marketing\")",
+      "outcome": "Passed",
+      "duration": "00:00:02.7752525"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_UnsupportedRankingIsPersistedAsAnHonestLimitationAndCannotBeApprovedWhileTextOnlyResultsRemainAvailable",
+      "outcome": "Passed",
+      "duration": "00:00:04.7463398"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_ConsentExclusionsRoutingAndMissingCellsRetainRawRowsAndItemSpecificDenominators",
+      "outcome": "Passed",
+      "duration": "00:00:02.4672576"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.PriorityClassification_ConservativeOriginalLabels(header: \"How useful is email in your work?\", expected: ResearchItem)",
+      "outcome": "Passed",
+      "duration": "00:00:00.0000267"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.PriorityClassification_ConservativeOriginalLabels(header: \"Consent acknowledgement\", expected: ScreeningReview)",
+      "outcome": "Passed",
+      "duration": "00:00:00.0007182"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.PriorityClassification_ConservativeOriginalLabels(header: \"Q01. Role\", expected: Demographic)",
+      "outcome": "Passed",
+      "duration": "00:00:00.0004213"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.PriorityClassification_ConservativeOriginalLabels(header: \"Q35. Written recommendations\", expected: ResearchItem)",
+      "outcome": "Passed",
+      "duration": "00:00:00.0010317"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.PriorityClassification_ConservativeOriginalLabels(header: \"Timestamp\", expected: Administrative)",
+      "outcome": "Passed",
+      "duration": "00:00:00.0000169"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.PriorityClassification_ConservativeOriginalLabels(header: \"Test data acknowledgement\", expected: Administrative)",
+      "outcome": "Passed",
+      "duration": "00:00:00.0000140"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.PartB_RoutedSkips_AreStoredSeparatelyFromMissingAndExcludedFromItemDenominators",
+      "outcome": "Passed",
+      "duration": "00:00:03.2183879"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Questionnaires.GoogleFormsSheetsAndTeamMergeTests.SharedGoogleForms_StructureMapping_PaginatedImport_IdempotentSync_OverrideProtection_RemoteDeleteFlag_AndPrivacy",
+      "outcome": "Passed",
+      "duration": "00:00:04.1295265"
+    }
+  ],
+  "newMigrations": null,
+  "originalResearcherDatabasesModified": false,
+  "paidAiRequests": 0
+}

@@ -60,6 +60,7 @@ public sealed partial class ResearchWriterViewModel
     public bool HasResearchComponentReview => ResearchComponentReviewItems.Count > 0;
     partial void OnSelectedSectionIdChanged(Guid? value)
     {
+        ClearWriterQuestionnaireEvidence();
         _researchSynchronizationCancellation?.Cancel(); ClearWriterResearchReview();
         SelectedResearchComponentPurpose = ResearchComponentPurposeChoices[0];
     }
@@ -73,6 +74,7 @@ public sealed partial class ResearchWriterViewModel
     }
     private void ClearWriterResearchContext()
     {
+        ClearWriterQuestionnaireEvidence();
         _writerResearchEpoch++; _researchSynchronizationCancellation?.Cancel(); _writerResearch = null; _writerResearchOwner = null;
         ClearWriterResearchReview(); SharedResearchSummary = ""; ResearchSynchronizationStatus = "";
         SelectedResearchComponentPurpose = ResearchComponentPurposeChoices[0]; SelectedResearchComponentIntent = ResearchComponentIntentChoices[0];
@@ -91,6 +93,7 @@ public sealed partial class ResearchWriterViewModel
         if (CurrentAiPreview?.ResearchStructureFingerprint is { } fingerprint && fingerprint != structure.Context.Fingerprint)
             ResearchSynchronizationStatus = "Shared research changed since this preview. Existing manuscript is preserved; review a fresh proposal before acceptance.";
         await LoadProjectContextAsync(active.Id);
+        await RefreshWriterQuestionnaireEvidenceAsync();
     }
 
     private async Task RunResearchSynchronizationAsync(Func<CancellationToken, Task> operation)

@@ -25,6 +25,7 @@ bld/
 *.user
 *.userosscache
 *.sln.docstates
+*_wpftmp.csproj
 .vs/
 project.lock.json
 project.fragment.lock.json

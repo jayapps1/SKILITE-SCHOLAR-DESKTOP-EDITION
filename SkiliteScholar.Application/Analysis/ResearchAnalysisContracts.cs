@@ -13,7 +13,16 @@ public interface IResearchAnalysisNavigationContext
     Guid? ConsumePendingQuestionnaireId();
     void PrepareManagerRequest(ResearchAnalysisManagerRequest request) => PendingQuestionnaireId = request.QuestionnaireId;
     ResearchAnalysisManagerRequest? ConsumeManagerRequest() => null;
+    void PrepareWriterQuestionnaireHandoff(WriterQuestionnaireHandoff request) { }
+    WriterQuestionnaireHandoff? ConsumeQuestionnaireHandoff(Guid workspace, Guid researcher) => null;
+    WriterQuestionnaireHandoff? GetWriterReturnTarget(Guid workspace, Guid researcher) => null;
+    void PrepareWriterReturn(WriterQuestionnaireHandoff request) { }
+    WriterQuestionnaireHandoff? ConsumeWriterReturn(Guid workspace, Guid researcher) => null;
 }
+
+/// <summary>One-use navigation identity only. Manuscript text and private responses never enter this bridge.</summary>
+public sealed record WriterQuestionnaireHandoff(Guid Id, Guid WorkspaceId, Guid ResearcherId,
+    Guid WriterSectionId, int WriterSectionVersion, Guid? QuestionnaireId, bool Analyse, bool IncludeSimulated = false);
 
 /// <summary>One-use, workspace/researcher-bound handoff to existing review/export controls.</summary>
 public sealed record ResearchAnalysisManagerRequest(Guid WorkspaceId, Guid ResearcherId, Guid QuestionnaireId,
@@ -168,7 +177,10 @@ public sealed record SavedAnalysisRunDto(
     IReadOnlyList<Guid> LinkedObjectiveIds,
     IReadOnlyList<Guid> LinkedResearchQuestionIds,
     DateTime CreatedUtc,
-    DateTime UpdatedUtc);
+    DateTime UpdatedUtc)
+{
+    public bool IsWholeQuestionnaireAggregate { get; init; }
+}
 
 public sealed record SaveAnalysisRunRequest(
     Guid WorkspaceId,

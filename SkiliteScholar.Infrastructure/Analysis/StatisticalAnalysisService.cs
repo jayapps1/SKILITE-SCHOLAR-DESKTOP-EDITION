@@ -16,6 +16,27 @@ namespace SkiliteScholar.Infrastructure.Analysis;
 public sealed class ResearchAnalysisNavigationContext : IResearchAnalysisNavigationContext
 {
     private ResearchAnalysisManagerRequest? _managerRequest;
+    private WriterQuestionnaireHandoff? _questionnaireHandoff, _writerTarget, _writerReturn;
+    public void PrepareWriterQuestionnaireHandoff(WriterQuestionnaireHandoff request)
+    { _questionnaireHandoff = request; _writerTarget = null; _writerReturn = null; }
+    public WriterQuestionnaireHandoff? ConsumeQuestionnaireHandoff(Guid workspace, Guid researcher)
+    {
+        var request = _questionnaireHandoff; _questionnaireHandoff = null;
+        _writerTarget = request?.WorkspaceId == workspace && request.ResearcherId == researcher ? request : null;
+        return _writerTarget;
+    }
+    public WriterQuestionnaireHandoff? GetWriterReturnTarget(Guid workspace, Guid researcher) =>
+        _writerTarget?.WorkspaceId == workspace && _writerTarget.ResearcherId == researcher ? _writerTarget : null;
+    public void PrepareWriterReturn(WriterQuestionnaireHandoff request)
+    {
+        if (_writerTarget?.Id != request.Id) throw new InvalidOperationException("The Writer return context changed.");
+        _writerReturn = request; _writerTarget = null;
+    }
+    public WriterQuestionnaireHandoff? ConsumeWriterReturn(Guid workspace, Guid researcher)
+    {
+        var request = _writerReturn; _writerReturn = null;
+        return request?.WorkspaceId == workspace && request.ResearcherId == researcher ? request : null;
+    }
     public Guid? PendingQuestionnaireId { get; set; }
     public void PrepareManagerRequest(ResearchAnalysisManagerRequest request)
     { _managerRequest = request; PendingQuestionnaireId = request.QuestionnaireId; }
@@ -356,6 +377,9 @@ public sealed partial class StatisticalAnalysisService(
             .FirstOrDefaultAsync(x => x.Id == runId && x.WorkspaceId == workspaceId && x.ResearcherId == researcherId, cancellationToken)
             .ConfigureAwait(false)
             ?? throw new UnauthorizedAccessException("Saved analysis run not found or unauthorized.");
+
+        if (status == AnalysisFindingStatus.ApprovedFinding && QuestionnaireWorkflowRecords.IsAggregate(entity.ParametersJson))
+            throw new InvalidOperationException("Review and approve individual selected findings in the consolidated workflow; saving a complete analysis does not approve every item.");
 
         entity.Status = status;
         entity.AcademicInterpretation = academicInterpretation;
@@ -1382,7 +1406,8 @@ public sealed partial class StatisticalAnalysisService(
             e.Id, e.WorkspaceId, e.QuestionnaireId, qTitle,
             e.DatasetRevisionAtRun, currentRev, currentRev != e.DatasetRevisionAtRun,
             e.Title, e.Method, e.Status, res, chart, e.AcademicInterpretation,
-            objIds, rqIds, e.CreatedUtc, e.UpdatedUtc);
+            objIds, rqIds, e.CreatedUtc, e.UpdatedUtc)
+        { IsWholeQuestionnaireAggregate = QuestionnaireWorkflowRecords.IsAggregate(e.ParametersJson) };
     }
 
     private static QualitativeThemeCodeDto MapTheme(QualitativeThemeCode e)
@@ -1402,7 +1427,7 @@ public sealed partial class StatisticalAnalysisService(
         return currentUser.ResearcherId.Value;
     }
 
-    private static async Task<ResearchQuestionnaire?> LoadQuestionnaireAsync(
+    internal static async Task<ResearchQuestionnaire?> LoadQuestionnaireAsync(
         ScholarDbContext db, Guid workspaceId, Guid researcherId, Guid questionnaireId, CancellationToken ct)
     {
         var questionnaire = await db.ResearchQuestionnaires.AsNoTracking()

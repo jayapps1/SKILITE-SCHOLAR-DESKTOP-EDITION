@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 using SkiliteScholar.Application.AI;
+using SkiliteScholar.Application.Analysis;
 using SkiliteScholar.Application.Assistant;
 using SkiliteScholar.Application.Auth;
 using SkiliteScholar.Application.Citations;
@@ -142,11 +143,15 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         ReferenceMetadataChanges? metadataChanges = null,
         ReferenceReviewNavigation? referenceReviewNavigation = null,
         IResearchComponentSynchronizationService? researchSynchronization = null,
-        IResearchContextChanges? researchContextChanges = null)
+        IResearchContextChanges? researchContextChanges = null,
+        IQuestionnaireWorkflowService? questionnaireWorkflow = null,
+        IResearchAnalysisNavigationContext? analysisNavigation = null)
         : base(AppRoutes.ResearchWriter)
     {
         _workspaceContext = workspaceContext;
         _researchSynchronization = researchSynchronization;
+        _writerQuestionnaireWorkflow = questionnaireWorkflow;
+        _writerAnalysisNavigation = analysisNavigation;
         _sharedResearchSubscription = new(researchContextChanges, workspaceContext, RefreshWriterSharedResearchAsync,
             _ => ResearchSynchronizationStatus = "Shared research could not be refreshed. Keep your draft and retry Synchronise Research Components.");
         _workspaceStorage = workspaceStorage;
@@ -284,6 +289,7 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         OnPropertyChanged(nameof(CanUseSavedAiDrafts));
         await LoadWorkspaceDocumentAsync();
         if (_researchSynchronization is not null) await RefreshWriterSharedResearchAsync();
+        await RestoreQuestionnaireWriterReturnAsync();
     }
 
     public override void OnNavigatedFrom()
@@ -717,6 +723,7 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         await LoadReviewAndVersionsAsync(workspaceId);
         await LoadFiguresAndDiagramsAsync(workspaceId);
         await CheckInterruptedDraftCheckpointAsync();
+        await RefreshWriterQuestionnaireEvidenceAsync();
     }
 
     private void UpdateMainChapterToggleState(ResearchDocumentSectionDetailDto detail)

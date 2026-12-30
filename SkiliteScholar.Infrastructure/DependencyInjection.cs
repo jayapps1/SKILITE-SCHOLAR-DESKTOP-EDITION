@@ -286,6 +286,7 @@ public static class DependencyInjection
         // Research Analysis Workspace (Deterministic Statistical Engine, Visualization & Report Integration)
         services.AddSingleton<IResearchAnalysisNavigationContext, ResearchAnalysisNavigationContext>();
         services.AddSingleton<IStatisticalAnalysisService, StatisticalAnalysisService>();
+        services.AddSingleton<IQuestionnaireWorkflowService, QuestionnaireWorkflowService>();
         services.AddSingleton<IQuestionnaireManagerService, QuestionnaireManagerService>();
         services.AddSingleton<IStatisticalChartRenderer, StatisticalChartRenderer>();
         services.AddSingleton<IResearchAnalysisReportService, ResearchAnalysisReportService>();

@@ -1,0 +1,191 @@
+{
+  "status": "PASS",
+  "disciplines": [
+    "Education",
+    "Agriculture",
+    "Marketing",
+    "Engineering",
+    "Social science",
+    "Environmental studies"
+  ],
+  "fixtures": "Common supported mixed-measurement fixture across disciplines; separate independent-instrument, consent/routing and non-questionnaire cases verify their distinctive requirements.",
+  "cases": [
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_CrossDisciplineWholeAnalysisPersistsActualDistributionsTablesAndRecoverableChartsWithoutObjectives(discipline: \"Engineering\")",
+      "outcome": "Passed",
+      "duration": "00:00:03.1942876"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_CrossDisciplineWholeAnalysisPersistsActualDistributionsTablesAndRecoverableChartsWithoutObjectives(discipline: \"Agriculture\")",
+      "outcome": "Passed",
+      "duration": "00:00:02.3768180"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_CrossDisciplineWholeAnalysisPersistsActualDistributionsTablesAndRecoverableChartsWithoutObjectives(discipline: \"Education\")",
+      "outcome": "Passed",
+      "duration": "00:00:02.6164535"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_CrossDisciplineWholeAnalysisPersistsActualDistributionsTablesAndRecoverableChartsWithoutObjectives(discipline: \"Environmental studies\")",
+      "outcome": "Passed",
+      "duration": "00:00:03.0382753"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_CrossDisciplineWholeAnalysisPersistsActualDistributionsTablesAndRecoverableChartsWithoutObjectives(discipline: \"Social science\")",
+      "outcome": "Passed",
+      "duration": "00:00:02.6802295"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_CrossDisciplineWholeAnalysisPersistsActualDistributionsTablesAndRecoverableChartsWithoutObjectives(discipline: \"Marketing\")",
+      "outcome": "Passed",
+      "duration": "00:00:02.7752525"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_IndependentRequirementsAndEvaluationInstrumentsNeverPoolTheirSubmissionsOrFindings",
+      "outcome": "Passed",
+      "duration": "00:00:02.3216891"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_ConsentExclusionsRoutingAndMissingCellsRetainRawRowsAndItemSpecificDenominators",
+      "outcome": "Passed",
+      "duration": "00:00:02.4672576"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_NonQuestionnaireResearchDoesNotAcquireAnUnnecessaryQuestionnaireEvidencePrompt(methodology: \"Laboratory observation\")",
+      "outcome": "Passed",
+      "duration": "00:00:02.3869003"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_NonQuestionnaireResearchDoesNotAcquireAnUnnecessaryQuestionnaireEvidencePrompt(methodology: \"Documentary evidence\")",
+      "outcome": "Passed",
+      "duration": "00:00:02.4014356"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_NonQuestionnaireResearchDoesNotAcquireAnUnnecessaryQuestionnaireEvidencePrompt(methodology: \"Technical evaluation\")",
+      "outcome": "Passed",
+      "duration": "00:00:02.3216908"
+    }
+  ],
+  "performanceMeasurements": [
+    {
+      "discipline": "Engineering",
+      "milliseconds": 52.4668
+    },
+    {
+      "discipline": "Environmental studies",
+      "milliseconds": 87.6136
+    },
+    {
+      "discipline": "Marketing",
+      "milliseconds": 40.3674
+    },
+    {
+      "discipline": "Social science",
+      "milliseconds": 53.4234
+    },
+    {
+      "discipline": "Agriculture",
+      "milliseconds": 54.2842
+    },
+    {
+      "discipline": "Education",
+      "milliseconds": 28.5346
+    }
+  ],
+  "scenarios": [
+    {
+      "number": 1,
+      "automatedCases": [
+        "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.PriorityImport_150Rows35Items_OriginalIdsFinalItem_Reimport_AnalysisAndRestart",
+        "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_CrossDisciplineWholeAnalysisPersistsActualDistributionsTablesAndRecoverableChartsWithoutObjectives(discipline: \"Engineering\")",
+        "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_CrossDisciplineWholeAnalysisPersistsActualDistributionsTablesAndRecoverableChartsWithoutObjectives(discipline: \"Agriculture\")",
+        "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_CrossDisciplineWholeAnalysisPersistsActualDistributionsTablesAndRecoverableChartsWithoutObjectives(discipline: \"Education\")",
+        "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_CrossDisciplineWholeAnalysisPersistsActualDistributionsTablesAndRecoverableChartsWithoutObjectives(discipline: \"Environmental studies\")",
+        "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_CrossDisciplineWholeAnalysisPersistsActualDistributionsTablesAndRecoverableChartsWithoutObjectives(discipline: \"Social science\")",
+        "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_CrossDisciplineWholeAnalysisPersistsActualDistributionsTablesAndRecoverableChartsWithoutObjectives(discipline: \"Marketing\")",
+        "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2A_OneClickCommandBypassesAdvancedScopeAutomaticallyDisplaysSavedTablesAndDoesNotRenderATableOnlyChart"
+      ],
+      "limit": "Import regression and real coordinator/command integration verified separately; no interactive end-to-end window run."
+    },
+    {
+      "number": 2,
+      "automatedCases": [
+        "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_AnalysisFirstThenCanonicalAlignmentRetainsCalculatedValuesAndHistoryWithoutRepeatingStatistics"
+      ],
+      "limit": "Canonical mapping retrieval verified; full semantic inference deferred."
+    },
+    {
+      "number": 3,
+      "automatedCases": [
+        "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_AnalysisFirstThenCanonicalAlignmentRetainsCalculatedValuesAndHistoryWithoutRepeatingStatistics"
+      ],
+      "limit": "Real stored calculation reuse after approved mapping."
+    },
+    {
+      "number": 4,
+      "automatedCases": [
+        "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2A_WriterMissingAnalysisPromptStopsGenerationUntilAnExplicitEvidenceChoice",
+        "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2A_WriterAnalyseAndReviewPreparesOwnedSectionVersionAndNavigatesWithoutGeneratingWriting",
+        "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2A_WriterHandoffOpensOneOwnedAnalysisAndReturnsTheOriginalSectionWithoutAWritingRequest"
+      ],
+      "limit": "Real STA commands with transport doubles; backend calculation separately integrated."
+    },
+    {
+      "number": 5,
+      "automatedCases": [
+        "SkiliteScholar.Tests.Writer.Phase7B5DAcademicDocumentCompilationTests.D2A_RealWriterReceivesOnlyCurrentApprovedValuesAndExplicitExclusionUsesOneOriginalGenerationRequest"
+      ],
+      "limit": "Real original Writer/context service with mocked provider."
+    },
+    {
+      "number": 6,
+      "automatedCases": [
+        "SkiliteScholar.Tests.Questionnaires.GoogleFormsSheetsAndTeamMergeTests.SharedGoogleForms_StructureMapping_PaginatedImport_IdempotentSync_OverrideProtection_RemoteDeleteFlag_AndPrivacy",
+        "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_ResponseRefreshMakesOldEvidenceOutdatedButNewCompletedAnalysisRequiresReviewRatherThanAnotherRefresh"
+      ],
+      "limit": "Existing mocked Google sync and real revision refresh tested separately."
+    },
+    {
+      "number": 7,
+      "automatedCases": [
+        "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_CrossDisciplineWholeAnalysisPersistsActualDistributionsTablesAndRecoverableChartsWithoutObjectives(discipline: \"Engineering\")",
+        "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_CrossDisciplineWholeAnalysisPersistsActualDistributionsTablesAndRecoverableChartsWithoutObjectives(discipline: \"Agriculture\")",
+        "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_CrossDisciplineWholeAnalysisPersistsActualDistributionsTablesAndRecoverableChartsWithoutObjectives(discipline: \"Education\")",
+        "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_CrossDisciplineWholeAnalysisPersistsActualDistributionsTablesAndRecoverableChartsWithoutObjectives(discipline: \"Environmental studies\")",
+        "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_CrossDisciplineWholeAnalysisPersistsActualDistributionsTablesAndRecoverableChartsWithoutObjectives(discipline: \"Social science\")",
+        "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_CrossDisciplineWholeAnalysisPersistsActualDistributionsTablesAndRecoverableChartsWithoutObjectives(discipline: \"Marketing\")",
+        "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_ConcurrentClicksAndServiceRecreationReuseOneCompleteAnalysisWithoutRepeatingCalculations"
+      ],
+      "limit": "Service recreation/database reload; manual process restart pending."
+    },
+    {
+      "number": 8,
+      "automatedCases": [
+        "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_SimulatedDataNeedsAnExplicitAnalysisActionAndNeverBecomesGenuineWriterEvidence",
+        "SkiliteScholar.Tests.Writer.Phase7B5DAcademicDocumentCompilationTests.PriorityQuestionnaires_ApprovedWriterContextAcrossDatasets_SimulatedDocxPdfExports"
+      ],
+      "limit": "New genuine Writer gate excludes simulation; existing explicit simulated preview/export stays labelled."
+    },
+    {
+      "number": 9,
+      "automatedCases": [
+        "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_IndependentRequirementsAndEvaluationInstrumentsNeverPoolTheirSubmissionsOrFindings",
+        "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_NamedEvaluationSectionSelectsApprovedEvidenceFromTheRelevantIndependentInstrumentPurpose(classification: Chapter, title: \"CHAPTER XI: Evaluation findings\")",
+        "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_NamedEvaluationSectionSelectsApprovedEvidenceFromTheRelevantIndependentInstrumentPurpose(classification: Custom, title: \"Evaluation findings\")",
+        "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_NamedEvaluationSectionSelectsApprovedEvidenceFromTheRelevantIndependentInstrumentPurpose(classification: Testing, title: \"Evaluation findings\")"
+      ],
+      "limit": "Independent sample sizes and purpose-specific retrieval."
+    },
+    {
+      "number": 10,
+      "automatedCases": [
+        "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_NonQuestionnaireResearchDoesNotAcquireAnUnnecessaryQuestionnaireEvidencePrompt(methodology: \"Laboratory observation\")",
+        "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_NonQuestionnaireResearchDoesNotAcquireAnUnnecessaryQuestionnaireEvidencePrompt(methodology: \"Documentary evidence\")",
+        "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_NonQuestionnaireResearchDoesNotAcquireAnUnnecessaryQuestionnaireEvidencePrompt(methodology: \"Technical evaluation\")",
+        "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_ReadinessHonoursDeclaredMethodologyWithoutInventingACompulsoryQuestionnaire(methodology: \"A survey using questionnaires\", expected: Unavailable)",
+        "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_ReadinessHonoursDeclaredMethodologyWithoutInventingACompulsoryQuestionnaire(methodology: \"Documentary analysis without questionnaires\", expected: Unnecessary)"
+      ],
+      "limit": "No compulsory questionnaire readiness prompt; existing non-questionnaire Writer regressions retained."
+    }
+  ]
+}

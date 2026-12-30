@@ -1,0 +1,11 @@
+{
+  "trackedFilesScanned": 886,
+  "changedFilesAtReview": 61,
+  "highConfidenceCredentialFindings": [],
+  "privateGeneratedChangedPaths": [],
+  "trackedIgnoredFiles": [],
+  "isolatedLauncherSha256": "c5abb8d2f2e0f03576d94213933fcf98a4b2026ec1537c74e01bab22ce457341",
+  "gitignoreChanged": true,
+  "review": "Existing ignore protections cover private databases/journals, profiles, uploads, secrets/credentials, local settings, caches, logs, build output, raw test artifacts and checkpoint helpers. Added *_wpftmp.csproj for observed transient WPF project artifacts; existing private-data rules retained.",
+  "limits": "Credential signatures support manual reviewed-path staging; they do not establish universal secret detection. Synthetic test credential strings are intentional fixtures. No research database/profile contents were enumerated for this scan."
+}

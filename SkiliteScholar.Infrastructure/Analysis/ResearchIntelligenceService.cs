@@ -468,14 +468,18 @@ public sealed class ResearchIntelligenceService(
             .ConfigureAwait(false);
 
         var summaries = new List<StatisticalFindingContextSummaryDto>();
+        var canonicalRevision = await db.ResearchStarters.AsNoTracking().Where(s => s.WorkspaceId == workspaceId)
+            .Select(s => (int?)s.ContextRevision).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         foreach (var r in runs)
         {
+            var workflow = QuestionnaireWorkflowRecords.Read(r.ParametersJson);
+            if (workflow?.Kind == "WholeQuestionnaireRun" || workflow?.IncludedInReport == false) continue;
             StatisticalAnalysisResultDto? parsed = null;
             try { parsed = JsonSerializer.Deserialize<StatisticalAnalysisResultDto>(r.ResultsJson, JsonOpts); } catch { }
             if (parsed is null || !parsed.Succeeded) continue;
 
             var meta = qMeta.TryGetValue(r.QuestionnaireId, out var m) ? m : (parsed.QuestionnaireTitle, r.DatasetRevisionAtRun, parsed.IsSimulated);
-            var stale = meta.Item2 != r.DatasetRevisionAtRun;
+            var stale = meta.Item2 != r.DatasetRevisionAtRun || workflow is not null && workflow.CanonicalRevisionAtRun != canonicalRevision;
             if (!qMeta.ContainsKey(r.QuestionnaireId)) continue;
             parsed = parsed with { IsSimulated = parsed.IsSimulated || meta.Item3 };
             var metric = !string.IsNullOrWhiteSpace(parsed.PrimaryStatisticLabel) && parsed.PrimaryStatisticValue.HasValue

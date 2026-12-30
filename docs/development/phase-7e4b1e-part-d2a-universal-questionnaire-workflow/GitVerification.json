@@ -1,0 +1,8 @@
+{
+  "status": "Pending reviewed feature checkpoint",
+  "startingHead": "26eabe03077c73e8e050eacc72aeadf29f5d32c9",
+  "branch": "checkpoint/desktop-research-workflows-20261229",
+  "remote": "https://github.com/jayapps1/SKILITE-SCHOLAR-DESKTOP-EDITION.git",
+  "mainExpected": "12c15a4d364251e6bfea697b48e0c270c8dc9d37",
+  "sourceFiles": 38
+}

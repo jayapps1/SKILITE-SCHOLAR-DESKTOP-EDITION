@@ -50,6 +50,13 @@ public sealed partial class QuestionnairesDataViewModel
     protected override void OnPropertyChanged(System.ComponentModel.PropertyChangedEventArgs e)
     {
         base.OnPropertyChanged(e);
+        if (e.PropertyName is nameof(IsBusy) or nameof(ActiveQuestionnaire) or nameof(IsEditable))
+        {
+            if (e.PropertyName == nameof(ActiveQuestionnaire) && CompleteQuestionnaireAnalysis is { } saved && ActiveQuestionnaire?.Id != saved.QuestionnaireId) ClearWholeWorkflow();
+            else if (e.PropertyName == nameof(ActiveQuestionnaire) && CompleteQuestionnaireAnalysis is { } prior
+                && ActiveQuestionnaire is { } current && current.DatasetRevision != prior.CurrentDatasetRevision) MarkWholeWorkflowOutdated(current.DatasetRevision);
+            NotifyWholeWorkflowCommands();
+        }
         if (e.PropertyName == nameof(IsBusy) && !IsBusy && _sharedResearchRefreshPending)
         { _sharedResearchRefreshPending = false; _sharedResearchSubscription?.RequestRefresh(); }
         if (e.PropertyName is nameof(IsBusy) or nameof(IsWorkspaceArchived)

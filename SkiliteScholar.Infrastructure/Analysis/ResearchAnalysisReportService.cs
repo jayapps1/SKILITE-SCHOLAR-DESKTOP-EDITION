@@ -199,8 +199,7 @@ public sealed class ResearchAnalysisReportService(
         try
         {
             var doc = await documentService.GetOrInitializeForWorkspaceAsync(workspaceId, cancellationToken).ConfigureAwait(false);
-            var targetSummary = doc.Sections.FirstOrDefault(s => s.Id == targetSectionId)
-                ?? doc.Sections.FirstOrDefault();
+            var targetSummary = doc.Sections.FirstOrDefault(s => s.Id == targetSectionId);
             if (targetSummary is null)
             {
                 return (false, "No eligible section was found in the active Research Writer document.");
@@ -324,7 +323,7 @@ public sealed class ResearchAnalysisReportService(
                     blocks.Add(new StructuredBlock(
                         "paragraph",
                         "Justify",
-                        Runs: [new StructuredInlineRun(academicInterpretation.Trim())]));
+                        Runs: [new StructuredInlineRun(academicInterpretation.Trim())], AnalysisRunId: analysisRunId, DatasetRevisionAtRun: datasetRevisionAtRun));
                     var plain = string.IsNullOrWhiteSpace(detail.PlainTextSnapshot)
                         ? academicInterpretation.Trim()
                         : $"{detail.PlainTextSnapshot.TrimEnd()}\n\n{academicInterpretation.Trim()}";

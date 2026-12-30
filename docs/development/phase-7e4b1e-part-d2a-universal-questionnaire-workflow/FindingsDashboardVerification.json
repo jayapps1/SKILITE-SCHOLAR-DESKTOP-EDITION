@@ -1,0 +1,69 @@
+{
+  "status": "PASS",
+  "scope": "Executed automated behavior; live/visual acceptance pending",
+  "cases": [
+    {
+      "name": "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2A_OneClickCommandBypassesAdvancedScopeAutomaticallyDisplaysSavedTablesAndDoesNotRenderATableOnlyChart",
+      "outcome": "Passed",
+      "duration": "00:00:00.0166882"
+    },
+    {
+      "name": "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2A_ConsolidatedApprovalCommandRequiresReviewConfirmationAndSendsEditedInterpretationWithExplicitDecisions",
+      "outcome": "Passed",
+      "duration": "00:00:00.0416117"
+    },
+    {
+      "name": "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2A_WholeAnalysisFailureRetainsPriorSavedPresentationAndAllowsAnExplicitRetry",
+      "outcome": "Passed",
+      "duration": "00:00:00.0150159"
+    },
+    {
+      "name": "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2A_CancelWholeAnalysisKeepsThePreviousResultAndDoesNotApproveAnything",
+      "outcome": "Passed",
+      "duration": "00:00:00.0329017"
+    },
+    {
+      "name": "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2A_LateWholeAnalysisCannotPopulateAnotherWorkspaceOrResearcher(switchProfile: False)",
+      "outcome": "Passed",
+      "duration": "00:00:00.1388069"
+    },
+    {
+      "name": "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2A_LateWholeAnalysisCannotPopulateAnotherWorkspaceOrResearcher(switchProfile: True)",
+      "outcome": "Passed",
+      "duration": "00:00:00.0201001"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_CrossDisciplineWholeAnalysisPersistsActualDistributionsTablesAndRecoverableChartsWithoutObjectives(discipline: \"Engineering\")",
+      "outcome": "Passed",
+      "duration": "00:00:03.1942876"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_CrossDisciplineWholeAnalysisPersistsActualDistributionsTablesAndRecoverableChartsWithoutObjectives(discipline: \"Agriculture\")",
+      "outcome": "Passed",
+      "duration": "00:00:02.3768180"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_CrossDisciplineWholeAnalysisPersistsActualDistributionsTablesAndRecoverableChartsWithoutObjectives(discipline: \"Education\")",
+      "outcome": "Passed",
+      "duration": "00:00:02.6164535"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_CrossDisciplineWholeAnalysisPersistsActualDistributionsTablesAndRecoverableChartsWithoutObjectives(discipline: \"Environmental studies\")",
+      "outcome": "Passed",
+      "duration": "00:00:03.0382753"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_CrossDisciplineWholeAnalysisPersistsActualDistributionsTablesAndRecoverableChartsWithoutObjectives(discipline: \"Social science\")",
+      "outcome": "Passed",
+      "duration": "00:00:02.6802295"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_CrossDisciplineWholeAnalysisPersistsActualDistributionsTablesAndRecoverableChartsWithoutObjectives(discipline: \"Marketing\")",
+      "outcome": "Passed",
+      "duration": "00:00:02.7752525"
+    }
+  ],
+  "newMigrations": null,
+  "originalResearcherDatabasesModified": false,
+  "paidAiRequests": 0
+}

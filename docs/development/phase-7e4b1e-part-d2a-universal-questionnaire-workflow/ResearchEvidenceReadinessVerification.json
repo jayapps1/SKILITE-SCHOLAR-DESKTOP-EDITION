@@ -1,0 +1,69 @@
+{
+  "status": "PASS",
+  "scope": "Executed automated behavior; live/visual acceptance pending",
+  "cases": [
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_WriterReadinessMovesFromMissingAnalysisThroughReviewToApprovedCurrentAndExcludesUnapprovedRows",
+      "outcome": "Passed",
+      "duration": "00:00:03.8181883"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_ResponseRefreshMakesOldEvidenceOutdatedButNewCompletedAnalysisRequiresReviewRatherThanAnotherRefresh",
+      "outcome": "Passed",
+      "duration": "00:00:03.2300962"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_NonQuestionnaireResearchDoesNotAcquireAnUnnecessaryQuestionnaireEvidencePrompt(methodology: \"Laboratory observation\")",
+      "outcome": "Passed",
+      "duration": "00:00:02.3869003"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_NonQuestionnaireResearchDoesNotAcquireAnUnnecessaryQuestionnaireEvidencePrompt(methodology: \"Documentary evidence\")",
+      "outcome": "Passed",
+      "duration": "00:00:02.4014356"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_NonQuestionnaireResearchDoesNotAcquireAnUnnecessaryQuestionnaireEvidencePrompt(methodology: \"Technical evaluation\")",
+      "outcome": "Passed",
+      "duration": "00:00:02.3216908"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_NamedEvaluationSectionSelectsApprovedEvidenceFromTheRelevantIndependentInstrumentPurpose(classification: Chapter, title: \"CHAPTER XI: Evaluation findings\")",
+      "outcome": "Passed",
+      "duration": "00:00:02.4395452"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_NamedEvaluationSectionSelectsApprovedEvidenceFromTheRelevantIndependentInstrumentPurpose(classification: Custom, title: \"Evaluation findings\")",
+      "outcome": "Passed",
+      "duration": "00:00:02.7952363"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_NamedEvaluationSectionSelectsApprovedEvidenceFromTheRelevantIndependentInstrumentPurpose(classification: Testing, title: \"Evaluation findings\")",
+      "outcome": "Passed",
+      "duration": "00:00:03.9649564"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_ReadinessHonoursDeclaredMethodologyWithoutInventingACompulsoryQuestionnaire(methodology: \"A survey using questionnaires\", expected: Unavailable)",
+      "outcome": "Passed",
+      "duration": "00:00:03.0984371"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_ReadinessHonoursDeclaredMethodologyWithoutInventingACompulsoryQuestionnaire(methodology: \"Documentary analysis without questionnaires\", expected: Unnecessary)",
+      "outcome": "Passed",
+      "duration": "00:00:03.3369857"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_UnrelatedTemplateSectionsDoNotReceiveAllQuestionnaireFindingsAndForeignSectionsAreRejected",
+      "outcome": "Passed",
+      "duration": "00:00:02.4590488"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_SimulatedDataNeedsAnExplicitAnalysisActionAndNeverBecomesGenuineWriterEvidence",
+      "outcome": "Passed",
+      "duration": "00:00:04.3576971"
+    }
+  ],
+  "newMigrations": null,
+  "originalResearcherDatabasesModified": false,
+  "paidAiRequests": 0
+}

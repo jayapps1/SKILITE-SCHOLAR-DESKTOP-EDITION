@@ -1697,7 +1697,9 @@ public sealed partial class SectionAiDraftService(
             IncludeProjectEvidence: includeProjectEvidence,
             SelectedSourceIds: selectedSources,
             MaxInputTokenBudget: 7000,
-            IncludeResearchNotes: true);
+            IncludeResearchNotes: true,
+            WriterDocumentSectionId: request.SectionId,
+            IncludeApprovedQuestionnaireFindings: request.IncludeApprovedQuestionnaireFindings);
     }
 
     private (string SystemPrompt, string UserPrompt) BuildSectionPrompts(

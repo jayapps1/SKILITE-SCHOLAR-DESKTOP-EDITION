@@ -153,9 +153,10 @@ public sealed partial class QuestionnairesDataViewModel
         ManagerArea = area; IsAddDataPanelOpen = false; IsCreationChooserOpen = false; QuestionnaireCreationMode = "Choose";
         if (area == 0) QuestionnaireSubModeIndex = 0;
         if (area == 1) QuestionnaireSubModeIndex = 0;
+        if (area == 3 && _questionnaireWorkflow is not null && !IsBusy) _ = ReloadCompleteFindingsAsync();
     }
     [RelayCommand] private void CancelManagerOperation()
-    { _managerLoadCancellation?.Cancel(); _managerAnalysisCancellation?.Cancel(); }
+    { _managerLoadCancellation?.Cancel(); _managerAnalysisCancellation?.Cancel(); _wholeWorkflowCancellation?.Cancel(); }
     [RelayCommand] private async Task RefreshQuestionnaireManagerAsync()
     {
         if (_managerService is null || !_loadedWorkspaceId.HasValue) return;
@@ -262,7 +263,7 @@ public sealed partial class QuestionnairesDataViewModel
     { await RunManagerCardAsync(card, async () => { await EnterResponsesFromDashboardAsync(card!.Item.Summary); ManagerArea = 1; }); }
     [RelayCommand] private async Task OpenManagerFindingsAsync(QuestionnaireManagerCard? card)
     {
-        await RunManagerCardAsync(card, async () => { await LoadQuestionnaireDetailAsync(card!.Item.Id); ManagerArea = 3; });
+        await RunManagerCardAsync(card, async () => { await LoadQuestionnaireDetailAsync(card!.Item.Id); ManagerArea = 3; await ReloadWholeAnalysisCoreAsync(); });
     }
     [RelayCommand] private async Task OpenManagerRelationshipsAsync(QuestionnaireManagerCard? card)
     {
@@ -350,6 +351,7 @@ public sealed partial class QuestionnairesDataViewModel
     }
     private void ResetManagerContext()
     {
+        ClearWholeWorkflow();
         _resettingManager = true;
         _managerAnalysisInstrument = null; _managerAnalysisRevision = 0;
         _importCts?.Cancel();

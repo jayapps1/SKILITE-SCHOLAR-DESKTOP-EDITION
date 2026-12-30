@@ -1,0 +1,59 @@
+{
+  "status": "PASS",
+  "scope": "Executed automated behavior; live/visual acceptance pending",
+  "cases": [
+    {
+      "name": "SkiliteScholar.Tests.Writer.Phase7B5DAcademicDocumentCompilationTests.D2A_RealWriterReceivesOnlyCurrentApprovedValuesAndExplicitExclusionUsesOneOriginalGenerationRequest",
+      "outcome": "Passed",
+      "duration": "00:00:02.0495503"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Writer.Phase7B5DAcademicDocumentCompilationTests.D2A_ApprovedWholeWorkflowFindingInsertionUsesStoredTablesChartsAndProvenanceWithoutReplacingManuscript",
+      "outcome": "Passed",
+      "duration": "00:00:01.9952482"
+    },
+    {
+      "name": "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2A_WriterMissingAnalysisPromptStopsGenerationUntilAnExplicitEvidenceChoice",
+      "outcome": "Passed",
+      "duration": "00:00:00.0299277"
+    },
+    {
+      "name": "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2A_ExplicitContinueWithoutFindingsSendsOneOriginalWritingRequestWithQuestionnaireEvidenceExcluded",
+      "outcome": "Passed",
+      "duration": "00:00:00.0281263"
+    },
+    {
+      "name": "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2A_WriterAnalyseAndReviewPreparesOwnedSectionVersionAndNavigatesWithoutGeneratingWriting",
+      "outcome": "Passed",
+      "duration": "00:00:00.0161167"
+    },
+    {
+      "name": "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2A_WriterHandoffOpensOneOwnedAnalysisAndReturnsTheOriginalSectionWithoutAWritingRequest",
+      "outcome": "Passed",
+      "duration": "00:00:00.0319074"
+    },
+    {
+      "name": "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2A_UnsavedManuscriptCannotBeDiscardedByWriterAnalysisNavigationWhenSaveCannotComplete",
+      "outcome": "Passed",
+      "duration": "00:00:00.0451135"
+    },
+    {
+      "name": "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2A_LateWriterEvidenceReadCannotRestoreAnotherResearchersPrivateEvidenceOrStartGeneration",
+      "outcome": "Passed",
+      "duration": "00:00:00.0535725"
+    },
+    {
+      "name": "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2A_NavigationTicketsAreOneUseAndRejectForeignOwnerWorkspaceAndForgedReturnIdentity",
+      "outcome": "Passed",
+      "duration": "00:00:00.0041588"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Writer.Phase7B5DAcademicDocumentCompilationTests.PriorityQuestionnaires_ApprovedWriterContextAcrossDatasets_SimulatedDocxPdfExports",
+      "outcome": "Passed",
+      "duration": "00:00:03.6788068"
+    }
+  ],
+  "newMigrations": null,
+  "originalResearcherDatabasesModified": false,
+  "paidAiRequests": 0
+}

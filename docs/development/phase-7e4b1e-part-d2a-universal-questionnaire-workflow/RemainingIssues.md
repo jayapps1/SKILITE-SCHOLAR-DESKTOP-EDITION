@@ -1,0 +1,13 @@
+# Remaining issues and boundaries
+
+Implemented: ordinary whole-questionnaire orchestration, atomic complete persistence, consolidated results/review, source freshness, section-specific lightweight readiness, safe Writer handoff, approved-current retrieval and explicit supported report insertion.
+
+Limited by design: conservative deterministic classification/mapping and heading/purpose matching; no claim of full semantic alignment or methodological sufficiency. Existing descriptive/statistical capabilities are reused. Unsupported ranking/specialist methods are stated honestly. Automatic interpretation is descriptive; researcher approval cannot certify factual correctness of edited prose or model output. Prompt-budget omissions are explicit. Full objective-achievement assessment and automated report assembly remain later work. Existing advanced manual tools remain available under their prior contracts.
+
+Manually unverified: real process restart, visual layout/accessibility/performance, live Google and live provider paths. Service recreation, real synthetic SQLite persistence, headless STA commands and mocked external contracts are automated evidence, not substitutes for those observations. Cross-process SQLite contention can require an explicit retry. Report insertion uses existing sequential document operations; partial insertion recovery is manual review rather than a new all-document transaction.
+
+Unresolved release investigations: QA-33 background cache cleanup querying before initialization; QA-34 ResearchWritingPreferences.ExplanationDepth EF default/sentinel warning; historical 133/150 response discrepancy. D.2A does not close these. Existing 150/133 synthetic provenance regressions are not a diagnosis of the historical dataset.
+
+Baseline timing: an existing compiler preflight under-5000ms assertion failed during cold/load-sensitive investigation (7429ms; isolated rechecks approximately 5.3–5.6 seconds). An unchanged-fixture diagnostic measured 5186.68ms first use and 96.92ms second use; cause is not conclusively isolated. The unchanged full baseline subsequently passed all 864 cases. No threshold, assertion or runner setting was weakened. Intermediate records remain local. This is a performance investigation, not a repaired defect.
+
+QA-01–QA-150 and unrelated roadmap requirements remain under their existing scopes; no entire issue is closed by this integration. No complete standalone 150-row register was found in tracked phase documentation, so missing definitions were not invented. Later semantic/statistical/evidence/template/importer/citation/continuation work, Java, deployment and production release were not started.

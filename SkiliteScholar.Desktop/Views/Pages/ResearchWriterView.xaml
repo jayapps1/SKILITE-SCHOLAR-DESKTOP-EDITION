@@ -707,6 +707,7 @@
                                     <!-- Authenticated Starter / Companion / Platinum AI Draft Workspace -->
                                     <StackPanel Visibility="{Binding CanUseSavedAiDrafts, Converter={StaticResource BoolToVisibility}}">
                                         <views:WriterResearchComponentsPanel />
+                                        <views:WriterQuestionnaireEvidencePanel />
                                         <!-- Selected Section & Readiness -->
                                         <Border Background="{DynamicResource Brush.SurfaceAlt}"
                                                 BorderBrush="{DynamicResource Brush.Border}"

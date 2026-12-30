@@ -27,6 +27,7 @@ public sealed class QuestionnaireManagerService(IDbContextFactory<ScholarDbConte
         CheckActor(actor, cancellationToken);
         var summaries = await workbench.ListAsync(workspaceId, cancellationToken).ConfigureAwait(false);
         var runs = await analysis.ListSavedRunsAsync(workspaceId, cancellationToken: cancellationToken).ConfigureAwait(false);
+        runs = runs.Where(r => !r.IsWholeQuestionnaireAggregate).ToArray();
         CheckActor(actor, cancellationToken);
         await using var db = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var definitions = await db.ResearchQuestionnaires.AsNoTracking().Include(q => q.Questions)

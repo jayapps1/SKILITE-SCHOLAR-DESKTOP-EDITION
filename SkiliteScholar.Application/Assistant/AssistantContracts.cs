@@ -31,7 +31,9 @@ public sealed record BuildResearchContextRequest(
     int MaxInputTokenBudget = 6000,
     bool IncludeResearchNotes = true,
     Guid? ProviderProfileIdOverride = null,
-    string? ModelIdOverride = null);
+    string? ModelIdOverride = null,
+    Guid? WriterDocumentSectionId = null,
+    bool IncludeApprovedQuestionnaireFindings = true);
 
 public sealed record AssembledResearchContext(
     Guid WorkspaceId,

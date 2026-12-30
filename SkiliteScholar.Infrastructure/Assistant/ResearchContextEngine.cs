@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
 using SkiliteScholar.Application.AI;
 using SkiliteScholar.Application.Analysis;
 using SkiliteScholar.Application.Assistant;
@@ -37,7 +38,8 @@ public sealed class ResearchContextEngine(
     IQuestionnaireWorkbenchService? questionnaireService = null,
     IResearchIntelligenceService? intelligenceService = null,
     IResearchAlignmentService? alignmentService = null,
-    IResearchEvidenceLifecycleService? evidenceLifecycle = null) : IResearchContextEngine
+    IResearchEvidenceLifecycleService? evidenceLifecycle = null,
+    IQuestionnaireWorkflowService? questionnaireWorkflow = null) : IResearchContextEngine
 {
     public async Task<AssembledResearchContext> BuildContextAsync(
         BuildResearchContextRequest request,
@@ -181,7 +183,7 @@ public sealed class ResearchContextEngine(
 
         var alignmentContext = request.IncludeResearchStarter && alignmentService is not null
             ? await alignmentService.ApprovedWriterContextAsync(request.WorkspaceId, cancellationToken).ConfigureAwait(false) : null;
-        if (request.IncludeResearchStarter && evidenceLifecycle is not null)
+        if (request.IncludeResearchStarter && request.IncludeApprovedQuestionnaireFindings && evidenceLifecycle is not null)
         {
             var supportContext = await evidenceLifecycle.ApprovedWriterContextAsync(request.WorkspaceId, cancellationToken).ConfigureAwait(false);
             if (!string.IsNullOrWhiteSpace(supportContext)) alignmentContext = string.Join("\n", new[] { alignmentContext, supportContext }.Where(s => !string.IsNullOrWhiteSpace(s)));
@@ -198,12 +200,6 @@ public sealed class ResearchContextEngine(
             + (starterSnapshot is not null ? budgetService.EstimateTokens(starterSnapshot.ProjectDescription) + 250 + customFieldTokens : 0)
             + (sectionSnapshot is not null ? 250 : 0)
             + budgetService.EstimateTokens(alignmentContext);
-
-        var (keptAcademic, keptProject, keptHistory, estTokens, wasTrimmed, budgetExcluded) = budgetService.ApplyBudget(
-            request.MaxInputTokenBudget, coreTokens, academicEvidence, projectEvidence, history);
-
-        wasTrimmed |= customFieldsTrimmed;
-        excludedNotes.AddRange(budgetExcluded);
 
         // 8. PII-free questionnaire, dataset & saved deterministic statistical findings (never raw respondent rows or PII).
         IReadOnlyList<QuestionnaireContextSummaryDto> questionnaireSummaries = [];
@@ -224,6 +220,47 @@ public sealed class ResearchContextEngine(
             statisticalSummaries = statisticalSummaries.Where(s => !s.IsPotentiallyStale
                 && s.Status == SkiliteScholar.Domain.Analysis.AnalysisFindingStatus.ApprovedFinding).ToArray();
         }
+
+        if (!request.IncludeApprovedQuestionnaireFindings)
+        {
+            questionnaireSummaries = []; statisticalSummaries = [];
+            missingWarnings.Add("Questionnaire findings were deliberately excluded for this writing operation. Do not invent unavailable empirical results, tables, significance or objective-achievement claims.");
+        }
+        else if (questionnaireWorkflow is not null && request.WriterDocumentSectionId is { } writerSection)
+        {
+            var readiness = await questionnaireWorkflow.GetEvidenceReadinessAsync(request.WorkspaceId, writerSection, cancellationToken).ConfigureAwait(false);
+            statisticalSummaries = statisticalSummaries.Where(s => readiness.ApprovedRunIds.Contains(s.RunId) && !s.IsSimulated).ToArray();
+            if (readiness.RequiresEvidence && readiness.State != QuestionnaireEvidenceReadinessState.ApprovedCurrent) missingWarnings.Add(readiness.Message);
+        }
+
+        // Reserve complete approved findings before the existing evidence budget allocator runs.
+        // Never truncate a table halfway or silently change a denominator to fit a prompt.
+        var supplementalTokens = 0; var remaining = Math.Max(0, request.MaxInputTokenBudget - coreTokens - 200);
+        var boundedFindings = new List<StatisticalFindingContextSummaryDto>();
+        foreach (var finding in statisticalSummaries)
+        {
+            var cost = budgetService.EstimateTokens(JsonSerializer.Serialize(finding)) + 60;
+            if (cost > remaining) continue;
+            boundedFindings.Add(finding); supplementalTokens += cost; remaining -= cost;
+        }
+        var boundedQuestionnaires = new List<QuestionnaireContextSummaryDto>();
+        foreach (var instrument in questionnaireSummaries)
+        {
+            var cost = budgetService.EstimateTokens(JsonSerializer.Serialize(instrument)) + 40;
+            if (cost > remaining) continue;
+            boundedQuestionnaires.Add(instrument); supplementalTokens += cost; remaining -= cost;
+        }
+        var supplementalTrimmed = boundedFindings.Count != statisticalSummaries.Count || boundedQuestionnaires.Count != questionnaireSummaries.Count;
+        if (supplementalTrimmed)
+        {
+            excludedNotes.Add($"Prompt budget omitted {statisticalSummaries.Count - boundedFindings.Count} complete approved finding(s) and {questionnaireSummaries.Count - boundedQuestionnaires.Count} instrument metadata block(s). Complete results remain saved for review/export.");
+            missingWarnings.Add("Some saved evidence was omitted for the input budget. Do not infer values or conclusions from omitted tables.");
+        }
+        statisticalSummaries = boundedFindings; questionnaireSummaries = boundedQuestionnaires;
+        var (keptAcademic, keptProject, keptHistory, estTokens, wasTrimmed, budgetExcluded) = budgetService.ApplyBudget(
+            request.MaxInputTokenBudget, coreTokens + supplementalTokens, academicEvidence, projectEvidence, history);
+        wasTrimmed |= customFieldsTrimmed || supplementalTrimmed;
+        excludedNotes.AddRange(budgetExcluded);
 
         return new AssembledResearchContext(
             WorkspaceId: request.WorkspaceId,

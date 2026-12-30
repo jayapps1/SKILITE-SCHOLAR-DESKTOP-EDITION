@@ -1,0 +1,19 @@
+{
+  "status": "PASS",
+  "scope": "Executed automated behavior; live/visual acceptance pending",
+  "cases": [
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2A_LegacySavedFindingsAndTheExistingD2SchemaRemainReadableAndUnchangedAlongsideCompleteRuns",
+      "outcome": "Passed",
+      "duration": "00:00:02.9978840"
+    },
+    {
+      "name": "SkiliteScholar.Tests.ResearchStarter.ResearchSynchronizationMigrationTests.D2_AdditiveHistoricalUpgradePreservesCanonicalIdsLinksManuscriptAndExistingAlignmentHistory",
+      "outcome": "Passed",
+      "duration": "00:00:02.2097737"
+    }
+  ],
+  "newMigrations": 0,
+  "originalResearcherDatabasesModified": false,
+  "paidAiRequests": 0
+}

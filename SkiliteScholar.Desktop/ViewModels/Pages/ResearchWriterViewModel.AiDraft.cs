@@ -237,6 +237,9 @@ public sealed partial class ResearchWriterViewModel
         try
         {
             var req = BuildCurrentAiDraftRequest(SelectedDraftAction);
+            var questionnairePolicy = await ResolveWriterQuestionnairePolicyAsync(req);
+            if (questionnairePolicy is null) return;
+            req = req with { IncludeApprovedQuestionnaireFindings = questionnairePolicy.Value };
             _lastAiDraftRequest = req;
             if (SelectedDraftAction == SectionDraftAction.GenerateSubsections)
             {

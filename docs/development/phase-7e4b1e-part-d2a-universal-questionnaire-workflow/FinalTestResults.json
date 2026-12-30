@@ -1,0 +1,109 @@
+{
+  "verifiedUtc": "2026-12-30T12:48:39.834959+00:00",
+  "startingHead": "26eabe03077c73e8e050eacc72aeadf29f5d32c9",
+  "configuration": "Release",
+  "build": {
+    "passed": true,
+    "warnings": 0,
+    "errors": 0,
+    "logSha256": "8287515a4fa18780fbf21240fe90bc3af2b01132a402f11fecf460d7f6a92155",
+    "command": "dotnet build SkiliteScholar.sln -c Release --no-restore",
+    "restore": "Approved normal-profile dotnet build restored dependencies successfully; final sandbox compilation reused those restored packages."
+  },
+  "unfiltered": true,
+  "tests": {
+    "passed": 907,
+    "failed": 0,
+    "skipped": 0,
+    "total": 907
+  },
+  "suites": [
+    {
+      "suite": "cloud",
+      "passed": 34,
+      "failed": 0,
+      "skipped": 0,
+      "total": 34,
+      "times": {
+        "creation": "2026-12-30T12:29:22.4098464+00:00",
+        "queuing": "2026-12-30T12:29:22.4098471+00:00",
+        "start": "2026-12-30T12:29:19.0283274+00:00",
+        "finish": "2026-12-30T12:29:41.6459343+00:00"
+      },
+      "trxSha256": "514611083cd0d914c0ef933f425b645f881c2e3198c9fb6926c9ff75f5ec25af"
+    },
+    {
+      "suite": "desktop",
+      "passed": 83,
+      "failed": 0,
+      "skipped": 0,
+      "total": 83,
+      "times": {
+        "creation": "2026-12-30T12:29:24.0669887+00:00",
+        "queuing": "2026-12-30T12:29:24.0669893+00:00",
+        "start": "2026-12-30T12:29:20.1170209+00:00",
+        "finish": "2026-12-30T12:29:28.5170800+00:00"
+      },
+      "trxSha256": "937b4e03a96223af742c1d34ae54735eea97596800e91bee0799705812170863"
+    },
+    {
+      "suite": "application",
+      "passed": 790,
+      "failed": 0,
+      "skipped": 0,
+      "total": 790,
+      "times": {
+        "creation": "2026-12-30T12:29:25.9511799+00:00",
+        "queuing": "2026-12-30T12:29:25.9511806+00:00",
+        "start": "2026-12-30T12:29:19.7211073+00:00",
+        "finish": "2026-12-30T12:39:49.9245736+00:00"
+      },
+      "trxSha256": "c4db7bd833554278c088575c7c8adf3d1baf93300e30039dae9848d405e8309f"
+    }
+  ],
+  "baselineCasesRetained": 864,
+  "removedBaselineCases": [],
+  "additionalExecutedCases": 43,
+  "sourceFilesVerified": 38,
+  "noPendingEfModelChanges": true,
+  "newMigrations": 0,
+  "efLogSha256": "388f8374f65a0fa9ed7c6cb381e8a97bd712a5db8219857e3c70ce4434ef5b88",
+  "settingsSha256": "1c0e3a58139e7bca877119d01a73f4da4b7f062b087c789a1af21f302cb5ba2f",
+  "normalWindowsProfileForRealDpapi": true,
+  "interactiveApplicationLaunched": false,
+  "liveGoogleActions": 0,
+  "paidAiRequests": 0,
+  "originalResearcherDatabasesModified": false,
+  "performanceMeasurements": [
+    {
+      "discipline": "Engineering",
+      "milliseconds": 52.4668
+    },
+    {
+      "discipline": "Environmental studies",
+      "milliseconds": 87.6136
+    },
+    {
+      "discipline": "Marketing",
+      "milliseconds": 40.3674
+    },
+    {
+      "discipline": "Social science",
+      "milliseconds": 53.4234
+    },
+    {
+      "discipline": "Agriculture",
+      "milliseconds": 54.2842
+    },
+    {
+      "discipline": "Education",
+      "milliseconds": 28.5346
+    }
+  ],
+  "performanceScope": "Synthetic SQLite whole-analysis calls excluding setup; existing calculators, no provider. Not a production scale or visual responsiveness certification.",
+  "manualAcceptance": "PAUSED / PENDING",
+  "testCommand": "dotnet test SkiliteScholar.sln -c Release --no-build --no-restore --settings docs/development/phase-7e4b1e-part-d2a-universal-questionnaire-workflow/Verification.runsettings --logger trx --results-directory TestOutputs/Phase7E4B1E_PartD2A_UniversalQuestionnaireWorkflow/FinalResumedComplete",
+  "testLogSha256": "d16eb51fb934195e1f76a2b1e48f15490e1264b775b22ac055681b6074e16376",
+  "efCommand": "dotnet ef migrations has-pending-model-changes --project SkiliteScholar.Infrastructure --startup-project SkiliteScholar.Infrastructure --configuration Release --no-build --context ScholarDbContext",
+  "efDesignDatabase": "Explicit disposable design-only path under ignored TestOutputs; no database update command used."
+}

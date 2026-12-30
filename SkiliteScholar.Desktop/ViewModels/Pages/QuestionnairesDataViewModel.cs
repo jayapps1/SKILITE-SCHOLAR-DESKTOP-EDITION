@@ -149,7 +149,9 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
         IGoogleQuestionnaireCollectionService? googleCollection = null,
         IQuestionnaireManagerService? managerService = null,
         IStatisticalAnalysisService? managerAnalysis = null,
-        IResearchContextChanges? researchContextChanges = null)
+        IResearchContextChanges? researchContextChanges = null,
+        IQuestionnaireWorkflowService? questionnaireWorkflow = null,
+        IStatisticalChartRenderer? wholeWorkflowCharts = null)
         : base(AppRoutes.QuestionnairesData)
     {
         _analysisNavContext = analysisNavContext;
@@ -162,6 +164,8 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
         _googleCollection = googleCollection;
         _managerService = managerService;
         _managerAnalysis = managerAnalysis;
+        _questionnaireWorkflow = questionnaireWorkflow;
+        _wholeWorkflowCharts = wholeWorkflowCharts;
         _sharedResearchSubscription = new(researchContextChanges, workspaceContext, RefreshSharedResearchContextAsync,
             _ => ManagerContextMessage = "Research context changed. Refresh to retry loading shared relationships; saved research is preserved.");
         _workbenchService = workbenchService;
@@ -371,12 +375,14 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
     {
         _workspaceContext.Changed += OnWorkspaceContextChanged;
         await LoadForActiveWorkspaceAsync();
+        await ConsumeWriterQuestionnaireHandoffAsync();
     }
 
     public override void OnNavigatedFrom()
     {
         _workspaceContext.Changed -= OnWorkspaceContextChanged;
         _importCts?.Cancel();
+        _wholeWorkflowCancellation?.Cancel();
     }
 
     partial void OnSelectedQuestionnaireSummaryChanged(QuestionnaireSummaryDto? value)
@@ -1378,6 +1384,7 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
         _googleCollectionCancellation?.Cancel();
         _googleCollectionCancellation?.Dispose();
         _managerLoadCancellation?.Cancel(); _managerAnalysisCancellation?.Cancel();
+        _wholeWorkflowCancellation?.Cancel();
         _sharedResearchSubscription?.Dispose();
         _workspaceContext.Changed -= OnWorkspaceContextChanged;
     }

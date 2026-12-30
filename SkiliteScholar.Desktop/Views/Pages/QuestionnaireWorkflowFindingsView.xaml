@@ -1,0 +1,103 @@
+<UserControl x:Class="SkiliteScholar.Desktop.Views.Pages.QuestionnaireWorkflowFindingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <StackPanel>
+        <TextBlock Text="{Binding WholeAnalysisOverview}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,8" />
+        <WrapPanel Margin="0,4,0,8">
+            <Button Content="Analyse Entire Questionnaire" Command="{Binding AnalyseWholeActiveQuestionnaireCommand}" Style="{StaticResource Button.Primary}" Margin="0,0,8,8" />
+            <Button Content="Analyse Simulated Test Data" Command="{Binding AnalyseSimulatedQuestionnaireCommand}" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8"
+                    Visibility="{Binding IsManagerSimulation, Converter={StaticResource BoolToVisibility}}" />
+            <Button Content="Reload saved findings" Command="{Binding ReloadCompleteFindingsCommand}" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8" />
+            <Button Content="Cancel analysis" Command="{Binding CancelWholeQuestionnaireAnalysisCommand}" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8"
+                    Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
+        </WrapPanel>
+        <TextBlock Text="{Binding WholeWorkflowStatus}" TextWrapping="Wrap" Margin="0,0,0,10" AutomationProperties.LiveSetting="Polite" />
+        <TextBlock Text="Import, synchronise or enter responses, then analyse the entire questionnaire. No objective, variable or statistical-method selection is required."
+                   TextWrapping="Wrap" Margin="0,0,0,12" Visibility="{Binding HasNoCompleteQuestionnaireAnalysis, Converter={StaticResource BoolToVisibility}}" />
+        <TextBlock Text="SIMULATED TEST DATA — NOT FOR EMPIRICAL SUBMISSION." FontWeight="Bold" TextWrapping="Wrap" Margin="0,0,0,12"
+                   Visibility="{Binding IsCompleteAnalysisSimulated, Converter={StaticResource BoolToVisibility}}" />
+        <TextBlock Text="Saved results require refresh or relationship review before current approval. Historical calculated values are preserved below."
+                   FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,12"
+                   Visibility="{Binding IsCompleteAnalysisOutdated, Converter={StaticResource BoolToVisibility}}" />
+
+        <StackPanel Visibility="{Binding HasCompleteQuestionnaireAnalysis, Converter={StaticResource BoolToVisibility}}">
+            <Expander Header="Data quality and limitations" Margin="0,0,0,12">
+                <ItemsControl ItemsSource="{Binding CompleteQuestionnaireAnalysis.Warnings}">
+                    <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,5" /></DataTemplate></ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </Expander>
+            <Expander Header="Research relationships" Margin="0,0,0,12">
+                <StackPanel>
+                    <TextBlock Text="Established relationships are reused. Suggestions require review; basic descriptive results do not require complete mappings." TextWrapping="Wrap" Margin="0,6" />
+                    <ItemsControl ItemsSource="{Binding CompleteQuestionnaireAnalysis.RelationshipSuggestions}">
+                        <ItemsControl.ItemTemplate><DataTemplate><StackPanel Margin="0,4">
+                            <TextBlock Text="{Binding QuestionLabel}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding Reason}" TextWrapping="Wrap" />
+                        </StackPanel></DataTemplate></ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button Content="Review relationships in Advanced Research Tools" Command="{Binding SelectManagerAreaCommand}" CommandParameter="4" Style="{StaticResource Button.Ghost}" HorizontalAlignment="Left" Margin="0,8" />
+                </StackPanel>
+            </Expander>
+            <ItemsControl ItemsSource="{Binding WholeWorkflowFindingsView}">
+                <ItemsControl.GroupStyle><GroupStyle>
+                    <GroupStyle.HeaderTemplate><DataTemplate><TextBlock Text="{Binding Name}" Style="{StaticResource Text.CardTitle}" Margin="0,16,0,10" /></DataTemplate></GroupStyle.HeaderTemplate>
+                </GroupStyle></ItemsControl.GroupStyle>
+                <ItemsControl.ItemTemplate><DataTemplate>
+                    <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,16" Padding="16">
+                        <StackPanel>
+                            <CheckBox IsChecked="{Binding IsSelected}" IsEnabled="{Binding CanApprove}" Margin="0,0,0,8">
+                                <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                            </CheckBox>
+                            <TextBlock Text="{Binding Counts}" TextWrapping="Wrap" Margin="0,0,0,5" />
+                            <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Style="{StaticResource Text.Caption}" Margin="0,0,0,8" />
+                            <TextBlock Text="{Binding Error}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,6" />
+                            <ItemsControl ItemsSource="{Binding Tables}">
+                                <ItemsControl.ItemTemplate><DataTemplate><StackPanel Margin="0,8,0,10">
+                                    <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,6" />
+                                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                                        <StackPanel>
+                                            <ItemsControl ItemsSource="{Binding Headers}">
+                                                <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" Width="150" Padding="6" TextWrapping="Wrap" FontWeight="SemiBold" /></DataTemplate></ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <ItemsControl ItemsSource="{Binding Rows}">
+                                                <ItemsControl.ItemTemplate><DataTemplate><ItemsControl ItemsSource="{Binding}">
+                                                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" Width="150" Padding="6" TextWrapping="Wrap" /></DataTemplate></ItemsControl.ItemTemplate>
+                                                </ItemsControl></DataTemplate></ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </ScrollViewer>
+                                    <TextBlock Text="{Binding Footnote}" TextWrapping="Wrap" Style="{StaticResource Text.Caption}" Margin="0,6,0,0" />
+                                </StackPanel></DataTemplate></ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Image Source="{Binding Chart}" MaxHeight="360" Stretch="Uniform" HorizontalAlignment="Left" AutomationProperties.Name="Calculated questionnaire chart" />
+                            <TextBlock Text="{Binding ChartCaption}" TextWrapping="Wrap" Style="{StaticResource Text.Caption}" Margin="0,6,0,0" />
+                            <TextBlock Text="{Binding VisualNotice}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                            <TextBlock Text="Draft interpretation — edit and review before approval" Style="{StaticResource Text.FieldLabel}" Margin="0,12,0,4" />
+                            <TextBox Text="{Binding Interpretation, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="70" MaxHeight="180"
+                                     VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Finding interpretation" />
+                            <Expander Header="Item limitations and optional advanced review" Margin="0,8,0,0">
+                                <StackPanel>
+                                    <ItemsControl ItemsSource="{Binding Limitations}"><ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,4" /></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                                    <Button Content="Advanced review / export" Command="{Binding DataContext.ReviewWholeWorkflowFindingCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}" Style="{StaticResource Button.Ghost}" HorizontalAlignment="Left" Margin="0,8" />
+                                </StackPanel>
+                            </Expander>
+                        </StackPanel>
+                    </Border>
+                </DataTemplate></ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Border Style="{StaticResource Card.Compact}" Margin="0,8,0,12"><StackPanel>
+                <CheckBox IsChecked="{Binding WholeWorkflowReviewConfirmed}">
+                    <TextBlock Text="I have reviewed the selected results, denominators and limitations. Unselected items will be excluded from report evidence." TextWrapping="Wrap" />
+                </CheckBox>
+                <WrapPanel Margin="0,12,0,0">
+                    <Button Content="{Binding WholeFindingApprovalLabel}" Command="{Binding ApproveWholeFindingsCommand}" Style="{StaticResource Button.Primary}" Margin="0,0,8,8" />
+                    <Button Content="Save draft interpretations" Command="{Binding SaveWholeDraftInterpretationsCommand}" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" />
+                    <Button Content="Return to Research Writer" Command="{Binding ReturnToWriterFromFindingsCommand}" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8" />
+                </WrapPanel>
+            </StackPanel></Border>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

@@ -412,7 +412,8 @@ public sealed partial class QuestionnaireManagerWorkflowTests
         public Guid? LastDuplicateSource;
         public Func<Guid, bool, CancellationToken, Task<QuestionnaireManagerSnapshot>>? LoadOverride;
         public Func<QuestionnaireBatchAnalysisRequest, IProgress<QuestionnaireAnalysisProgress>?, CancellationToken, Task<QuestionnaireBatchAnalysisDto>>? AnalysisOverride;
-        public ManagerFixture(DatasetSourceType source = DatasetSourceType.ManualEntry, bool simulated = false, int responses = 2, bool approvedPlan = false, bool routingWithoutProfile = false, IResearchContextChanges? changes = null)
+        public ManagerFixture(DatasetSourceType source = DatasetSourceType.ManualEntry, bool simulated = false, int responses = 2, bool approvedPlan = false, bool routingWithoutProfile = false, IResearchContextChanges? changes = null,
+            IQuestionnaireWorkflowService? workflow = null, IStatisticalChartRenderer? workflowCharts = null, INavigationService? navigation = null)
         {
             WorkspaceOwners[Workspace] = Owner; Context.SetAvailableForResearcher(Owner, [new(Workspace, "Synthetic manager workspace", Owner)]); Context.Select(Workspace);
             First = AddInstrument("Synthetic questionnaire", responses) with { SourceType = source, IsSimulated = simulated, ExternalResourceId = source == DatasetSourceType.GoogleForms ? "synthetic-form" : null };
@@ -459,7 +460,7 @@ public sealed partial class QuestionnaireManagerWorkflowTests
             }) : null;
             Vm = new(workbench, Proxy<ITabularDatasetImportService>(), Proxy<IQuestionnaireDocumentExtractorService>(), oauth,
                 google, starter, Proxy<IResearchTemplateService>(), Context,
-                Proxy<INavigationService>(), Proxy<INotificationService>(), NullLogger<QuestionnairesDataViewModel>.Instance,
+                navigation ?? Proxy<INavigationService>(), Proxy<INotificationService>(), NullLogger<QuestionnairesDataViewModel>.Instance,
                 analysisNavContext: AnalysisNavigation, researchAlignment: alignment,
                 questionnaireRouting: routingWithoutProfile ? Proxy<SkiliteScholar.Application.AI.IAiModelRoutingService>() : null,
                 draftGeneration: Proxy<IQuestionnaireDraftGenerationService>((method, _) => { GeneratedCalls++; throw new InvalidOperationException("Deterministic navigation must not generate AI content: " + method.Name); }),
@@ -468,7 +469,7 @@ public sealed partial class QuestionnaireManagerWorkflowTests
                     if (method.Name is nameof(IGoogleQuestionnaireCollectionService.PublishAsync) or nameof(IGoogleQuestionnaireCollectionService.PublishBatchAsync))
                     { ExternalWriteCalls++; throw new InvalidOperationException("Opening a publication panel must not publish resources."); }
                     return EmptyReturn(method);
-                }), managerService: manager, managerAnalysis: analysis, researchContextChanges: changes);
+                }), managerService: manager, managerAnalysis: analysis, researchContextChanges: changes, questionnaireWorkflow: workflow, wholeWorkflowCharts: workflowCharts);
         }
         public QuestionnaireDetailDto AddInstrument(string title, int responses)
         {

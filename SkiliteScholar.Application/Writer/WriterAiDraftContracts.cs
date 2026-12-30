@@ -109,7 +109,8 @@ public sealed record SectionAiDraftRequest(
     AcademicSectionPurpose? PurposeOverride = null,
     ResearchComponentGenerationIntent ResearchComponentIntent = ResearchComponentGenerationIntent.UseApproved,
     ResearchComponentScope? ResearchComponentPurpose = null,
-    Guid? ResearchGenerationOperationId = null);
+    Guid? ResearchGenerationOperationId = null,
+    bool IncludeApprovedQuestionnaireFindings = true);
 
 public sealed record SectionAiDraftPreviewDto(
     Guid PreviewId,

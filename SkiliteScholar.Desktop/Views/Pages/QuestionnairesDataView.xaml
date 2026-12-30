@@ -52,9 +52,8 @@
                         <WrapPanel KeyboardNavigation.TabNavigation="Continue">
                             <Button Content="_Questionnaires" Command="{Binding SelectManagerAreaCommand}" CommandParameter="0" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" AutomationProperties.Name="Questionnaires area" />
                             <Button Content="_Responses" Command="{Binding SelectManagerAreaCommand}" CommandParameter="1" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" AutomationProperties.Name="Responses area" />
-                            <Button Content="_Analyse" Command="{Binding SelectManagerAreaCommand}" CommandParameter="2" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" AutomationProperties.Name="Analyse area" />
                             <Button Content="Research _Findings" Command="{Binding SelectManagerAreaCommand}" CommandParameter="3" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" AutomationProperties.Name="Research Findings area" />
-                            <Button Content="Advanced _Tools" Command="{Binding SelectManagerAreaCommand}" CommandParameter="4" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" AutomationProperties.Name="Advanced Tools area" />
+                            <Button Content="Advanced Research Tools" Command="{Binding SelectManagerAreaCommand}" CommandParameter="4" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8" AutomationProperties.Name="Advanced Research Tools" />
                             <Button Content="_Create Questionnaire" Command="{Binding ShowCreateQuestionnaireCommand}" Style="{StaticResource Button.Primary}" Margin="0,0,8,8" IsEnabled="{Binding IsEditable}" />
                             <Button Content="Google connection" Command="{Binding OpenGoogleSettingsCommand}" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8" />
                         </WrapPanel>

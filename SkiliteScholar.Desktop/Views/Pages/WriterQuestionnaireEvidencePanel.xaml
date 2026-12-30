@@ -1,0 +1,49 @@
+<UserControl x:Class="SkiliteScholar.Desktop.Views.Pages.WriterQuestionnaireEvidencePanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Border Style="{StaticResource Card.Compact}" Margin="0,0,0,12"
+            Visibility="{Binding HasWriterQuestionnaireEvidence, Converter={StaticResource BoolToVisibility}}">
+        <StackPanel>
+            <TextBlock Text="Questionnaire findings" Style="{StaticResource Text.CardTitle}" />
+            <TextBlock Text="{Binding WriterQuestionnaireEvidenceStatus}" TextWrapping="Wrap" Margin="0,8" AutomationProperties.LiveSetting="Polite" />
+            <ComboBox ItemsSource="{Binding WriterEvidenceInstruments}" SelectedItem="{Binding SelectedWriterEvidenceInstrument}" DisplayMemberPath="Title"
+                      AutomationProperties.Name="Relevant independent questionnaire" Margin="0,0,0,8"
+                      Visibility="{Binding HasMultipleWriterEvidenceInstruments, Converter={StaticResource BoolToVisibility}}" />
+            <Button Content="{Binding WriterEvidenceReviewLabel}" Command="{Binding ReviewWriterQuestionnaireEvidenceCommand}" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,0,0,8" />
+            <WrapPanel Visibility="{Binding IsQuestionnaireEvidencePromptVisible, Converter={StaticResource BoolToVisibility}}">
+                <Button Content="Use Other Approved Evidence" Command="{Binding UseOtherApprovedWriterEvidenceCommand}" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" />
+                <Button Content="Continue Without Unavailable Findings" Command="{Binding ContinueWithoutQuestionnaireFindingsCommand}" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8" />
+                <Button Content="Cancel" Command="{Binding CancelQuestionnaireEvidencePromptCommand}" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8" />
+            </WrapPanel>
+            <StackPanel Visibility="{Binding HasApprovedWriterQuestionnaireFindings, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock Text="Approved evidence for this section" Style="{StaticResource Text.FieldLabel}" Margin="0,6,0,4" />
+                <ComboBox ItemsSource="{Binding WriterApprovedQuestionnaireFindings}" SelectedItem="{Binding SelectedWriterApprovedFinding}" DisplayMemberPath="Title" AutomationProperties.Name="Approved questionnaire finding" />
+                <TextBlock Text="{Binding SelectedWriterApprovedFinding.QuestionnaireTitle}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                <TextBlock Margin="0,4"><Run Text="Valid observations: " /><Run Text="{Binding SelectedWriterApprovedFinding.Result.ValidCount, Mode=OneWay}" /></TextBlock>
+                <Expander Header="Preview calculated tables" Margin="0,4,0,8">
+                    <ItemsControl ItemsSource="{Binding SelectedWriterApprovedFinding.Result.Tables}">
+                        <ItemsControl.ItemTemplate><DataTemplate><StackPanel Margin="0,6">
+                            <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                                <StackPanel>
+                                    <ItemsControl ItemsSource="{Binding Headers}">
+                                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" Width="130" Padding="5" FontWeight="SemiBold" TextWrapping="Wrap" /></DataTemplate></ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <ItemsControl ItemsSource="{Binding Rows}"><ItemsControl.ItemTemplate><DataTemplate><ItemsControl ItemsSource="{Binding}">
+                                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" Width="130" Padding="5" TextWrapping="Wrap" /></DataTemplate></ItemsControl.ItemTemplate>
+                                    </ItemsControl></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                                </StackPanel>
+                            </ScrollViewer>
+                            <TextBlock Text="{Binding Footnote}" TextWrapping="Wrap" Style="{StaticResource Text.Caption}" />
+                        </StackPanel></DataTemplate></ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Expander>
+                <Button Content="Insert selected approved finding" Command="{Binding InsertApprovedQuestionnaireFindingCommand}" Style="{StaticResource Button.Secondary}" IsEnabled="{Binding CanEdit}" HorizontalAlignment="Left" />
+                <Button Content="Use Existing Approved Findings" Command="{Binding UseCurrentApprovedQuestionnaireFindingsCommand}" Style="{StaticResource Button.Ghost}" HorizontalAlignment="Left" Margin="0,8,0,0"
+                        Visibility="{Binding IsQuestionnaireEvidencePromptVisible, Converter={StaticResource BoolToVisibility}}" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</UserControl>

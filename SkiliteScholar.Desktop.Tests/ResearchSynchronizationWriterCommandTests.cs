@@ -10,6 +10,7 @@ using SkiliteScholar.Application.Templates;
 using SkiliteScholar.Application.Workspaces;
 using SkiliteScholar.Application.Writer;
 using SkiliteScholar.Application.Assistant;
+using SkiliteScholar.Application.Analysis;
 using SkiliteScholar.Desktop.Services;
 using SkiliteScholar.Desktop.ViewModels.Pages;
 using SkiliteScholar.Domain.ResearchStarter;
@@ -86,7 +87,9 @@ public sealed partial class QuestionnaireManagerWorkflowTests
         internal ResearchSynchronizationReview? Review; internal CanonicalResearchStructure Canonical;
         internal List<ApplyDraftPreviewRequest> Applied = []; internal List<ApproveResearchComponentsRequest> Approved = [];
         internal bool FailApply; internal int AiCalls;
-        internal WriterSyncFixture()
+        internal List<SectionAiDraftRequest> GenerationRequests = [];
+        internal WriterSyncFixture(IQuestionnaireWorkflowService? workflow = null, IResearchAnalysisNavigationContext? analysisNavigation = null,
+            IStatisticalAnalysisService? statistics = null, INavigationService? navigation = null)
         {
             Context.SetAvailableForResearcher(Owner, [new(Workspace, "Synthetic Writer workspace", Owner)]); Context.Select(Workspace);
             User.SetAuthenticated(Owner, "Synthetic Researcher", "SR", "+233209990123", null, Guid.NewGuid());
@@ -110,14 +113,15 @@ public sealed partial class QuestionnaireManagerWorkflowTests
             var drafts = Proxy<ISectionAiDraftService>((method, args) => method.Name switch
             {
                 nameof(ISectionAiDraftService.ApplyPreviewToSectionAsync) => Apply((ApplyDraftPreviewRequest)args[0]!),
-                nameof(ISectionAiDraftService.GenerateDraftPreviewAsync) => Generate(), _ => EmptyReturn(method)
+                nameof(ISectionAiDraftService.GenerateDraftPreviewAsync) => Generate((SectionAiDraftRequest)args[0]!), _ => EmptyReturn(method)
             });
             Vm = new(Context, Proxy<IWorkspaceStorageService>(), document, Proxy<IResearchTemplateService>(), Proxy<IResearchStarterContextService>(),
                 Proxy<ISavedResearchDraftService>(), drafts, Proxy<IVisualAttachmentService>(), new SkiliteScholar.Infrastructure.Writer.AcademicQuickCommandRegistry(), Proxy<IAiProviderProfileService>(),
                 Proxy<IUnifiedReferenceLibraryService>(), Proxy<IDocumentCitationService>(), Proxy<IDocumentVersionService>(), Proxy<IManuscriptReviewService>(),
                 Proxy<IResearchTraceabilityService>(), Proxy<IDiagramStudioService>(), Proxy<IDocumentFigureService>(), Proxy<IDocumentTableService>(), User,
-                new FeatureAccessPolicy(User), Proxy<INavigationService>(), Proxy<IDialogService>(), Proxy<INotificationService>(), NullLogger<ResearchWriterViewModel>.Instance,
-                researchSynchronization: sync, researchContextChanges: Changes)
+                new FeatureAccessPolicy(User), navigation ?? Proxy<INavigationService>(), Proxy<IDialogService>(), Proxy<INotificationService>(), NullLogger<ResearchWriterViewModel>.Instance,
+                researchSynchronization: sync, researchContextChanges: Changes, statisticalAnalysisService: statistics,
+                questionnaireWorkflow: workflow, analysisNavigation: analysisNavigation)
                 { HasActiveWorkspace = true, SelectedSectionId = Section, CurrentAiPreview = Preview, HasCurrentAiPreview = true };
         }
         private Task<ResearchSynchronizationReview> MakeReview(ReviewResearchComponentsRequest request)
@@ -134,7 +138,8 @@ public sealed partial class QuestionnaireManagerWorkflowTests
             Source = Source with { PlainTextSnapshot = request.Preview.GeneratedContent, ConcurrencyVersion = 2 };
             Review = Review! with { Status = "Applied", Version = 2 }; return Task.FromResult(Source);
         }
-        private Task<SectionAiDraftPreviewDto> Generate() { AiCalls++; throw new InvalidOperationException("No AI call was authorized by this deterministic command test."); }
+        private Task<SectionAiDraftPreviewDto> Generate(SectionAiDraftRequest request)
+        { AiCalls++; GenerationRequests.Add(request); return Task.FromResult(Preview); }
         public void Dispose() => Vm.Dispose();
     }
 }

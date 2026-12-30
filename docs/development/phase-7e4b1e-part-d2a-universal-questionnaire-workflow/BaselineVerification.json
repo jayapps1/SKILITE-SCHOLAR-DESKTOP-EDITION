@@ -1,0 +1,68 @@
+{
+  "verifiedUtc": "2026-12-30T10:23:13.086649+00:00",
+  "head": "26eabe03077c73e8e050eacc72aeadf29f5d32c9",
+  "featurePredecessor": "c77a48c15c0c6ab6c406f194f3f0b42805c72e90",
+  "branch": "checkpoint/desktop-research-workflows-20261229",
+  "remote": "https://github.com/jayapps1/SKILITE-SCHOLAR-DESKTOP-EDITION.git",
+  "remoteHeadAtAuthenticatedFetch": "26eabe03077c73e8e050eacc72aeadf29f5d32c9",
+  "initialWorkingTree": "Clean",
+  "ahead": 0,
+  "behind": 0,
+  "partD2SourceHashesMatching": 53,
+  "releaseBuild": {
+    "passed": true,
+    "warnings": 0,
+    "errors": 0,
+    "logSha256": "b7146fc779d6c28ed7de045c08f8f3ae6210167773c975ccfd64d9f2002bebc0"
+  },
+  "tests": {
+    "passed": 864,
+    "failed": 0,
+    "skipped": 0,
+    "suites": [
+      {
+        "suite": "desktop",
+        "passed": 70,
+        "failed": 0,
+        "skipped": 0,
+        "trxSha256": "ee82c26ac4c469ebc5ccaf4cd8be182b53a8ea0567db107f813332580532e224",
+        "times": {
+          "creation": "2026-12-30T10:12:29.2684783+00:00",
+          "queuing": "2026-12-30T10:12:29.2684788+00:00",
+          "start": "2026-12-30T10:12:23.0669778+00:00",
+          "finish": "2026-12-30T10:12:34.3848531+00:00"
+        }
+      },
+      {
+        "suite": "application",
+        "passed": 760,
+        "failed": 0,
+        "skipped": 0,
+        "trxSha256": "fc707fc9ae851a65f2748a062e87ac79edb25dc5ee0d30dd829abb29390eb1c0",
+        "times": {
+          "creation": "2026-12-30T10:12:30.4867719+00:00",
+          "queuing": "2026-12-30T10:12:30.4867725+00:00",
+          "start": "2026-12-30T10:12:22.7872105+00:00",
+          "finish": "2026-12-30T10:23:02.8983326+00:00"
+        }
+      },
+      {
+        "suite": "cloud",
+        "passed": 34,
+        "failed": 0,
+        "skipped": 0,
+        "trxSha256": "23bcdc07a684198484d67bb123d720137a195aaca1e8fdf06929f069f17e9e80",
+        "times": {
+          "creation": "2026-12-30T10:12:36.2320748+00:00",
+          "queuing": "2026-12-30T10:12:36.2320758+00:00",
+          "start": "2026-12-30T10:12:22.7831769+00:00",
+          "finish": "2026-12-30T10:12:51.4761768+00:00"
+        }
+      }
+    ]
+  },
+  "noPendingEfModelChanges": true,
+  "normalWindowsProfileForRealDpapi": true,
+  "sourceUnchangedThroughoutBaseline": true,
+  "manualAcceptance": "PAUSED / PENDING"
+}

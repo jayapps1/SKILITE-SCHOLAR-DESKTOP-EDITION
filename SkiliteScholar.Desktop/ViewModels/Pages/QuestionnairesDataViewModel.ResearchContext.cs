@@ -40,5 +40,6 @@ public sealed partial class QuestionnairesDataViewModel
         if (!IsManagerContextCurrent(active.Id, owner)) return;
         if (IsCreationGenerationVisible) await RefreshQuestionnaireGenerationAsync();
         ManagerContextMessage = "Shared research objectives and questions updated. Existing responses and calculated statistics are preserved; review affected relationships.";
+        await RefreshWholeWorkflowFreshnessAsync();
     }
 }
