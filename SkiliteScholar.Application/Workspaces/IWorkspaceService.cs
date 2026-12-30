@@ -17,11 +17,14 @@ public sealed record WorkspaceQuery(
     WorkspaceSortBy SortBy = WorkspaceSortBy.LastOpenedDesc,
     ResearchDocumentType? DocumentTypeFilter = null);
 
+/// <summary>New desktop flows explicitly choose a discipline. The optional legacy default
+/// preserves callers and saved requests created before multidisciplinary selection existed.</summary>
 public sealed record CreateWorkspaceRequest(
     string Title,
     string? ShortDescription,
     ResearchMode ResearchMode,
-    ResearchDocumentType DocumentType = ResearchDocumentType.FinalYearProjectReport);
+    ResearchDocumentType DocumentType = ResearchDocumentType.FinalYearProjectReport,
+    ResearchDiscipline ResearchDiscipline = ResearchDiscipline.SoftwareDevelopment);
 
 public sealed record UpdateWorkspaceRequest(
     string Title,

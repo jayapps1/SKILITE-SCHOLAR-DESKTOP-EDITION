@@ -74,7 +74,10 @@
                         </StackPanel>
                         <StackPanel>
                             <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Research discipline" />
-                            <TextBox Text="Software Development (fixed)" IsReadOnly="True" />
+                            <ComboBox ItemsSource="{Binding Disciplines}" DisplayMemberPath="Label"
+                                      SelectedItem="{Binding EditorDiscipline}" IsEnabled="{Binding IsCreatingNewWorkspace}"
+                                      AutomationProperties.Name="Research discipline" />
+                            <TextBlock Style="{StaticResource Text.Caption}" Text="Review later changes in Research Starter." />
                         </StackPanel>
                     </controls:ResponsiveUniformGrid>
 
@@ -160,7 +163,7 @@
                     Visibility="{Binding ShowEmptyState, Converter={StaticResource BoolToVisibility}}">
                 <controls:EmptyState Glyph="&#xE8B7;"
                                      Title="No workspaces yet"
-                                     Description="Create your first Software Development research workspace to organise sources, chapters, diagrams and citations locally.">
+                                     Description="Create your first research workspace to organise sources, chapters, diagrams and citations locally.">
                     <Button Style="{StaticResource Button.Primary}" Content="Create Your First Workspace"
                             Command="{Binding OpenCreatePanelCommand}" />
                 </controls:EmptyState>
@@ -221,7 +224,7 @@
                                         <TextBlock Text="{Binding ModeLabel}" />
                                     </Border>
                                     <Border Style="{StaticResource Badge}" Margin="0,0,6,4">
-                                        <TextBlock Text="Software Development" />
+                                        <TextBlock Text="{Binding DisciplineLabel}" />
                                     </Border>
                                     <Border Style="{StaticResource Badge}" Margin="0,0,6,4">
                                         <TextBlock Text="{Binding StorageText}" />

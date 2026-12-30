@@ -156,7 +156,10 @@
                         <StackPanel IsEnabled="{Binding IsEditable}">
                             <TextBlock Style="{StaticResource Text.CardTitle}" Text="Step 1 · Project Information" />
                             <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,16"
-                                       Text="Discipline is fixed to Software Development. Updating the topic automatically keeps your workspace title synchronized." />
+                                       Text="Choose your discipline and research type. Save a draft with what you know; review suggestions before applying them. Updating the topic also updates your workspace title." />
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Research discipline" />
+                            <ComboBox ItemsSource="{Binding Disciplines}" DisplayMemberPath="Label" SelectedItem="{Binding SelectedDiscipline}"
+                                      AutomationProperties.Name="Research discipline" Margin="0,0,0,12" />
 
                             <controls:ResponsiveUniformGrid MinItemWidth="260" MaxColumns="2" Spacing="16" Margin="0,0,0,12">
                                 <StackPanel>
@@ -164,8 +167,10 @@
                                     <TextBox Text="{Binding ProjectTitle, UpdateSourceTrigger=PropertyChanged}" MaxLength="120" />
                                 </StackPanel>
                                 <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Project type (e.g. Desktop App, Web System, API)" />
-                                    <TextBox Text="{Binding ProjectType, UpdateSourceTrigger=PropertyChanged}" MaxLength="120" />
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Research type (choose or describe your own)" />
+                                    <ComboBox ItemsSource="{Binding ResearchTypes}" IsEditable="True" IsTextSearchEnabled="False"
+                                              Text="{Binding ProjectType, UpdateSourceTrigger=PropertyChanged}" MaxDropDownHeight="260"
+                                              AutomationProperties.Name="Research type" />
                                 </StackPanel>
                             </controls:ResponsiveUniformGrid>
 
@@ -186,7 +191,7 @@
                                      AcceptsReturn="True" TextWrapping="Wrap" MinHeight="88" MaxHeight="220"
                                      VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" Margin="0,0,0,12" />
 
-                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="4. Proposed software solution" />
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="4. Proposed approach or solution (optional)" />
                             <TextBox Text="{Binding ProposedSolution, UpdateSourceTrigger=PropertyChanged}"
                                      AcceptsReturn="True" TextWrapping="Wrap" MinHeight="84" MaxHeight="220"
                                      VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" />
@@ -288,7 +293,7 @@
                         <StackPanel>
                             <TextBlock Style="{StaticResource Text.CardTitle}" Text="Step 3 · Main Research Aim" />
                             <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,10"
-                                       Text="State the single overarching goal of your software development project." />
+                                       Text="State the single overarching goal of your study." />
                             <TextBox Text="{Binding ResearchAim, UpdateSourceTrigger=PropertyChanged}"
                                      AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72" VerticalContentAlignment="Top" />
                         </StackPanel>
@@ -396,9 +401,9 @@
                 <StackPanel Visibility="{Binding IsStep4, Converter={StaticResource BoolToVisibility}}" IsEnabled="{Binding IsEditable}">
                     <Border Style="{StaticResource Card}" Margin="0,0,0,20">
                         <StackPanel>
-                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Step 4 · Research Methodology &amp; Technical Information" />
+                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Step 4 · Research methods &amp; optional project details" />
                             <TextBlock Style="{StaticResource Text.Caption}" Margin="0,2,0,12" TextWrapping="Wrap"
-                                       Text="Sections 8 &amp; 9 · Describe your research methodology, software development approach, technologies, architecture, and system requirements." />
+                                       Text="Describe the methods that fit your research questions. Qualitative, quantitative, mixed, experimental and documentary approaches are welcome. Add technical details only when relevant." />
 
                             <controls:ResponsiveUniformGrid MinItemWidth="240" MaxColumns="2" Spacing="12" Margin="0,0,0,12">
                                 <StackPanel>
@@ -409,8 +414,11 @@
                                     <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Data collection methods (optional)" />
                                     <TextBox Text="{Binding DataCollectionMethods, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" />
                                 </StackPanel>
+                            </controls:ResponsiveUniformGrid>
+                            <Expander Header="Optional software design and technical details" Margin="0,0,0,12">
+                            <controls:ResponsiveUniformGrid MinItemWidth="240" MaxColumns="2" Spacing="12" Margin="0,10,0,0">
                                 <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Software development methodology (recommended)" />
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Software development methodology (optional)" />
                                     <TextBox Text="{Binding SoftwareDevelopmentMethodology, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" />
                                 </StackPanel>
                                 <StackPanel>
@@ -426,10 +434,11 @@
                                     <TextBox Text="{Binding FunctionalRequirementsSummary, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="68" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" />
                                 </StackPanel>
                             </controls:ResponsiveUniformGrid>
+                            </Expander>
 
                             <controls:ResponsiveUniformGrid MinItemWidth="240" MaxColumns="2" Spacing="12" Margin="0,0,0,12">
                                 <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Project implementation &amp; evaluation status" />
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Study / implementation stage (optional)" />
                                     <ComboBox ItemsSource="{Binding ImplementationStatuses}" SelectedItem="{Binding ImplementationStatus}"
                                               ItemTemplate="{StaticResource EnumDisplayItemTemplate}" />
                                 </StackPanel>
@@ -439,7 +448,7 @@
                                 </StackPanel>
                             </controls:ResponsiveUniformGrid>
 
-                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Implementation, testing &amp; evaluation facts (optional — AI never fabricates missing results)" />
+                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Study, implementation or evaluation facts (optional — AI never fabricates missing results)" />
                             <TextBox Text="{Binding ImplementationEvaluationNotes, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" Margin="0,0,0,12" />
 
                             <Expander Header="Optional: Project-Specific Academic Overrides (Defaults to My Profile)">
@@ -467,7 +476,8 @@
 
                     <Border Style="{StaticResource Card}" Margin="0,0,0,20">
                         <StackPanel>
-                            <TextBlock Style="{StaticResource Text.CardTitle}" Text="Suggested Software Development Technical Fields" />
+                            <Expander Header="Optional technical fields for software studies">
+                            <StackPanel Margin="0,10,0,0">
                             <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,12"
                                        Text="Click any relevant suggestion to add it as an editable field in Step 5. No technology choices are preselected for you." />
                             <ItemsControl ItemsSource="{Binding SuggestedFields}" Focusable="False">
@@ -488,6 +498,8 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
+                            </StackPanel>
+                            </Expander>
                         </StackPanel>
                     </Border>
 

@@ -14,6 +14,7 @@ using SkiliteScholar.Application.Workspaces;
 using SkiliteScholar.Desktop.Services;
 using SkiliteScholar.Domain.ResearchStarter;
 using SkiliteScholar.Domain.Templates;
+using SkiliteScholar.Domain.Workspaces;
 
 namespace SkiliteScholar.Desktop.ViewModels.Pages;
 
@@ -259,7 +260,7 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
         ? $"Your workspace already has an active research template ({ActiveTemplateSectionCount} section(s)). You can finish setup and open your workspace or start writing immediately."
         : HasUploadedInactiveTemplate
             ? $"\"{InactiveDraftTemplateName}\" has been uploaded as a draft but is not active yet. Activate it now or open Research Templates to review its structure."
-            : "Choose the editable built-in software development template, upload your institutional Word (.docx) or PDF template, or create a manual structure.";
+            : "Choose an editable built-in template for your discipline and document purpose, upload your institutional Word (.docx) or PDF template, or create a manual structure.";
 
     public string PrimaryFooterButtonText => CurrentStep < 6
         ? "Save and Continue"
@@ -281,6 +282,13 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
     public partial string SaveStatusText { get; set; } = "Not saved yet";
 
     // Step 1
+    public IReadOnlyList<ResearchDisciplineOption> Disciplines { get; } = Enum.GetValues<ResearchDiscipline>()
+        .OrderBy(d => d == ResearchDiscipline.GeneralAcademicResearch ? 0 : 1)
+        .Select(d => new ResearchDisciplineOption(d, ResearchDisciplineMetadata.GetDisplayName(d))).ToArray();
+    public IReadOnlyList<string> ResearchTypes { get; } = ["Empirical study", "Qualitative study", "Quantitative study", "Mixed methods study",
+        "Documentary / literature study", "Case study", "Experimental study", "Design science", "Software development", "Other"];
+    [ObservableProperty] public partial ResearchDisciplineOption? SelectedDiscipline { get; set; }
+    partial void OnSelectedDisciplineChanged(ResearchDisciplineOption? value) => MarkDirty();
     [ObservableProperty] public partial string ProjectTitle { get; set; } = string.Empty;
     [ObservableProperty] public partial string? ProjectDescription { get; set; }
     [ObservableProperty] public partial string? ProjectType { get; set; }
@@ -1155,7 +1163,8 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
             PreferredCitationStyle),
         AlignmentImpactFingerprint: _manualAlignmentImpactFingerprint,
         ApproveAlignmentAmendment: ApproveAlignmentReplacement && AlignmentImpactReviewed,
-        AlignmentAmendmentReason: AlignmentAmendmentReason);
+        AlignmentAmendmentReason: AlignmentAmendmentReason,
+        WorkspaceDiscipline: SelectedDiscipline?.Value);
 
     private void ApplyDto(ResearchStarterDto dto)
     {
@@ -1171,6 +1180,7 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
             ProjectTitle = dto.ProjectTitle;
             ProjectDescription = dto.ProjectDescription;
             ProjectType = dto.ProjectType;
+            SelectedDiscipline = Disciplines.First(d => d.Value == (dto.WorkspaceDiscipline ?? ResearchDiscipline.SoftwareDevelopment));
             // Non-destructively consolidate TargetUsers and legacy AffectedStakeholders so no prior entries are lost.
             TargetUsers = MultilineListNormalizer.ConsolidateNonDestructively(dto.TargetUsers, dto.AffectedStakeholders);
             ProposedSolution = dto.ProposedSolution;

@@ -78,7 +78,7 @@ public sealed class ResearchStarterContextService(
                 var profile = starter.ExtendedProfile;
                 var isSoftwareProject = ResearchDecisionGovernor.IsSoftwareEngineeringProject(starter.ProjectType,
                     profile?.TechnologyStack, profile?.SystemArchitecture, profile?.SoftwareDevelopmentMethodology,
-                    profile?.FunctionalRequirementsSummary);
+                    profile?.FunctionalRequirementsSummary, starter.WorkspaceDiscipline);
                 // A missing software solution is irrelevant to documentary, educational and other
                 // non-software studies. Reuse Writer's discipline decision rather than title heuristics.
                 if (isSoftwareProject && string.IsNullOrWhiteSpace(starter.ProposedSolution))
@@ -90,7 +90,9 @@ public sealed class ResearchStarterContextService(
                     WorkspaceId: starter.WorkspaceId,
                     ContextRevision: starter.ContextRevision,
                     StarterStatus: starter.Status,
-                    ResearchDiscipline: !string.IsNullOrWhiteSpace(starter.ProjectType)
+                    ResearchDiscipline: starter.WorkspaceDiscipline.HasValue
+                        ? SkiliteScholar.Domain.Workspaces.ResearchDisciplineMetadata.GetDisplayName(starter.WorkspaceDiscipline.Value)
+                        : !string.IsNullOrWhiteSpace(starter.ProjectType)
                         ? starter.ProjectType.Trim()
                         : "Academic Research",
                     ProjectTitle: starter.ProjectTitle,
@@ -116,7 +118,8 @@ public sealed class ResearchStarterContextService(
                     WritingPreferences: starter.WritingPreferences,
                     MissingInformationWarnings: warnings,
                     GeneratedUtc: timeProvider.GetUtcNow().UtcDateTime,
-                    ExtendedProfile: starter.ExtendedProfile ?? ResearchStarterExtendedProfileDto.Empty);
+                    ExtendedProfile: starter.ExtendedProfile ?? ResearchStarterExtendedProfileDto.Empty,
+                    WorkspaceDiscipline: starter.WorkspaceDiscipline);
             },
             new MemoryCacheEntryOptions
             {

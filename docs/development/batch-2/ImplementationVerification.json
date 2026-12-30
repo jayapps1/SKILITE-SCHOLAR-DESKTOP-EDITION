@@ -1,0 +1,352 @@
+﻿{
+    "Status":  "Implementation complete; automated verification passed; implementation backup pending",
+    "RecordedUtc":  "2026-12-30T21:18:35.0752248Z",
+    "InitialSourceCheckpoint":  "7466e8873d5ecbc6cbbdd1d14484afb45bddf30a",
+    "PreImplementationRemoteCheckpoint":  "4a36d264c834725417ff686a8e97729b407aec1c",
+    "Baseline":  {
+                     "Passed":  928,
+                     "Failed":  0,
+                     "Skipped":  0,
+                     "Application":  810,
+                     "Desktop":  84,
+                     "Cloud":  34
+                 },
+    "FinalRegression":  {
+                            "Status":  "Passed",
+                            "LocalDirectory":  "TestOutputs/Batch2/FinalCandidate",
+                            "Passed":  961,
+                            "Failed":  0,
+                            "Skipped":  0,
+                            "Application":  839,
+                            "Desktop":  88,
+                            "Cloud":  34,
+                            "PreservedBaselineCases":  928,
+                            "AddedCases":  33,
+                            "CaseComparisonSha256":  "39C184C7DA29AF240E03A351FF0AC99BB6B760AEB75EC14773EBC6C8BBA22BBB"
+                        },
+    "ReleaseBuild":  {
+                         "Status":  "Passed",
+                         "Warnings":  0,
+                         "Errors":  0
+                     },
+    "EfModelConsistency":  "Passed: no changes since the last migration; no new migration",
+    "DeliberateReproduction":  {
+                                   "ExpectedFailures":  [
+                                                            "QA-33: cleanup before database exists",
+                                                            "QA-34: explicit Concise inserted as Balanced"
+                                                        ],
+                                   "Failed":  2,
+                                   "Passed":  2
+                               },
+    "SupersededRun":  "TestOutputs/Batch2/Final was deliberately stopped for the final isolation guard and is not a complete passing receipt",
+    "ManualAcceptance":  {
+                             "Batch1":  "Pending: explicitly deferred by researcher",
+                             "Batch2":  "Pending / Not Executed",
+                             "CommercialRelease":  "Pending",
+                             "CombinedScenarioCount":  18
+                         },
+    "PrivacyReview":  {
+                          "ForbiddenCandidateArtifacts":  0,
+                          "HighConfidenceSecretMatches":  0,
+                          "LiveGoogleOperations":  0,
+                          "PaidAiOperations":  0,
+                          "JavaOperations":  0
+                      },
+    "ModifiedFiles":  [
+                          "docs/development/batch-2/AcceptancePreparation.md",
+                          "docs/development/batch-2/CompareRegressionResults.ps1",
+                          "docs/development/batch-2/CompletionReport.md",
+                          "docs/development/batch-2/ImplementationVerification.json",
+                          "docs/development/batch-2/ResearcherWorkflow.md",
+                          "docs/development/batch-2/ResumeAuthorization.md",
+                          "README.md",
+                          "SkiliteScholar.Application/Abstractions/Persistence/IDatabaseInitializer.cs",
+                          "SkiliteScholar.Application/Questionnaires/GoogleResourceDiscoveryContracts.cs",
+                          "SkiliteScholar.Application/ResearchStarter/ResearchAlignmentContracts.cs",
+                          "SkiliteScholar.Application/ResearchStarter/ResearchStarterContracts.cs",
+                          "SkiliteScholar.Application/Workspaces/IWorkspaceService.cs",
+                          "SkiliteScholar.Application/Writer/EvidenceAndDecisionGovernance.cs",
+                          "SkiliteScholar.Desktop.Tests/GoogleResourceDiscoveryCommandTests.cs",
+                          "SkiliteScholar.Desktop.Tests/QuestionnaireManagerWorkflowTests.cs",
+                          "SkiliteScholar.Desktop/ViewModels/Pages/QuestionnairesDataViewModel.cs",
+                          "SkiliteScholar.Desktop/ViewModels/Pages/QuestionnairesDataViewModel.Manager.cs",
+                          "SkiliteScholar.Desktop/ViewModels/Pages/QuestionnairesDataViewModel.ResourceDiscovery.cs",
+                          "SkiliteScholar.Desktop/ViewModels/Pages/ResearchStarterViewModel.cs",
+                          "SkiliteScholar.Desktop/ViewModels/Pages/SettingsViewModel.Google.cs",
+                          "SkiliteScholar.Desktop/ViewModels/Pages/WorkspacesViewModel.cs",
+                          "SkiliteScholar.Desktop/Views/Pages/QuestionnairesDataView.xaml",
+                          "SkiliteScholar.Desktop/Views/Pages/ResearchStarterView.xaml",
+                          "SkiliteScholar.Desktop/Views/Pages/SettingsView.xaml",
+                          "SkiliteScholar.Desktop/Views/Pages/WorkspacesView.xaml",
+                          "SkiliteScholar.Domain/Templates/BuiltInAcademicTemplateFactory.cs",
+                          "SkiliteScholar.Domain/Workspaces/Workspace.cs",
+                          "SkiliteScholar.Domain/Workspaces/WorkspaceEnums.cs",
+                          "SkiliteScholar.Infrastructure/Assistant/ContextBudgetAndCitationServices.cs",
+                          "SkiliteScholar.Infrastructure/Assistant/ResearchContextAndDraftServices.cs",
+                          "SkiliteScholar.Infrastructure/Caching/BackgroundCacheCleanupHostedService.cs",
+                          "SkiliteScholar.Infrastructure/DependencyInjection.cs",
+                          "SkiliteScholar.Infrastructure/Persistence/Configurations/ResearchStarterConfigurations.cs",
+                          "SkiliteScholar.Infrastructure/Persistence/DatabaseInitializer.cs",
+                          "SkiliteScholar.Infrastructure/Questionnaires/GoogleFormsAndSheetsService.ResourceDiscovery.cs",
+                          "SkiliteScholar.Infrastructure/Questionnaires/GoogleOAuthService.cs",
+                          "SkiliteScholar.Infrastructure/Questionnaires/QuestionnaireDraftGenerationService.cs",
+                          "SkiliteScholar.Infrastructure/ResearchStarter/AlignmentPlanChangeTracker.cs",
+                          "SkiliteScholar.Infrastructure/ResearchStarter/ResearchAlignmentService.cs",
+                          "SkiliteScholar.Infrastructure/ResearchStarter/ResearchStarterContextService.cs",
+                          "SkiliteScholar.Infrastructure/ResearchStarter/ResearchStarterService.cs",
+                          "SkiliteScholar.Infrastructure/Templates/ResearchTemplateService.cs",
+                          "SkiliteScholar.Infrastructure/Workspaces/WorkspaceService.cs",
+                          "SkiliteScholar.Infrastructure/Writer/SectionAiDraftService.cs",
+                          "SkiliteScholar.Tests/Persistence/Batch2PersistenceRegressionTests.cs",
+                          "SkiliteScholar.Tests/Questionnaires/GoogleReconnectIdentityTests.cs",
+                          "SkiliteScholar.Tests/Questionnaires/GoogleResourceDiscoveryTests.cs",
+                          "SkiliteScholar.Tests/ResearchStarter/ResearchStarterTests.cs",
+                          "SkiliteScholar.Tests/ResearchStarter/UniversalDisciplineTests.cs"
+                      ],
+    "SourceHashConvention":  "SHA-256 of the 42 worktree source/test/XAML files used by the final Release build; no source edits during final verification",
+    "SourceHashes":  [
+                         {
+                             "Path":  "SkiliteScholar.Application/Abstractions/Persistence/IDatabaseInitializer.cs",
+                             "Sha256":  "3229B74630A220110A975F999F41FF021CDC07DB89BDACDC7993B4A4131A0FD6"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Application/Questionnaires/GoogleResourceDiscoveryContracts.cs",
+                             "Sha256":  "74BE6F29E9FB5E1B28F284B0C8501585533E16B501050D7A5355CC2644B3C954"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Application/ResearchStarter/ResearchAlignmentContracts.cs",
+                             "Sha256":  "3B53A4DFA89A6D3A47A6933FC0F219C1B358932CF4E56E8E7AADBB47021501FE"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Application/ResearchStarter/ResearchStarterContracts.cs",
+                             "Sha256":  "983C6CD5A6E39687F83BF93574EC48BD1E949EFA160E4D0E04E1B4FB2E630704"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Application/Workspaces/IWorkspaceService.cs",
+                             "Sha256":  "3C726B6320F35B0B3FEF291D5AC09255B95AA06B9417E0D091229BA304C12BC0"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Application/Writer/EvidenceAndDecisionGovernance.cs",
+                             "Sha256":  "8DBE5D34FD7F2D3FD8B86E406CCFBA84422DE45BD7DE56CE50BD55AA994E30A2"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Desktop.Tests/GoogleResourceDiscoveryCommandTests.cs",
+                             "Sha256":  "5B4D65869E45AB666495F664639EA282A01D933B0F12EFAA14F559260BDBDD48"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Desktop.Tests/QuestionnaireManagerWorkflowTests.cs",
+                             "Sha256":  "57FE7F85285E6D6A11E91F5EC457A46279FA6A61D23A69DF3761CA6838711F54"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Desktop/ViewModels/Pages/QuestionnairesDataViewModel.cs",
+                             "Sha256":  "870EF150237823D502E7E20341230020665BE3196E0350D2249EB6B899584A35"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Desktop/ViewModels/Pages/QuestionnairesDataViewModel.Manager.cs",
+                             "Sha256":  "4250CEA2BC05A7EBDDCA055092EAE9C1B94329B72A73A66F4474619F325BCA4E"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Desktop/ViewModels/Pages/QuestionnairesDataViewModel.ResourceDiscovery.cs",
+                             "Sha256":  "27AF38310855413E112110026D50FB455548D6AAE6855892384466790E278E50"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Desktop/ViewModels/Pages/ResearchStarterViewModel.cs",
+                             "Sha256":  "405F6822D3E818F845F918375F8EBA0EA2039150D29935245EFE5F853BABF042"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Desktop/ViewModels/Pages/SettingsViewModel.Google.cs",
+                             "Sha256":  "54A17C4537148FB2B78E7D3CFA2A3365A3391C57AB1AB67C12F407D6D99C143F"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Desktop/ViewModels/Pages/WorkspacesViewModel.cs",
+                             "Sha256":  "AC2B8725FC10208405289225F072E9BC638F489A410A332F6B81FA104764CF3B"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Desktop/Views/Pages/QuestionnairesDataView.xaml",
+                             "Sha256":  "53723A1B72B498A5DE49484538794FFE6439162A28D097DF9C6E3E95223A29F2"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Desktop/Views/Pages/ResearchStarterView.xaml",
+                             "Sha256":  "0E2A61CB4BED7144E5CCE7E0A769B0AEF492FD71799750519D5B1B125B66B970"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Desktop/Views/Pages/SettingsView.xaml",
+                             "Sha256":  "42275C9859CA9968276C1AE3E4BF380C3DA68750E40F841FBAB21082FDCDE49E"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Desktop/Views/Pages/WorkspacesView.xaml",
+                             "Sha256":  "1627FE44796F88E336057BB5FF69A8F09AC2172068E2FE27EE213AA003995353"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Domain/Templates/BuiltInAcademicTemplateFactory.cs",
+                             "Sha256":  "2BC677C5BEABA9A21168E75DDAE2262FBCEB48C9D9659226F097FF37ECA6AE81"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Domain/Workspaces/Workspace.cs",
+                             "Sha256":  "AC0C9BF7BFCCD634717650509C7E43E870B99C7F0086FFC3CDAB31AD92F091FF"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Domain/Workspaces/WorkspaceEnums.cs",
+                             "Sha256":  "1AC372D50D8D95BE3E64966947DE78FCF12D8F96FEAD6A4FCCD672A0DE1078C2"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Infrastructure/Assistant/ContextBudgetAndCitationServices.cs",
+                             "Sha256":  "47D15CDCC97DDDD707C8A87D6E8162877B9A1E2B72F8FE5D59D685590BF0112C"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Infrastructure/Assistant/ResearchContextAndDraftServices.cs",
+                             "Sha256":  "A5D36CB77EA3FF99AE7DFEE3BB48BE65ECCF9E8230550B635710F484EFE81BD0"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Infrastructure/Caching/BackgroundCacheCleanupHostedService.cs",
+                             "Sha256":  "1EDB77BE228188481C8D02500F8C29A338A29D65FCB0916C699F258FA4C64A15"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Infrastructure/DependencyInjection.cs",
+                             "Sha256":  "69A4A8638870D3B53580FE6D4DD707E8F1A64551BA7738487B15E2123BB9CEA4"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Infrastructure/Persistence/Configurations/ResearchStarterConfigurations.cs",
+                             "Sha256":  "1D51E50EAE72943E8C97A513B720881CE94B54BB0F507FD92D246F48361C2DC6"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Infrastructure/Persistence/DatabaseInitializer.cs",
+                             "Sha256":  "A07B4B81FBE43D384DA3CB4933F65385D69FB84D2519CCAD52FE67EDF211B6C9"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Infrastructure/Questionnaires/GoogleFormsAndSheetsService.ResourceDiscovery.cs",
+                             "Sha256":  "FD2FDF6E1176255AE9484332BFAC599513C31E99900911FC9635F73371B8D937"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Infrastructure/Questionnaires/GoogleOAuthService.cs",
+                             "Sha256":  "D3A358D3B0B21C073AECA31BEEC267098372D8C6A1E3BCB4885AB549BEED1DAC"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Infrastructure/Questionnaires/QuestionnaireDraftGenerationService.cs",
+                             "Sha256":  "8BC7F77CA7E3D29F7DFF3FDCB9506FB838E9705B512CF82CA5E0CA8C05879B65"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Infrastructure/ResearchStarter/AlignmentPlanChangeTracker.cs",
+                             "Sha256":  "E4E379804C212B9CB11FBDDCDBF3588C966FF0E91054155DD3147CECB2292072"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Infrastructure/ResearchStarter/ResearchAlignmentService.cs",
+                             "Sha256":  "6C64FC4EEDC62CB9E21CBF3EF2799C88CB379738206D63C5187287AF5E3EFDB9"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Infrastructure/ResearchStarter/ResearchStarterContextService.cs",
+                             "Sha256":  "EA64C800970041A7DA514A92BE4925613A744E673CDC811F96ED43A28180760E"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Infrastructure/ResearchStarter/ResearchStarterService.cs",
+                             "Sha256":  "42BD8A5A1BD59D45A4469C5EEB87A7AF6AF7F98415AD224099C8D9AB684BECBF"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Infrastructure/Templates/ResearchTemplateService.cs",
+                             "Sha256":  "4712E7D5D11462492C7DB22E30FB3308F8DB091D204CB3DBBBD4970632CCE3F1"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Infrastructure/Workspaces/WorkspaceService.cs",
+                             "Sha256":  "711DE84CBDE12C235D97015D36BFF03381CE9B22EDDD3DD35F670FB6DEAEBF14"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Infrastructure/Writer/SectionAiDraftService.cs",
+                             "Sha256":  "295952B8EBE4B73A1E88F578AB7BA3EA12C1EB72E94E13F9C9BEC9B7ED0F47B6"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Tests/Persistence/Batch2PersistenceRegressionTests.cs",
+                             "Sha256":  "EA95F72D13BDE9EE7069712132881577BEF869EBB2FCD4C792164DA9F2D75A24"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Tests/Questionnaires/GoogleReconnectIdentityTests.cs",
+                             "Sha256":  "1357BDE4F8C2E2C19A829C296B234862CA91B0ABDAD2E7ABAF98B03EA4DCA0CF"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Tests/Questionnaires/GoogleResourceDiscoveryTests.cs",
+                             "Sha256":  "CA585D03CCF546FD85D24B6FD41FD8FE65B0CDBEE55A316C90A50014EE3EFBC3"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Tests/ResearchStarter/ResearchStarterTests.cs",
+                             "Sha256":  "A2C4B5A5A6E2FDBB121DB85AC72679F0D919C32ADB9C380769009213486E42AB"
+                         },
+                         {
+                             "Path":  "SkiliteScholar.Tests/ResearchStarter/UniversalDisciplineTests.cs",
+                             "Sha256":  "5F95F17CAD3F7887C8D61C983EFFF6A01D71222DAD8B0EC4F9F4A97D3A86751A"
+                         }
+                     ],
+    "LocalEvidenceHashes":  [
+                                {
+                                    "LocalPath":  "TestOutputs/Batch2/build-baseline.log",
+                                    "Sha256":  "FDC67D3AF5BA4C8970479400DB3D8D68367C29C6D15C8A85E3BC50AAF300FCA3"
+                                },
+                                {
+                                    "LocalPath":  "TestOutputs/Batch2/tests-baseline.log",
+                                    "Sha256":  "E877617D1569D3966107BD4F5D7DDD4D34D8F1FFA3B87C373175BD2706587F3C"
+                                },
+                                {
+                                    "LocalPath":  "TestOutputs/Batch2/ef-baseline.log",
+                                    "Sha256":  "388F8374F65A0FA9ED7C6CB381E8A97BD712A5DB8219857E3C70CE4434EF5B88"
+                                },
+                                {
+                                    "LocalPath":  "TestOutputs/Batch2/reproduction.log",
+                                    "Sha256":  "F923639EAE68AF2BDB85CC3647061E8E48690ABA2FC82B824A38C40454B0B9AF"
+                                },
+                                {
+                                    "LocalPath":  "TestOutputs/Batch2/runtime-corrections.log",
+                                    "Sha256":  "D4C164DC88CA4659E23B446AF8297C6B8E8799082FFEC97FF885C813CAB28917"
+                                },
+                                {
+                                    "LocalPath":  "TestOutputs/Batch2/focused.log",
+                                    "Sha256":  "7564FA81D3802EBF4170FBC05162BBDDA4E31B00A56814B4D60E1FFCCBDCE155"
+                                },
+                                {
+                                    "LocalPath":  "TestOutputs/Batch2/final-focused.log",
+                                    "Sha256":  "AE7EA5850A93B5ADC3C65158281120FD74FB59BF42A727E3429598BF4DE205D7"
+                                },
+                                {
+                                    "LocalPath":  "TestOutputs/Batch2/desktop-focused.log",
+                                    "Sha256":  "EBF5A32D20578B37D8414613FB0D0915A12FF5034D2BA128FF356F99D36BF34E"
+                                },
+                                {
+                                    "LocalPath":  "TestOutputs/Batch2/isolation-review.log",
+                                    "Sha256":  "0C958281CDCB42C3BB73DC5C59B5A7D5BA7FC10967A2C19AE2A972B64271FDB6"
+                                },
+                                {
+                                    "LocalPath":  "TestOutputs/Batch2/build-final.log",
+                                    "Sha256":  "50221CEF0BBB6DD7396BA0A15B499B2D270341155AEC242FF0FFFF4D521D7A1D"
+                                },
+                                {
+                                    "LocalPath":  "TestOutputs/Batch2/ef-final.log",
+                                    "Sha256":  "388F8374F65A0FA9ED7C6CB381E8A97BD712A5DB8219857E3C70CE4434EF5B88"
+                                },
+                                {
+                                    "LocalPath":  "TestOutputs/Batch2/tests-final-candidate.log",
+                                    "Sha256":  "01A48CB700A853527A3A0FC119274457AC831F50E06986559E3E522B81E1431A"
+                                },
+                                {
+                                    "LocalPath":  "TestOutputs/Batch2/RegressionComparison.json",
+                                    "Sha256":  "39C184C7DA29AF240E03A351FF0AC99BB6B760AEB75EC14773EBC6C8BBA22BBB"
+                                }
+                            ],
+    "GitReceipt":  "See CompletionReport.md and the post-push GitReceipt.md; final implementation hash pending",
+    "FinalTrxReceipts":  [
+                             {
+                                 "Passed":  88,
+                                 "Failed":  0,
+                                 "Total":  88,
+                                 "Sha256":  "244E5B06607DC1DC1CC63B6EBCCADD79F8F39F7774A930538815386E1173CD4C"
+                             },
+                             {
+                                 "Passed":  34,
+                                 "Failed":  0,
+                                 "Total":  34,
+                                 "Sha256":  "5AD11BA61B36BCFF25071CE884C750B85A6DC69CC0594316CBA5A3633D38DDF7"
+                             },
+                             {
+                                 "Passed":  839,
+                                 "Failed":  0,
+                                 "Total":  839,
+                                 "Sha256":  "D8E9E886D57A6AFE14834F289CD650DF7C488C1AAA41297EE13C2CC70B241547"
+                             }
+                         ]
+}

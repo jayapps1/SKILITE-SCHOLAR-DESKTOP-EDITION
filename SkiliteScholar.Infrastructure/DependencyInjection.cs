@@ -282,6 +282,7 @@ public static class DependencyInjection
 
         services.AddSingleton<IGoogleFormsAndSheetsService>(sp => sp.GetRequiredService<GoogleFormsAndSheetsService>());
         services.AddSingleton<IGoogleQuestionnaireCollectionService>(sp => sp.GetRequiredService<GoogleFormsAndSheetsService>());
+        services.AddSingleton<IGoogleResourceDiscoveryService>(sp => sp.GetRequiredService<GoogleFormsAndSheetsService>());
 
         // Research Analysis Workspace (Deterministic Statistical Engine, Visualization & Report Integration)
         services.AddSingleton<IResearchAnalysisNavigationContext, ResearchAnalysisNavigationContext>();

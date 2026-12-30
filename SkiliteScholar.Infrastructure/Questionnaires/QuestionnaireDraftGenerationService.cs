@@ -95,7 +95,7 @@ public sealed class QuestionnaireDraftGenerationService(IResearchAlignmentServic
             {
                 request.Title, request.Population, request.Purpose, request.CollectionStage, request.QuestionCount,
                 request.Language, request.Instructions, request.Operation, request.SectionTitle,
-                Research = new { review.Input.Title, review.Input.Description, review.Input.Scope, review.Input.ProjectType,
+                Research = new { review.Input.Title, review.Input.Description, review.Input.Scope, review.Input.ProjectType, review.Input.Discipline,
                     review.Input.DocumentStage, review.Input.ImplementationStage,
                     Components = review.Input.Components.Where(c => c.Kind is AlignmentComponentKind.Aim or AlignmentComponentKind.Problem
                         or AlignmentComponentKind.Objective or AlignmentComponentKind.Question or AlignmentComponentKind.Methodology or AlignmentComponentKind.Population)

@@ -18,7 +18,7 @@ using SkiliteScholar.Tests.Helpers;
 
 namespace SkiliteScholar.Tests.ResearchStarter;
 
-public sealed class ResearchStarterTests
+public sealed partial class ResearchStarterTests
 {
     private sealed class ControllableClock(DateTimeOffset initial) : TimeProvider
     {

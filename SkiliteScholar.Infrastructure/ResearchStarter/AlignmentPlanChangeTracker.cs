@@ -18,10 +18,19 @@ internal static class AlignmentPlanChangeTracker
                 && request.Objectives.All(n => n.Id != o.Id || n.Statement.Trim() != o.Statement.Trim())).Select(o => o.Id)
             .Concat(starter.Questions.Where(q => !archived.Contains((AlignmentComponentKind.Question, q.Id))
                 && request.Questions.All(n => n.Id != q.Id || n.QuestionText.Trim() != q.QuestionText.Trim() || !n.RelatedObjectiveIds.Order().SequenceEqual(q.GetRelatedObjectiveIds().Order()))).Select(q => q.Id)).ToHashSet();
-        var scalarChanged = !archived.Contains((AlignmentComponentKind.Aim, starter.Id)) && starter.ResearchAim != request.ResearchAim
+        var disciplineChanged = request.WorkspaceDiscipline.HasValue && starter.Workspace?.ResearchDiscipline != request.WorkspaceDiscipline.Value;
+        var scalarChanged = disciplineChanged || starter.ProjectType != request.ProjectType
+            || !archived.Contains((AlignmentComponentKind.Aim, starter.Id)) && starter.ResearchAim != request.ResearchAim
             || starter.ProblemDescription != request.ProblemDescription || request.ExtendedProfile is { } ext && starter.ResearchMethodology != ext.ResearchMethodology;
         if (changed.Count == 0 && !scalarChanged) return;
         if (scalarChanged) changed.Add(starter.Id);
+        if (disciplineChanged)
+        {
+            // All existing instrument relationships require review after a disciplinary change;
+            // retain their identities and calculations rather than rebuilding questionnaires.
+            changed.UnionWith(starter.Objectives.Select(o => o.Id));
+            changed.UnionWith(starter.Questions.Select(q => q.Id));
+        }
         var managedApproval = await db.ResearchAlignmentEntries.AnyAsync(e => e.WorkspaceId == starter.WorkspaceId && e.ResearcherId == actor
             && (e.Status == AlignmentReviewStatus.Approved || e.Status == AlignmentReviewStatus.Manual), ct).ConfigureAwait(false);
         var collected = await db.QuestionnaireRespondents.AnyAsync(r => db.ResearchQuestionnaires.Any(q => q.Id == r.QuestionnaireId && q.WorkspaceId == starter.WorkspaceId && q.ResearcherId == actor), ct).ConfigureAwait(false);
@@ -35,7 +44,7 @@ internal static class AlignmentPlanChangeTracker
         }
         db.ResearchAlignmentRevisions.Add(new() { Id = Guid.NewGuid(), WorkspaceId = starter.WorkspaceId, ResearcherId = actor,
             Reason = "Research Starter manual edit: prior canonical plan", CreatedUtc = now,
-            SnapshotJson = JsonSerializer.Serialize(new { starter.Id, starter.ContextRevision, starter.ResearchAim, starter.ProblemDescription, starter.ResearchMethodology,
+            SnapshotJson = JsonSerializer.Serialize(new { starter.Id, starter.ContextRevision, starter.ResearchAim, starter.ProblemDescription, starter.ResearchMethodology, starter.ProjectType, starter.Workspace!.ResearchDiscipline,
                 Objectives = starter.Objectives.Select(o => new { o.Id, o.Statement, o.DisplayOrder }), Questions = starter.Questions.Select(q => new { q.Id, q.QuestionText, q.RelatedObjectiveIdsCsv, q.DisplayOrder }) }) });
         await InvalidateAsync(db, starter.WorkspaceId, actor, changed, now, ct).ConfigureAwait(false);
     }

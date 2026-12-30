@@ -110,7 +110,8 @@ public sealed record ResearchStarterDto(
     IReadOnlyList<ResearchQuestionDto> Questions,
     IReadOnlyList<ResearchCustomFieldDto> CustomFields,
     ResearchStarterReadiness Readiness,
-    ResearchStarterExtendedProfileDto? ExtendedProfile = null);
+    ResearchStarterExtendedProfileDto? ExtendedProfile = null,
+    SkiliteScholar.Domain.Workspaces.ResearchDiscipline? WorkspaceDiscipline = null);
 
 public sealed record SaveResearchStarterRequest(
     string ProjectTitle,
@@ -138,7 +139,8 @@ public sealed record SaveResearchStarterRequest(
     ResearchStarterExtendedProfileDto? ExtendedProfile = null,
     string? AlignmentImpactFingerprint = null,
     bool ApproveAlignmentAmendment = false,
-    string? AlignmentAmendmentReason = null);
+    string? AlignmentAmendmentReason = null,
+    SkiliteScholar.Domain.Workspaces.ResearchDiscipline? WorkspaceDiscipline = null);
 
 public sealed record ContextCustomFieldEntry(
     Guid FieldId,
@@ -180,7 +182,8 @@ public sealed record ResearchStarterContextSnapshot(
     WritingPreferencesDto WritingPreferences,
     IReadOnlyList<string> MissingInformationWarnings,
     DateTime GeneratedUtc,
-    ResearchStarterExtendedProfileDto? ExtendedProfile = null);
+    ResearchStarterExtendedProfileDto? ExtendedProfile = null,
+    SkiliteScholar.Domain.Workspaces.ResearchDiscipline? WorkspaceDiscipline = null);
 
 public interface IResearchStarterService
 {

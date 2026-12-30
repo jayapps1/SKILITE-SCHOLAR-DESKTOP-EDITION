@@ -3,7 +3,7 @@ using SkiliteScholar.Domain.Auth;
 namespace SkiliteScholar.Domain.Workspaces;
 
 /// <summary>
-/// A researcher-owned, isolated software development research workspace.
+/// A researcher-owned, isolated academic research workspace.
 /// </summary>
 public class Workspace
 {
@@ -43,7 +43,8 @@ public class Workspace
         string? shortDescription,
         ResearchMode researchMode,
         DateTime utcNow,
-        ResearchDocumentType documentType = ResearchDocumentType.FinalYearProjectReport)
+        ResearchDocumentType documentType = ResearchDocumentType.FinalYearProjectReport,
+        ResearchDiscipline researchDiscipline = ResearchDiscipline.SoftwareDevelopment)
     {
         if (ownerResearcherId == Guid.Empty)
         {
@@ -54,6 +55,7 @@ public class Workspace
         var validatedDescription = ValidateDescription(shortDescription);
         ValidateResearchMode(researchMode);
         ValidateDocumentType(documentType);
+        if (!Enum.IsDefined(researchDiscipline)) throw new ArgumentOutOfRangeException(nameof(researchDiscipline));
 
         return new Workspace
         {
@@ -61,7 +63,7 @@ public class Workspace
             OwnerResearcherId = ownerResearcherId,
             Title = validatedTitle,
             ShortDescription = validatedDescription,
-            ResearchDiscipline = ResearchDiscipline.SoftwareDevelopment,
+            ResearchDiscipline = researchDiscipline,
             ResearchMode = researchMode,
             DocumentType = documentType,
             Status = WorkspaceStatus.Active,

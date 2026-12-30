@@ -109,6 +109,7 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
     private readonly IQuestionnaireDocumentExtractorService _documentExtractor;
     private readonly IGoogleOAuthService _googleOAuth;
     private readonly IGoogleFormsAndSheetsService _googleDataService;
+    private readonly IGoogleResourceDiscoveryService? _resourceDiscovery;
     private readonly IResearchAnalysisNavigationContext? _analysisNavContext;
     private readonly IResearchStarterService _starterService;
     private readonly IResearchTemplateService _templateService;
@@ -151,7 +152,8 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
         IStatisticalAnalysisService? managerAnalysis = null,
         IResearchContextChanges? researchContextChanges = null,
         IQuestionnaireWorkflowService? questionnaireWorkflow = null,
-        IStatisticalChartRenderer? wholeWorkflowCharts = null)
+        IStatisticalChartRenderer? wholeWorkflowCharts = null,
+        IGoogleResourceDiscoveryService? resourceDiscovery = null)
         : base(AppRoutes.QuestionnairesData)
     {
         _analysisNavContext = analysisNavContext;
@@ -173,6 +175,7 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
         _documentExtractor = documentExtractor;
         _googleOAuth = googleOAuth;
         _googleDataService = googleDataService;
+        _resourceDiscovery = resourceDiscovery ?? googleDataService as IGoogleResourceDiscoveryService;
         _starterService = starterService;
         _templateService = templateService;
         _workspaceContext = workspaceContext;
@@ -380,6 +383,7 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
 
     public override void OnNavigatedFrom()
     {
+        ResetGoogleResourceDiscovery();
         _workspaceContext.Changed -= OnWorkspaceContextChanged;
         _importCts?.Cancel();
         _wholeWorkflowCancellation?.Cancel();
@@ -1117,6 +1121,7 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
 
     private async Task RefreshGoogleStatusAsync()
     {
+        ResetGoogleResourceDiscovery();
         // Isolate optional remote Google status retrieval so backend or OAuth issues
         // only update the compact indicator and never prevent local questionnaires from loading.
         try
@@ -1377,6 +1382,7 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
     {
         if (_disposed) return;
         _disposed = true;
+        ResetGoogleResourceDiscovery();
         _importCts?.Cancel();
         _importCts?.Dispose();
         _questionnaireGenerationCancellation?.Cancel();

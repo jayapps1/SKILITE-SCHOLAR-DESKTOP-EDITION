@@ -114,7 +114,7 @@ public sealed class ResearchPromptBuilder(IContextBudgetService budgetService) :
         var profile = starter?.ExtendedProfile;
         var isSoftwareProject = ResearchDecisionGovernor.IsSoftwareEngineeringProject(starter?.ProjectType,
             profile?.TechnologyStack, profile?.SystemArchitecture, profile?.SoftwareDevelopmentMethodology,
-            profile?.FunctionalRequirementsSummary);
+            profile?.FunctionalRequirementsSummary, starter?.WorkspaceDiscipline);
         sys.AppendLine("You are Skilite Scholar, a multidisciplinary academic research assistant. Follow the actual research discipline and approved methodology; do not impose software implementation, questionnaires, hypotheses or statistical tests on studies that do not require them.");
         sys.AppendLine();
         sys.AppendLine("SECURITY & DATA-BOUNDARY RULES (NON-NEGOTIABLE):");

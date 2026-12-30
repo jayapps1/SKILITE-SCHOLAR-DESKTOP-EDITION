@@ -297,7 +297,17 @@
                         <StackPanel Visibility="{Binding IsAddDataGoogleFormsVisible, Converter={StaticResource BoolToVisibility}}">
                             <TextBlock Style="{StaticResource Text.BodyStrong}" Text="Guided Google Forms Import" Margin="0,0,0,4" />
                             <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,10" TextWrapping="Wrap"
-                                       Text="Step 1: Paste an authorized Google Forms editor link (/forms/d/&lt;FORM_ID&gt;/edit) or Form ID, then preview and select the questions to import." />
+                                       Text="Choose an available Form or paste its editor link or Form ID, then preview and review the questions to import." />
+                            <Expander Header="Find Forms available to this app" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <WrapPanel>
+                                        <Button Content="Find Forms" Command="{Binding FindGoogleFormsCommand}" IsEnabled="{Binding IsNotBusy}" Style="{StaticResource Button.Secondary}" />
+                                        <Button Content="Cancel search" Command="{Binding CancelGoogleResourceDiscoveryCommand}" Style="{StaticResource Button.Secondary}" />
+                                    </WrapPanel>
+                                    <ComboBox ItemsSource="{Binding GoogleFormChoices}" DisplayMemberPath="Title" SelectedItem="{Binding SelectedGoogleFormChoice}" AutomationProperties.Name="Available Google Forms" />
+                                    <TextBlock Text="{Binding GoogleResourceDiscoveryMessage}" Style="{StaticResource Text.Caption}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Expander>
 
                             <!-- Disconnected Prompt inside Wizard -->
                             <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,10"
@@ -454,7 +464,17 @@
                         <StackPanel Visibility="{Binding IsAddDataGoogleSheetsVisible, Converter={StaticResource BoolToVisibility}}">
                             <TextBlock Style="{StaticResource Text.BodyStrong}" Text="Import Google Sheets" Margin="0,0,0,4" />
                             <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,10" TextWrapping="Wrap"
-                                       Text="Paste an authorized Google Sheets link, choose the worksheet, preview rows, and confirm import. Formula results are imported as static values." />
+                                       Text="Choose an available spreadsheet or paste its link, choose the worksheet, preview rows, and confirm import. Formula results are imported as static values." />
+                            <Expander Header="Find spreadsheets available to this app" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <WrapPanel>
+                                        <Button Content="Find spreadsheets" Command="{Binding FindGoogleSheetsCommand}" IsEnabled="{Binding IsNotBusy}" Style="{StaticResource Button.Secondary}" />
+                                        <Button Content="Cancel search" Command="{Binding CancelGoogleResourceDiscoveryCommand}" Style="{StaticResource Button.Secondary}" />
+                                    </WrapPanel>
+                                    <ComboBox ItemsSource="{Binding GoogleSheetChoices}" DisplayMemberPath="Title" SelectedItem="{Binding SelectedGoogleSheetChoice}" AutomationProperties.Name="Available Google spreadsheets" />
+                                    <TextBlock Text="{Binding GoogleResourceDiscoveryMessage}" Style="{StaticResource Text.Caption}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Expander>
 
                             <controls:InfoBar Severity="Info" Margin="0,0,0,10" Title="Spreadsheet-Derived Questionnaire"
                                               Message="{Binding GoogleSheetSourceContextNote}"

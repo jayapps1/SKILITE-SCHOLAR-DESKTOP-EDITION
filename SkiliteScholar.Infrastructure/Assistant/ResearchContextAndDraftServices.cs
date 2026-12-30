@@ -56,7 +56,7 @@ public sealed class ResearchContextService(
         var profile = starter?.ExtendedProfile;
         var isSoftwareProject = ResearchDecisionGovernor.IsSoftwareEngineeringProject(starter?.ProjectType,
             profile?.TechnologyStack, profile?.SystemArchitecture, profile?.SoftwareDevelopmentMethodology,
-            profile?.FunctionalRequirementsSummary);
+            profile?.FunctionalRequirementsSummary, starter?.WorkspaceDiscipline);
         var sb = new StringBuilder();
         sb.AppendLine($"SKILITE SCHOLAR — RESEARCH CONTEXT PREVIEW (Rev {snapshot.ContextRevisionHash})");
         sb.AppendLine($"Workspace: {c.WorkspaceTitle}");

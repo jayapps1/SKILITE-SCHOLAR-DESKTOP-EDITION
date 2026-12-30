@@ -351,6 +351,9 @@ public sealed partial class QuestionnairesDataViewModel
     }
     private void ResetManagerContext()
     {
+        ResetGoogleResourceDiscovery();
+        // Resource links can identify private instruments just as their titles can.
+        GoogleFormUrlInput = ""; GoogleSheetUrlInput = ""; GoogleSheetRangeInput = "A1:ZZ5000";
         ClearWholeWorkflow();
         _resettingManager = true;
         _managerAnalysisInstrument = null; _managerAnalysisRevision = 0;

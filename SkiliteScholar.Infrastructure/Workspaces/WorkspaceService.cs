@@ -31,7 +31,7 @@ public sealed class WorkspaceService(
         var ownerId = RequireAuthorizedResearcherId();
         var utcNow = timeProvider.GetUtcNow().UtcDateTime;
 
-        var workspace = Workspace.Create(ownerId, request.Title, request.ShortDescription, request.ResearchMode, utcNow, request.DocumentType);
+        var workspace = Workspace.Create(ownerId, request.Title, request.ShortDescription, request.ResearchMode, utcNow, request.DocumentType, request.ResearchDiscipline);
 
         await using (var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false))
         {

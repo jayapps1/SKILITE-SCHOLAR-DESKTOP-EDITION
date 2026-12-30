@@ -1991,6 +1991,7 @@ public sealed partial class SectionAiDraftService(
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var starter = await db.ResearchStarters.AsNoTracking()
+            .Include(s => s.Workspace)
             .Include(s => s.CustomFields)
             .FirstOrDefaultAsync(s => s.WorkspaceId == workspaceId, ct)
             .ConfigureAwait(false);
@@ -2002,7 +2003,7 @@ public sealed partial class SectionAiDraftService(
             starter.TechnologyStack,
             starter.SystemArchitecture,
             starter.SoftwareDevelopmentMethodology,
-            starter.FunctionalRequirementsSummary);
+            starter.FunctionalRequirementsSummary, starter.Workspace?.ResearchDiscipline);
 
         IReadOnlyList<ResearchDecisionRecordDto>? persistedDecisions = null;
         var decisionField = starter.CustomFields.FirstOrDefault(f =>

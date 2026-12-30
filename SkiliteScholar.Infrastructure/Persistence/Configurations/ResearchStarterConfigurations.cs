@@ -85,6 +85,9 @@ public sealed class ResearchStarterConfiguration : IEntityTypeConfiguration<Doma
                 .HasConversion<string>()
                 .HasMaxLength(24)
                 .HasDefaultValue(ExplanationDepthPreference.Balanced)
+                // Concise is a deliberate zero-valued choice, never an unset CLR default.
+                // An out-of-range sentinel preserves it without changing the SQLite schema.
+                .HasSentinel((ExplanationDepthPreference)(-1))
                 .IsRequired();
             wp.Property(p => p.AdditionalInstructions)
                 .HasColumnName("WritingAdditionalInstructions")

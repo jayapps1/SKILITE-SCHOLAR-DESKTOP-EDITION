@@ -148,9 +148,11 @@ docker compose -f dev-oidc/docker-compose.yml up -d
 dotnet test SkiliteScholar.sln --verbosity minimal
 ```
 
-Automated tests use in-memory or isolated SQLite databases, deterministic fake AI providers/adapters, and mock Paystack gateways. Real Windows DPAPI credential tests require the normal Windows user profile. For current suite counts, Release commands and retained-case verification, see the [Batch 1 completion report](docs/development/batch-1/CompletionReport.md).
+Automated tests use in-memory or isolated SQLite databases, deterministic fake AI providers/adapters, and mock Paystack gateways. Real Windows DPAPI credential tests require the normal Windows user profile. For current verification status, Release commands and retained-case verification, see the [Batch 2 report](docs/development/batch-2/CompletionReport.md); the [Batch 1 report](docs/development/batch-1/CompletionReport.md) preserves its original checkpoint.
 
 The research workflow is Import Questionnaire → Analyse Questionnaire → Review Findings → Use in Research. Analysis saves complete results automatically; findings require researcher review before empirical writing use. See the [research rules and architecture map](docs/development/batch-1/ResearchRulesAndCoverage.md) and [isolated manual acceptance guide](docs/development/batch-1/ManualAcceptance.md). Interactive acceptance remains pending.
+
+Batch 2 adds discipline selection and context, optional limited-permission Google resource selection, accurate read/write capability descriptions, initialization-safe cleanup and correct explicit Concise preference persistence. See the [researcher workflow](docs/development/batch-2/ResearcherWorkflow.md) and [consolidated acceptance register](docs/development/batch-2/ConsolidatedAcceptance.csv). Batch 1 manual acceptance was deferred by the researcher; all unexecuted practical checks remain Pending. No commercial release acceptance is claimed.
 
 ---
 

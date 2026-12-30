@@ -413,7 +413,8 @@ public sealed partial class QuestionnaireManagerWorkflowTests
         public Func<Guid, bool, CancellationToken, Task<QuestionnaireManagerSnapshot>>? LoadOverride;
         public Func<QuestionnaireBatchAnalysisRequest, IProgress<QuestionnaireAnalysisProgress>?, CancellationToken, Task<QuestionnaireBatchAnalysisDto>>? AnalysisOverride;
         public ManagerFixture(DatasetSourceType source = DatasetSourceType.ManualEntry, bool simulated = false, int responses = 2, bool approvedPlan = false, bool routingWithoutProfile = false, IResearchContextChanges? changes = null,
-            IQuestionnaireWorkflowService? workflow = null, IStatisticalChartRenderer? workflowCharts = null, INavigationService? navigation = null)
+            IQuestionnaireWorkflowService? workflow = null, IStatisticalChartRenderer? workflowCharts = null, INavigationService? navigation = null,
+            IGoogleResourceDiscoveryService? discovery = null)
         {
             WorkspaceOwners[Workspace] = Owner; Context.SetAvailableForResearcher(Owner, [new(Workspace, "Synthetic manager workspace", Owner)]); Context.Select(Workspace);
             First = AddInstrument("Synthetic questionnaire", responses) with { SourceType = source, IsSimulated = simulated, ExternalResourceId = source == DatasetSourceType.GoogleForms ? "synthetic-form" : null };
@@ -469,7 +470,8 @@ public sealed partial class QuestionnaireManagerWorkflowTests
                     if (method.Name is nameof(IGoogleQuestionnaireCollectionService.PublishAsync) or nameof(IGoogleQuestionnaireCollectionService.PublishBatchAsync))
                     { ExternalWriteCalls++; throw new InvalidOperationException("Opening a publication panel must not publish resources."); }
                     return EmptyReturn(method);
-                }), managerService: manager, managerAnalysis: analysis, researchContextChanges: changes, questionnaireWorkflow: workflow, wholeWorkflowCharts: workflowCharts);
+                }), managerService: manager, managerAnalysis: analysis, researchContextChanges: changes, questionnaireWorkflow: workflow, wholeWorkflowCharts: workflowCharts,
+                resourceDiscovery: discovery);
         }
         public QuestionnaireDetailDto AddInstrument(string title, int responses)
         {

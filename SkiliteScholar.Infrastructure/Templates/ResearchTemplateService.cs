@@ -111,14 +111,15 @@ public sealed class ResearchTemplateService(
             var utcNow = timeProvider.GetUtcNow().UtcDateTime;
 
             await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-            var docType = await context.Workspaces
+            var workspace = await context.Workspaces
                 .AsNoTracking()
                 .Where(w => w.Id == workspaceId)
-                .Select(w => w.DocumentType)
                 .FirstOrDefaultAsync(cancellationToken)
-                .ConfigureAwait(false);
+                .ConfigureAwait(false) ?? throw new UnauthorizedAccessException("Workspace unavailable.");
 
-            var template = BuiltInSoftwareTemplateFactory.CreateWorkspaceCopy(workspaceId, utcNow, docType);
+            var template = workspace.ResearchDiscipline == Domain.Workspaces.ResearchDiscipline.SoftwareDevelopment
+                ? BuiltInSoftwareTemplateFactory.CreateWorkspaceCopy(workspaceId, utcNow, workspace.DocumentType)
+                : BuiltInAcademicTemplateFactory.CreateWorkspaceCopy(workspaceId, utcNow, workspace.DocumentType);
             await using var tx = await context.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
 
             if (activateImmediately)

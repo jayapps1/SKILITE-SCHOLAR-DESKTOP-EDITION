@@ -76,9 +76,9 @@ public sealed partial class ResearchAlignmentService(
             .Select(f => new AlignmentComponent(f.Id, AlignmentComponentKind.Finding, f.Title, f.QuestionnaireId, IsSimulated: QuestionnaireClassification.IsSimulated(questionnaires.Single(q => q.Id == f.QuestionnaireId)),
                 RelatedIds: ReadIds(f.LinkedObjectiveIdsJson).Concat(ReadIds(f.LinkedResearchQuestionIdsJson)).Distinct().Order().ToArray())));
         var ordered = components.OrderBy(c => c.Kind).ThenBy(c => c.Id).ToArray();
-        var fingerprint = Hash(new { workspace, actor, ws.Title, ws.Status, ws.DocumentType, starter?.ContextRevision, starter?.ImplementationStatus, starter?.ProjectDescription, starter?.Scope, starter?.ProjectType, ordered, hasResponses });
+        var fingerprint = Hash(new { workspace, actor, ws.Title, ws.Status, ws.DocumentType, ws.ResearchDiscipline, starter?.ContextRevision, starter?.ImplementationStatus, starter?.ProjectDescription, starter?.Scope, starter?.ProjectType, ordered, hasResponses });
         return new(workspace, actor, fingerprint, starter?.ConcurrencyVersion ?? 0, starter?.ProjectTitle ?? ws.Title, starter?.ProjectDescription, starter?.Scope, starter?.ProjectType,
-            hasResponses, ordered.OrderBy(c => c.Kind).ThenBy(c => c.DisplayOrder).ThenBy(c => c.Id).ToArray(), ws.DocumentType.ToString(), starter?.ImplementationStatus.ToString());
+            hasResponses, ordered.OrderBy(c => c.Kind).ThenBy(c => c.DisplayOrder).ThenBy(c => c.Id).ToArray(), ws.DocumentType.ToString(), starter?.ImplementationStatus.ToString(), ResearchDisciplineMetadata.GetDisplayName(ws.ResearchDiscipline));
     }
     private static Guid[] ReadIds(string json) { try { return JsonSerializer.Deserialize<Guid[]>(json) ?? []; } catch (JsonException) { return []; } }
     private static AlignmentSuggestion Suggestion(ResearchAlignmentEntry e) => JsonSerializer.Deserialize<AlignmentSuggestion>(e.DetailsJson, Json)! with { Text = e.Text, TargetId = e.TargetId };
@@ -91,7 +91,7 @@ public sealed partial class ResearchAlignmentService(
     private static string DependencyHash(ResearchAlignmentEntry e, ResearchAlignmentInput input)
     {
         var ids = Dependencies(e).ToHashSet();
-        return Hash(new { input.Title, input.Description, input.Scope, input.ProjectType, input.DocumentStage, input.ImplementationStage,
+        return Hash(new { input.Title, input.Description, input.Scope, input.ProjectType, input.Discipline, input.DocumentStage, input.ImplementationStage,
             Components = input.Components.Where(c => ids.Contains(c.Id) || c.ParentId.HasValue && ids.Contains(c.ParentId.Value)
                 || c.Kind is AlignmentComponentKind.Aim or AlignmentComponentKind.Problem or AlignmentComponentKind.Methodology or AlignmentComponentKind.Population).OrderBy(c => c.Kind).ThenBy(c => c.Id) });
     }
@@ -156,7 +156,7 @@ public sealed partial class ResearchAlignmentService(
                     // Approved finding titles can themselves reveal favourable outcomes. Reverse planning uses instrument structure,
                     // not finding text, even when the findings are approved. Ownership/session IDs need not leave the process either.
                     JsonSerializer.Serialize(new { request.Task, request.SelectedComponentId, input.Title, input.Description, input.Scope,
-                        input.ProjectType, input.DocumentStage, input.ImplementationStage, input.DataCollectionStarted,
+                        input.ProjectType, input.Discipline, input.DocumentStage, input.ImplementationStage, input.DataCollectionStarted,
                         Components = input.Components.Where(c => c.Kind != AlignmentComponentKind.Finding).ToArray() }, Json), request.WorkspaceId,
                     maxOutputTokens: 3000, temperature: .2f, expectJsonObject: true, cancellationToken: cancellationToken).ConfigureAwait(false);
                 if (!response.Succeeded || response.CompletionStatus is not (AiCompletionStatus.Completed or AiCompletionStatus.CompletedWithWarnings)) throw new InvalidOperationException("Planning generation failed or was incomplete. Saved research was preserved; retry or use local review.");

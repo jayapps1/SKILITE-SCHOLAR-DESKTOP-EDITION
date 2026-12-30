@@ -6,6 +6,10 @@ namespace SkiliteScholar.Application.Abstractions.Persistence;
 public interface IDatabaseInitializer
 {
     Task<DatabaseInitializationResult> InitializeAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Waits until migrations and required seed records have completed successfully.
+    /// Cancelling a waiter does not cancel initialization or advertise a failed attempt as ready.</summary>
+    Task WaitForInitializationAsync(CancellationToken cancellationToken = default);
 }
 
 /// <param name="DatabaseExisted">Whether the database file existed before initialization.</param>

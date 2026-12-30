@@ -6,10 +6,10 @@ The researcher's **Batch 2 — Authorisation to Resume Implementation**, section
 |---|---|
 | Batch 1 implementation | Completed at source commit `79ad3131dc57b495a30b6767a6bcd145ac8a79bd` |
 | Last verified source/documentation checkpoint | `7466e8873d5ecbc6cbbdd1d14484afb45bddf30a` |
-| Batch 1 automated verification | Previously passed: 928 cases; fresh baseline being established before corrections |
+| Batch 1 automated verification | Fresh baseline passed: 928 cases, zero failures/skips; Release zero warnings/errors; EF consistent |
 | Batch 1 manual acceptance | Pending; deferred by researcher |
 | Batch 2 audit | Completed and retained as historical evidence |
-| Batch 2 implementation | Authorized to proceed after fresh baseline and source checkpoint |
+| Batch 2 implementation | Completed locally; 961 final tests passed, all 928 original cases preserved; implementation backup being finalized |
 | Batch 2/consolidated manual acceptance | Pending / Not Executed |
 | Commercial release acceptance | Pending |
 
@@ -19,4 +19,4 @@ Implementation priorities are the audited discipline/UI/model mismatch, truthful
 
 The original Batch 2 requirements remain in scope. No Java modification, live mutation of genuine Google instruments, main merge, force push, history rewrite, production release or Batch 3 work is authorized. The 133 reported current responses and intended 150 simulated target are distinct; unavailable private historical records do not block unrelated implementation or establish an import defect.
 
-Fresh Release, complete baseline, EF consistency and pre-implementation Git backup results will be recorded in the final completion report. The final implementation requires targeted regression coverage, a complete fresh regression run, a clean Release build, migration safety, source review and authenticated remote verification. All scenarios in [ConsolidatedAcceptance.csv](ConsolidatedAcceptance.csv) remain Pending until actual researcher observations are supplied.
+The fresh baseline, Release and EF checks passed. The reviewed pre-implementation checkpoint `4a36d264c834725417ff686a8e97729b407aec1c` was pushed and its actual remote hash verified; main remained unchanged. [CompletionReport.md](CompletionReport.md) records current implementation and final verification status. All scenarios in [ConsolidatedAcceptance.csv](ConsolidatedAcceptance.csv) remain Pending until actual researcher observations are supplied.

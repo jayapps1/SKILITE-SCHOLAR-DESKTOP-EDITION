@@ -2,7 +2,7 @@
 
 ## Current gate
 
-**Batch 1 acceptance: PENDING, deferred by researcher. Batch 2 implementation: AUTHORIZED by the superseding continuation request. Commercial release acceptance: PENDING.**
+**Batch 1 acceptance: PENDING, deferred by researcher. Batch 2 implementation: COMPLETED locally; automated verification PASSED (961 cases). Consolidated manual acceptance and commercial release acceptance: PENDING.**
 
 The existing [Batch 1 checklist](../batch-1/ManualAcceptance.md) remains the detailed procedure. The researcher explicitly deferred manual acceptance and superseded the original implementation gate; that decision is not successful acceptance. Do not mark a scenario Completed without actual observations. [ConsolidatedAcceptance.csv](ConsolidatedAcceptance.csv) retains the combined Batch 1/Batch 2 obligations.
 
@@ -31,6 +31,8 @@ Do not paste tokens, OAuth secrets, private respondent records or full sensitive
 ## Prepared Batch 2 checks — not executed
 
 These scenarios are **Pending / Not Executed**. They become acceptance checks for the implemented candidate in the deferred consolidated session. Their pending status does not block authorized development. Live Google/AI operations require the researcher's appropriate account/instrument authorization and normal transmission controls. No genuine questionnaire should be published, edited or populated as a test.
+
+Use the [researcher workflow](ResearcherWorkflow.md) for the implemented discipline selection, optional app-authorized Google resource lists, link fallback and corrected cleanup/preferences behavior. Consult [CompletionReport.md](CompletionReport.md) for the actual candidate verification/backup status; retain blank tested-commit/date fields until the interactive scenario is executed.
 
 | Scenario | Check on an authorized isolated candidate | Status |
 |---|---|---|

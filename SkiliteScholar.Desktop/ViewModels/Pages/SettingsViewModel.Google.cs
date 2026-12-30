@@ -449,6 +449,8 @@ public sealed partial class SettingsViewModel
         var perms = new List<string>();
         if (status.IsFormsAuthorized) perms.Add("Google Forms (read-only)");
         if (status.IsSheetsAuthorized) perms.Add("Google Sheets (read-only)");
+        if (status.IsConnected && status.GrantedScopes.Contains(GoogleOAuthScopes.DriveFile, StringComparer.Ordinal))
+            perms.Add("App-authorized files: create Forms/Sheets and publish approved questionnaires");
         GooglePermissionsSummary = perms.Count > 0 ? $"Permissions: {string.Join(" · ", perms)}" : string.Empty;
 
         NotifyGoogleCommandStates();

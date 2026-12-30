@@ -221,6 +221,15 @@ public sealed class ResearchStarterService(
             await context.ResearchAlignmentEntries.Where(e => e.WorkspaceId == workspaceId && e.Method == CanonicalResearchLifecycle.Method)
                 .LoadAsync(cancellationToken).ConfigureAwait(false);
             await AlignmentPlanChangeTracker.BeforeSaveAsync(context, starter, request, researcherId, utcNow, cancellationToken).ConfigureAwait(false);
+            // An omitted additive field means preserve the legacy discipline. Explicit changes
+            // share the same transaction, impact approval and revision rules as the research plan.
+            var disciplineChanged = request.WorkspaceDiscipline.HasValue && workspace.ResearchDiscipline != request.WorkspaceDiscipline.Value;
+            if (request.WorkspaceDiscipline is { } discipline)
+            {
+                if (!Enum.IsDefined(discipline)) throw new ArgumentOutOfRangeException(nameof(request.WorkspaceDiscipline));
+                workspace.ResearchDiscipline = discipline;
+                if (disciplineChanged) workspace.UpdatedUtc = utcNow;
+            }
             var titleChanged = !string.Equals(workspace.Title, validatedTitle, StringComparison.Ordinal);
 
             starter.ProjectTitle = validatedTitle;
@@ -333,7 +342,7 @@ public sealed class ResearchStarterService(
             InvalidateStarterCaches(researcherId, workspaceId);
             contextChanges?.Publish(new(workspaceId, researcherId, starter.ContextRevision));
 
-            if (titleChanged)
+            if (titleChanged || disciplineChanged)
             {
                 memoryCache.Remove("workspaces:all", researcherId: researcherId);
                 await workspaceService.SyncWorkspaceContextAsync(restoreLastOpened: false, cancellationToken).ConfigureAwait(false);
@@ -631,6 +640,7 @@ public sealed class ResearchStarterService(
         CancellationToken cancellationToken)
     {
         IQueryable<Domain.ResearchStarter.ResearchStarter> query = context.ResearchStarters
+            .Include(s => s.Workspace)
             .Include(s => s.Objectives)
             .Include(s => s.Questions)
             .Include(s => s.CustomFields)
@@ -735,7 +745,8 @@ public sealed class ResearchStarterService(
                 entity.ProjectProgramme,
                 entity.ProjectAcademicLevel,
                 entity.PreferredCitationStyle,
-                ExtractPersistedGovernedDecisions(entity)));
+                ExtractPersistedGovernedDecisions(entity)),
+            entity.Workspace?.ResearchDiscipline);
     }
 
     public async Task<IReadOnlyList<SkiliteScholar.Application.Writer.ResearchDecisionRecordDto>> GetGovernedDecisionsAsync(

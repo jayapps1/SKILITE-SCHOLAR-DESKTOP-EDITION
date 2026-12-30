@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using SkiliteScholar.Application.Abstractions.Caching;
+using SkiliteScholar.Application.Abstractions.Persistence;
 using SkiliteScholar.Application.Settings;
 
 namespace SkiliteScholar.Infrastructure.Caching;
@@ -11,16 +12,17 @@ namespace SkiliteScholar.Infrastructure.Caching;
 public sealed class BackgroundCacheCleanupHostedService(
     ICacheCleanupService cleanupService,
     ISettingsService settingsService,
+    IDatabaseInitializer databaseInitializer,
     ILogger<BackgroundCacheCleanupHostedService> logger) : BackgroundService
 {
-    private static readonly TimeSpan StartupDelay = TimeSpan.FromSeconds(4);
-
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         try
         {
-            // Let the main window finish rendering before touching the disk cache.
-            await Task.Delay(StartupDelay, stoppingToken).ConfigureAwait(false);
+            // Cleanup records telemetry in SQLite. A timer cannot establish schema readiness,
+            // especially on first run or a slow migration. Read persisted opt-out settings too.
+            await databaseInitializer.WaitForInitializationAsync(stoppingToken).ConfigureAwait(false);
+            await settingsService.LoadAsync(stoppingToken).ConfigureAwait(false);
 
             if (settingsService.Current.StartupCacheCleanupEnabled)
             {

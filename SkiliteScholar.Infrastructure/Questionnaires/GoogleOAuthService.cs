@@ -559,6 +559,9 @@ public sealed class GoogleOAuthService(
             : requestedScopes;
 
         var email = await TryFetchUserEmailAsync(accessToken, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        // Google may omit a new refresh token. Reuse the previous credential only after
+        // independently confirming the same account; never combine accounts on reconnect.
         if (!root.TryGetProperty("refresh_token", out var returnedRefresh) || string.IsNullOrWhiteSpace(returnedRefresh.GetString()))
             refreshToken = !string.IsNullOrWhiteSpace(email) && string.Equals(email, fallbackAccountEmail, StringComparison.OrdinalIgnoreCase)
                 ? fallbackRefreshToken : null;
@@ -618,6 +621,10 @@ public sealed class GoogleOAuthService(
             var json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             using var doc = JsonDocument.Parse(json);
             return doc.RootElement.TryGetProperty("email", out var em) ? em.GetString() : null;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch
         {

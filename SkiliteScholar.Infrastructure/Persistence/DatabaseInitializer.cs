@@ -22,7 +22,27 @@ public sealed class DatabaseInitializer(
     TimeProvider timeProvider,
     ILogger<DatabaseInitializer> logger) : IDatabaseInitializer
 {
+    private readonly SemaphoreSlim _initializationGate = new(1, 1);
+    private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public Task WaitForInitializationAsync(CancellationToken cancellationToken = default) =>
+        _ready.Task.WaitAsync(cancellationToken);
+
     public async Task<DatabaseInitializationResult> InitializeAsync(CancellationToken cancellationToken = default)
+    {
+        // Serialize migration/seed attempts, but retain repeat-run results and allow a failed
+        // attempt to be retried. Workers must never observe a partially initialized schema.
+        await _initializationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var result = await InitializeCoreAsync(cancellationToken).ConfigureAwait(false);
+            _ready.TrySetResult();
+            return result;
+        }
+        finally { _initializationGate.Release(); }
+    }
+
+    private async Task<DatabaseInitializationResult> InitializeCoreAsync(CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(paths.DatabaseDirectory);
         var databaseExisted = File.Exists(paths.DatabaseFilePath);

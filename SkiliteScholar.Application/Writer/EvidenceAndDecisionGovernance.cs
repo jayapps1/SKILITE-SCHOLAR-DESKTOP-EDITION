@@ -632,8 +632,15 @@ public static partial class ResearchDecisionGovernor
         string? technologyStack = null,
         string? systemArchitecture = null,
         string? softwareDevelopmentMethodology = null,
-        string? functionalRequirementsSummary = null)
+        string? functionalRequirementsSummary = null,
+        SkiliteScholar.Domain.Workspaces.ResearchDiscipline? discipline = null)
     {
+        // Explicit non-computing disciplines take precedence over incidental technical fields.
+        // Legacy software workspaces and callers without the additive field retain their
+        // existing research-type decision; Computer Science can include non-software studies.
+        if (discipline.HasValue && discipline.Value is not
+            (SkiliteScholar.Domain.Workspaces.ResearchDiscipline.SoftwareDevelopment or
+             SkiliteScholar.Domain.Workspaces.ResearchDiscipline.ComputerScience)) return false;
         if (!string.IsNullOrWhiteSpace(technologyStack)
             || !string.IsNullOrWhiteSpace(systemArchitecture)
             || !string.IsNullOrWhiteSpace(softwareDevelopmentMethodology)

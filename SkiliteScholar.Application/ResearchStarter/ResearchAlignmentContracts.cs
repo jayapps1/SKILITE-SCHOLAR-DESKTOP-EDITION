@@ -15,7 +15,8 @@ public sealed record AlignmentComponent(Guid Id, AlignmentComponentKind Kind, st
 }
 public sealed record ResearchAlignmentInput(Guid WorkspaceId, Guid ResearcherId, string Fingerprint, int StarterVersion,
     string Title, string? Description, string? Scope, string? ProjectType, bool DataCollectionStarted,
-    IReadOnlyList<AlignmentComponent> Components, string? DocumentStage = null, string? ImplementationStage = null);
+    IReadOnlyList<AlignmentComponent> Components, string? DocumentStage = null, string? ImplementationStage = null,
+    string? Discipline = null);
 public sealed record InstrumentPlan(string InstrumentType, string Population, string Purpose, string Stage,
     IReadOnlyList<Guid> ObjectiveIds, IReadOnlyList<Guid> QuestionIds, IReadOnlyList<string> Constructs,
     string Limitations, Guid? QuestionnaireId = null);

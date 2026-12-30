@@ -729,7 +729,7 @@
                         </Border>
                     </Grid>
                     <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,12" TextWrapping="Wrap"
-                               Text="Connect your Google account directly from Settings with read-only permissions to import authorised Google Forms and Google Sheets into Questionnaires &amp; Data." />
+                               Text="Connect Google to read existing Forms, response spreadsheets and responses. In Questionnaires &amp; Data, you can separately approve permission to create and publish Forms or create response spreadsheets in your selected account." />
 
                     <ProgressBar IsIndeterminate="True" Height="3" Margin="0,0,0,10"
                                  Visibility="{Binding IsGoogleBusy, Converter={StaticResource BoolToVisibility}}" />
@@ -881,7 +881,7 @@
 
                     <!-- Privacy & Read-Only Security Explanation -->
                     <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,0,0,10"
-                               Text="Privacy &amp; Security: Skilite Scholar requests minimal read-only Google Forms and Google Sheets permissions only (never full Google Drive access and never modifies your Google files). Local phone-number + TOTP sign-in stays completely independent, researcher profiles are isolated, and disconnecting Google never deletes previously imported offline datasets." />
+                               Text="Privacy &amp; Security: Reading existing Forms and Sheets uses read permissions. Optional publishing uses limited permission for files created by or shared with this app; each external operation requires your approval. Full Drive access is not requested. Local sign-in and researcher profiles remain separate, and disconnecting Google preserves imported offline datasets." />
 
                     <!-- Collapsible Sanitized Connection Diagnostics -->
                     <Expander Header="Connection Diagnostics" IsExpanded="False" Padding="0,6,0,0">

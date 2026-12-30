@@ -17,6 +17,7 @@ namespace SkiliteScholar.Desktop.ViewModels.Pages;
 public sealed record WorkspaceFilterOption<T>(T? Value, string Label) where T : struct;
 public sealed record WorkspaceSortOption(WorkspaceSortBy Value, string Label);
 public sealed record ResearchModeOption(ResearchMode Value, string Label);
+public sealed record ResearchDisciplineOption(ResearchDiscipline Value, string Label);
 public sealed record DocumentTypeOption(ResearchDocumentType Value, string Label, string Description);
 public enum WorkspaceTemplateChoice
 {
@@ -43,6 +44,7 @@ public sealed record WorkspaceCardItem(
         _ => "Hybrid"
     };
     public string DocumentTypeLabel => ResearchDocumentTypeMetadata.GetDisplayName(Workspace.DocumentType);
+    public string DisciplineLabel => ResearchDisciplineMetadata.GetDisplayName(Workspace.ResearchDiscipline);
     public string StatusLabel => Workspace.Status == WorkspaceStatus.Active ? "Active" : "Archived";
     public bool IsActiveStatus => Workspace.Status == WorkspaceStatus.Active;
     public bool IsArchivedStatus => Workspace.Status == WorkspaceStatus.Archived;
@@ -130,7 +132,7 @@ public sealed partial class WorkspacesViewModel : PageViewModel
         DocumentTypes = Enum.GetValues<ResearchDocumentType>()
             .Select(dt => new DocumentTypeOption(dt, ResearchDocumentTypeMetadata.GetDisplayName(dt), ResearchDocumentTypeMetadata.GetShortDescription(dt)))
             .ToList();
-        EditorDocumentType = DocumentTypes.First(d => d.Value == ResearchDocumentType.FinalYearProjectReport);
+        EditorDocumentType = DocumentTypes.First(d => d.Value == ResearchDocumentType.ResearchReport);
 
         TemplateChoices =
         [
@@ -147,6 +149,11 @@ public sealed partial class WorkspacesViewModel : PageViewModel
     public IReadOnlyList<WorkspaceFilterOption<ResearchMode>> ModeFilters { get; }
     public IReadOnlyList<WorkspaceSortOption> SortOptions { get; }
     public IReadOnlyList<ResearchModeOption> ResearchModes { get; }
+    public IReadOnlyList<ResearchDisciplineOption> Disciplines { get; } = Enum.GetValues<ResearchDiscipline>()
+        .OrderBy(d => d == ResearchDiscipline.GeneralAcademicResearch ? 0 : 1)
+        .Select(d => new ResearchDisciplineOption(d, ResearchDisciplineMetadata.GetDisplayName(d))).ToArray();
+    [ObservableProperty]
+    public partial ResearchDisciplineOption EditorDiscipline { get; set; } = new(ResearchDiscipline.GeneralAcademicResearch, "General academic research");
     public IReadOnlyList<DocumentTypeOption> DocumentTypes { get; }
     public IReadOnlyList<TemplateChoiceOption> TemplateChoices { get; }
 
@@ -320,9 +327,10 @@ public sealed partial class WorkspacesViewModel : PageViewModel
         OnPropertyChanged(nameof(IsCreatingNewWorkspace));
         EditorHeading = "Create New Workspace";
         EditorTitle = string.Empty;
+        EditorDiscipline = Disciplines.First(d => d.Value == ResearchDiscipline.GeneralAcademicResearch);
         EditorDescription = string.Empty;
         EditorResearchMode = ResearchModes[0];
-        EditorDocumentType = DocumentTypes.First(d => d.Value == ResearchDocumentType.FinalYearProjectReport);
+        EditorDocumentType = DocumentTypes.First(d => d.Value == ResearchDocumentType.ResearchReport);
         EditorTemplateChoice = TemplateChoices[0];
         EditorError = null;
         IsEditorOpen = true;
@@ -347,6 +355,7 @@ public sealed partial class WorkspacesViewModel : PageViewModel
         OnPropertyChanged(nameof(IsCreatingNewWorkspace));
         EditorHeading = "Edit Workspace";
         EditorTitle = item.Title;
+        EditorDiscipline = Disciplines.First(d => d.Value == item.Workspace.ResearchDiscipline);
         EditorDescription = item.Workspace.ShortDescription;
         EditorResearchMode = ResearchModes.FirstOrDefault(m => m.Value == item.Workspace.ResearchMode) ?? ResearchModes[0];
         EditorDocumentType = DocumentTypes.FirstOrDefault(d => d.Value == item.Workspace.DocumentType) ?? DocumentTypes[0];
@@ -374,7 +383,7 @@ public sealed partial class WorkspacesViewModel : PageViewModel
                     EditorTitle,
                     EditorDescription,
                     EditorResearchMode.Value,
-                    EditorDocumentType.Value));
+                    EditorDocumentType.Value, EditorDiscipline.Value));
 
                 IsEditorOpen = false;
                 RecentlyCreatedTitle = created.Title;

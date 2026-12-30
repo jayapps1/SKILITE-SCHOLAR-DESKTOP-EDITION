@@ -1,12 +1,37 @@
 namespace SkiliteScholar.Domain.Workspaces;
 
 /// <summary>
-/// Supported academic research discipline. Skilite Scholar Desktop Edition is exclusively for
-/// software development academic projects.
+/// Academic discipline, independent of document purpose, methodology and AI interaction mode.
+/// Value zero and its persisted name preserve existing software workspaces without reclassification.
 /// </summary>
 public enum ResearchDiscipline
 {
-    SoftwareDevelopment = 0
+    SoftwareDevelopment = 0,
+    GeneralAcademicResearch = 1,
+    Education = 2,
+    Agriculture = 3,
+    Business = 4,
+    Engineering = 5,
+    SocialSciences = 6,
+    ComputerScience = 7,
+    HealthSciences = 8,
+    Humanities = 9,
+    NaturalSciences = 10,
+    Other = 11
+}
+
+public static class ResearchDisciplineMetadata
+{
+    public static string GetDisplayName(ResearchDiscipline discipline) => discipline switch
+    {
+        ResearchDiscipline.SoftwareDevelopment => "Software development",
+        ResearchDiscipline.GeneralAcademicResearch => "General academic research",
+        ResearchDiscipline.SocialSciences => "Social sciences",
+        ResearchDiscipline.ComputerScience => "Computer science",
+        ResearchDiscipline.HealthSciences => "Health sciences",
+        ResearchDiscipline.NaturalSciences => "Natural sciences",
+        _ => discipline.ToString()
+    };
 }
 
 public enum ResearchMode
@@ -23,7 +48,7 @@ public enum WorkspaceStatus
 }
 
 /// <summary>
-/// Explicit academic document purpose for a Software Development research workspace.
+/// Explicit academic document purpose for a research workspace.
 /// Kept distinct from ResearchMode, ResearchDiscipline, and TemplateOrigin.
 /// Default value (0) preserves existing Final-Year Project Report workspaces without silent restructuring.
 /// </summary>
@@ -58,9 +83,9 @@ public static class ResearchDocumentTypeMetadata
 
     public static string GetShortDescription(ResearchDocumentType type) => type switch
     {
-        ResearchDocumentType.ProjectProposal => "Proposed software solution, planned methodology, expected outcomes, work plan, and budget.",
+        ResearchDocumentType.ProjectProposal => "Proposed study or solution, planned methodology, expected outcomes, work plan, and budget.",
         ResearchDocumentType.ResearchProposal => "Planned research problem, literature synthesis, proposed methodology, ethics, and schedule.",
-        ResearchDocumentType.FinalYearProjectReport => "Completed software engineering project report covering design, implementation, testing, and findings.",
+        ResearchDocumentType.FinalYearProjectReport => "Final-year academic project report covering research methods, project work, evaluation, and findings.",
         ResearchDocumentType.ResearchReport => "Structured empirical or engineering research report with methodology, results, and discussion.",
         ResearchDocumentType.Thesis => "Graduate-level thesis with rigorous literature review, theoretical framework, and empirical evaluation.",
         ResearchDocumentType.Dissertation => "Doctoral/extended dissertation with original research contribution, validation, and implications.",
