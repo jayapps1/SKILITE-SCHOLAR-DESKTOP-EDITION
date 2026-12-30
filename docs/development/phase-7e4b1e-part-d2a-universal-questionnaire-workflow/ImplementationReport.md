@@ -44,7 +44,9 @@ Manual/live/visual acceptance remains PAUSED / PENDING; no screenshots were fabr
 
 ## I. Git verification
 
-Feature checkpoint pending completion of reviewed staging/push. GitVerification.json will record the actual feature commit, existing origin branch equality, divergence, clean tree, source hashes and unchanged main. A documentation-only follow-up records that observed receipt without claiming its own unknown commit hash.
+The reviewed feature checkpoint `7ff2145696999a65a6636456c75f27bff64bf0f8` (`feat: complete universal questionnaire analysis and Writer evidence workflow`) was committed and pushed to the existing `checkpoint/desktop-research-workflows-20261229` branch. Its parent is `26eabe03077c73e8e050eacc72aeadf29f5d32c9`. The checkpoint contains 61 reviewed files: 38 frozen source/test/WPF files, 22 sanitized documentation/evidence/settings files and the transient WPF project ignore rule. All 38 current source hashes still match. The authenticated post-push `git ls-remote` returned exactly `7ff2145696999a65a6636456c75f27bff64bf0f8`; the tree was clean with zero ahead/behind. Main remains `12c15a4d364251e6bfea697b48e0c270c8dc9d37` locally and remotely.
+
+GitVerification.json records the actual observed feature receipt. This report and receipt are committed in a documentation-only follow-up; its final hash and remote equality are recorded in the completion response and ignored GitVerification.final.json. No verified source bytes change in that follow-up. Only the explicit reviewed whitelist was staged; no private databases, profiles, credentials, raw logs or test artifacts were published. No force push, history rewrite, main merge, Java change, deployment or production release occurred. Manual acceptance remains paused.
 
 ## J. Remaining issues
 
