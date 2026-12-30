@@ -56,6 +56,7 @@ public sealed partial class QuestionnairesDataViewModel
         if (e.PropertyName == nameof(CanConfirmGoogleFormImport))
             CommitGoogleFormImportCommand.NotifyCanExecuteChanged();
         HandleGoogleCollectionPropertyChange(e.PropertyName);
+        if (e.PropertyName is nameof(IsBusy) or nameof(ActiveQuestionnaire) or nameof(QuestionnaireSubModeIndex)) NotifyManagerPresentation();
     }
 
     public ObservableCollection<SelectableGoogleFormQuestionItem> SelectableGoogleFormQuestions { get; } = [];
@@ -72,12 +73,12 @@ public sealed partial class QuestionnairesDataViewModel
     [NotifyPropertyChangedFor(nameof(IsQuestionnairesNav), nameof(IsDatasetsNav), nameof(IsMappingNav))]
     public partial int PrimarySectionIndex { get; set; } = 0;
 
-    public bool IsQuestionnairesNav => PrimarySectionIndex == 0;
-    public bool IsDatasetsNav => PrimarySectionIndex == 1;
+    public bool IsQuestionnairesNav => PrimarySectionIndex == 0 || PrimarySectionIndex == 1 && QuestionnaireSubModeIndex == 2;
+    public bool IsDatasetsNav => PrimarySectionIndex == 1 && QuestionnaireSubModeIndex != 2;
     public bool IsMappingNav => PrimarySectionIndex == 2;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsDashboardListSubMode), nameof(IsBuilderSubMode), nameof(IsEntrySubMode))]
+    [NotifyPropertyChangedFor(nameof(IsDashboardListSubMode), nameof(IsBuilderSubMode), nameof(IsEntrySubMode), nameof(IsQuestionnairesNav), nameof(IsDatasetsNav))]
     public partial int QuestionnaireSubModeIndex { get; set; } = 0;
 
     public bool IsDashboardListSubMode => QuestionnaireSubModeIndex == 0;
@@ -166,7 +167,7 @@ public sealed partial class QuestionnairesDataViewModel
         if (i == 2 && ActiveQuestionnaire is { } q && (q.Respondents.Count > 0
             || q.SourceType is DatasetSourceType.GoogleForms or DatasetSourceType.GoogleSheets
             || Questionnaires.Any(s => s.Id == q.Id && s.HasGoogleCollection)))
-        { PrimarySectionIndex = 1; ActiveTabIndex = 2; }
+        { QuestionnaireSubModeIndex = 0; PrimarySectionIndex = 1; ActiveTabIndex = 2; }
         else QuestionnaireSubModeIndex = i;
     }
 
@@ -182,6 +183,7 @@ public sealed partial class QuestionnairesDataViewModel
     [RelayCommand]
     private void CloseAddData()
     {
+        QuestionnaireCreationMode = "Choose";
         IsAddDataPanelOpen = false;
         ActiveAddDataFlow = "Choose";
         PendingGoogleFormPreview = null;
@@ -317,7 +319,7 @@ public sealed partial class QuestionnairesDataViewModel
     private async Task OpenQuestionnaireFromDashboardAsync(QuestionnaireSummaryDto? summary)
     {
         if (summary is null) return;
-        SelectedQuestionnaireSummary = summary;
+        SetQuestionnaireSelectionWithoutLoad(summary);
         await LoadQuestionnaireDetailAsync(summary.Id);
         PrimarySectionIndex = 0;
         QuestionnaireSubModeIndex = 1;
@@ -327,12 +329,12 @@ public sealed partial class QuestionnairesDataViewModel
     private async Task EnterResponsesFromDashboardAsync(QuestionnaireSummaryDto? summary)
     {
         if (summary is null) return;
-        SelectedQuestionnaireSummary = summary;
+        SetQuestionnaireSelectionWithoutLoad(summary);
         await LoadQuestionnaireDetailAsync(summary.Id);
         PrimarySectionIndex = 0;
         if (summary.RespondentCount > 0 || summary.HasGoogleCollection
             || summary.SourceType is DatasetSourceType.GoogleForms or DatasetSourceType.GoogleSheets)
-        { PrimarySectionIndex = 1; ActiveTabIndex = 2; }
+        { QuestionnaireSubModeIndex = 0; PrimarySectionIndex = 1; ActiveTabIndex = 2; }
         else QuestionnaireSubModeIndex = 2;
     }
 
@@ -340,8 +342,9 @@ public sealed partial class QuestionnairesDataViewModel
     private async Task ViewDatasetFromDashboardAsync(QuestionnaireSummaryDto? summary)
     {
         if (summary is null) return;
-        SelectedQuestionnaireSummary = summary;
+        SetQuestionnaireSelectionWithoutLoad(summary);
         await LoadQuestionnaireDetailAsync(summary.Id);
+        QuestionnaireSubModeIndex = 0;
         PrimarySectionIndex = 1;
     }
 
@@ -349,7 +352,7 @@ public sealed partial class QuestionnairesDataViewModel
     private async Task MapQuestionnaireFromDashboardAsync(QuestionnaireSummaryDto? summary)
     {
         if (summary is null) return;
-        SelectedQuestionnaireSummary = summary;
+        SetQuestionnaireSelectionWithoutLoad(summary);
         await LoadQuestionnaireDetailAsync(summary.Id);
         PrimarySectionIndex = 2;
     }
@@ -358,7 +361,7 @@ public sealed partial class QuestionnairesDataViewModel
     private async Task SyncQuestionnaireFromDashboardAsync(QuestionnaireSummaryDto? summary)
     {
         if (summary is null) return;
-        SelectedQuestionnaireSummary = summary;
+        SetQuestionnaireSelectionWithoutLoad(summary);
         await LoadQuestionnaireDetailAsync(summary.Id);
         await RefreshConnectedResponsesAsync();
     }

@@ -1,0 +1,119 @@
+{
+  "runs": [
+    {
+      "stage": "Projection",
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0,
+      "trxSha256": "3ea209b101e2afff56977eb91e8b1c69f32c2bafd14c5af4fd5f0501d1cbef82",
+      "failedTests": []
+    },
+    {
+      "stage": "DesktopCandidate",
+      "passed": 18,
+      "failed": 13,
+      "skipped": 0,
+      "trxSha256": "bccf7f150bad26708ef90913f643de665d5a6ba129b45535058bd74f3f7c9fb1",
+      "failedTests": [
+        "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.LateWorkspaceOrProfileResultsCannotRestorePrivateStateOrExecuteOldCardActions(changeResearcher: False)",
+        "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.AnalysisShowsOnlyRequiredScopeSelectorsAndPreservesAdvancedAccess(scope: EntireQuestionnaire)",
+        "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.AnalysisShowsOnlyRequiredScopeSelectorsAndPreservesAdvancedAccess(scope: ResearchQuestion)",
+        "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.ApprovedInstrumentPublicationActionOpensExistingReviewPanelWithoutPublishing",
+        "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.AnalysisShowsOnlyRequiredScopeSelectorsAndPreservesAdvancedAccess(scope: Objective)",
+        "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.AnalysisShowsOnlyRequiredScopeSelectorsAndPreservesAdvancedAccess(scope: Demographics)",
+        "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.AnalysisShowsOnlyRequiredScopeSelectorsAndPreservesAdvancedAccess(scope: SelectedQuestions)",
+        "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.AnalysisShowsOnlyRequiredScopeSelectorsAndPreservesAdvancedAccess(scope: WrittenResponses)",
+        "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.AnalysisShowsOnlyRequiredScopeSelectorsAndPreservesAdvancedAccess(scope: Sections)",
+        "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.FindingsDashboardUsesSavedCategoriesAndEmptyGuidanceWithoutApprovingOrInserting",
+        "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.ManualCreationAndIndependentDuplicationUseCanonicalCommandsAndOpenTheEditor",
+        "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.ResponseActionsSwitchFromManualEntryToExternalViewingWithoutReusingTheEntryMode",
+        "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.LateWorkspaceOrProfileResultsCannotRestorePrivateStateOrExecuteOldCardActions(changeResearcher: True)"
+      ]
+    },
+    {
+      "stage": "DesktopDispatcherVerified",
+      "passed": 31,
+      "failed": 0,
+      "skipped": 0,
+      "trxSha256": "9103d28725ba630d8d754a89b2efc7af952b0fc6e24bd52dbb611e78895a7bb9",
+      "failedTests": []
+    },
+    {
+      "stage": "DesktopExtended",
+      "passed": 36,
+      "failed": 0,
+      "skipped": 0,
+      "trxSha256": "5faa3fe5f166504b621218e093f4eeca70a392ad0c8d36ee7a433099163bdbed",
+      "failedTests": []
+    },
+    {
+      "stage": "ReviewHandoffCandidate",
+      "passed": 3,
+      "failed": 1,
+      "skipped": 0,
+      "trxSha256": "4f4f0203d7fc511981990ad2a739db2cc6295386d303b814d149a30e2e2709a2",
+      "failedTests": [
+        "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.ReviewHandoffOpensExactOwnedCalculatedOrSavedResultWithoutInventingAChart(saved: True)"
+      ]
+    },
+    {
+      "stage": "DesktopComplete",
+      "passed": 40,
+      "failed": 0,
+      "skipped": 0,
+      "trxSha256": "e187dbb659edaed6822dc3917a4bf2abd974295bf425963beb75f7b3a245cf3f",
+      "failedTests": []
+    },
+    {
+      "stage": "FinalFocused",
+      "passed": 5,
+      "failed": 0,
+      "skipped": 0,
+      "trxSha256": "34835e7845d8b89ff22d97d888e0c0f32072987d0c5c86500f26f96177151afa",
+      "failedTests": []
+    },
+    {
+      "stage": "ProjectionFinal",
+      "passed": 5,
+      "failed": 0,
+      "skipped": 0,
+      "trxSha256": "4f2a488b1934503f3cfbcd6a75e20e65a6c11787859dd816046203a7c97cd0da",
+      "failedTests": []
+    },
+    {
+      "stage": "DesktopFinal",
+      "passed": 41,
+      "failed": 0,
+      "skipped": 0,
+      "trxSha256": "609d0e3d4136b2566334d3872cc1ffb83ae2beabc73408a36347565f393fda32",
+      "failedTests": []
+    },
+    {
+      "stage": "FinalFull",
+      "passed": 57,
+      "failed": 0,
+      "skipped": 0,
+      "trxSha256": "71f531f2453fb4477fce0f41760b11bbef4e1edc8de961854a28c6fd9063614e",
+      "failedTests": []
+    },
+    {
+      "stage": "FinalFull",
+      "passed": 718,
+      "failed": 0,
+      "skipped": 0,
+      "trxSha256": "5c897001d43451825d755e11dad4529c151d35210abfaf03acc46d285f38fa74",
+      "failedTests": []
+    },
+    {
+      "stage": "FinalFull",
+      "passed": 34,
+      "failed": 0,
+      "skipped": 0,
+      "trxSha256": "adde931c88e4dda4135cd305ab40a180825caa8424dfc7dadebe8d46f0e6715d",
+      "failedTests": []
+    }
+  ],
+  "dispatcherCandidate": "The initial non-STA workflow harness recorded 13 failures/18 passes. Assertions were retained on a real owning STA dispatcher; no Window or interactive acceptance was launched.",
+  "chartReviewCandidate": "A saved table/text-only result attempted chart rendering and failed. The view now clears an older preview and skips the renderer when neither series nor matrix data exists; the regression is retained.",
+  "provenance": "The first full candidate preceded the final transient Google-label correction and is retained as intermediate evidence. Only FinalVerified and the matching final manifest certify current source."
+}

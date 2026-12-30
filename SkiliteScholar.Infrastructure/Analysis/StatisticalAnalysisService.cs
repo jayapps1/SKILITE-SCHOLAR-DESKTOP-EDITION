@@ -15,7 +15,12 @@ namespace SkiliteScholar.Infrastructure.Analysis;
 
 public sealed class ResearchAnalysisNavigationContext : IResearchAnalysisNavigationContext
 {
+    private ResearchAnalysisManagerRequest? _managerRequest;
     public Guid? PendingQuestionnaireId { get; set; }
+    public void PrepareManagerRequest(ResearchAnalysisManagerRequest request)
+    { _managerRequest = request; PendingQuestionnaireId = request.QuestionnaireId; }
+    public ResearchAnalysisManagerRequest? ConsumeManagerRequest()
+    { var request = _managerRequest; _managerRequest = null; return request; }
 
     public Guid? ConsumePendingQuestionnaireId()
     {

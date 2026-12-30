@@ -59,13 +59,19 @@ public sealed partial class QuestionnairesDataViewModel
         if (!_loadedWorkspaceId.HasValue || _researchAlignment is null || _questionnaireRouting is null) return;
         var workspace = _loadedWorkspaceId.Value;
         GenerationTransmissionApproved = false;
-        _generationFingerprint = null;
+        _generationFingerprint = null; _generationProfile = null; _generationModel = null;
         await RunBusyAsync(async () =>
         {
-            var review = await _researchAlignment.ReviewAsync(workspace);
-            var route = await _questionnaireRouting.ResolveRouteAsync(AiTaskRole.ResearchAssistant, workspace);
+            var review = await Task.Run(() => _researchAlignment.ReviewAsync(workspace));
+            var route = await Task.Run(() => _questionnaireRouting.ResolveRouteAsync(AiTaskRole.ResearchAssistant, workspace));
             if (_loadedWorkspaceId != workspace) return;
-            if (route is not { } selectedRoute) throw new InvalidOperationException("Configure a Research Assistant provider route. Manual authoring remains available.");
+            if (route is not { } selectedRoute)
+            {
+                PopulateInstrumentPlans(review);
+                GenerationContextPreview = $"Saved research context: {review.Input.Title}. {QuestionnaireGenerationPlans.Count} approved instrument plan(s) available. "
+                    + "Configure a Research Assistant provider in Settings before AI generation. Manual creation and supported imports remain available; no AI request has been made.";
+                return;
+            }
             _generationFingerprint = review.Input.Fingerprint; _generationProfile = selectedRoute.Profile.Id; _generationModel = selectedRoute.ModelId;
             PopulateInstrumentPlans(review);
             GenerationContextPreview = $"Project: {review.Input.Title}\nDescription: {review.Input.Description}\nScope: {review.Input.Scope}\nProject type: {review.Input.ProjectType}\nDocument stage: {review.Input.DocumentStage}; implementation stage: {review.Input.ImplementationStage}.\n"

@@ -5,6 +5,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:controls="clr-namespace:SkiliteScholar.Desktop.Controls"
              xmlns:pages="clr-namespace:SkiliteScholar.Desktop.ViewModels.Pages"
+             xmlns:views="clr-namespace:SkiliteScholar.Desktop.Views.Pages"
              xmlns:converters="clr-namespace:SkiliteScholar.Desktop.Converters"
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance Type=pages:QuestionnairesDataViewModel}"
@@ -12,13 +13,14 @@
     <UserControl.Resources>
         <converters:QuestionnaireTypeLabelConverter x:Key="QuestionnaireTypeLabel" />
         <converters:QuestionnaireOriginLabelConverter x:Key="QuestionnaireOriginLabel" />
+        <converters:QuestionnaireFieldRoleLabelConverter x:Key="QuestionnaireFieldRoleLabel" />
         <DataTemplate x:Key="QuestionnaireTypeTemplate"><TextBlock Text="{Binding Converter={StaticResource QuestionnaireTypeLabel}}" /></DataTemplate>
     </UserControl.Resources>
 
     <ScrollViewer Style="{StaticResource ScrollViewer.Page}">
         <StackPanel Margin="32,28,32,32" MaxWidth="1180">
 
-            <controls:PageHeader Glyph="{Binding Glyph}" Title="{Binding Title}" Subtitle="{Binding Summary}"
+            <controls:PageHeader Glyph="{Binding Glyph}" Title="Questionnaire Manager" Subtitle="Create instruments, review responses and analyse research with the existing academic safeguards."
                                  Badge="{Binding WorkspaceTitle}" />
 
             <!-- No Active Workspace -->
@@ -44,44 +46,31 @@
                     <Button Style="{StaticResource Button.Secondary}" Content="Dismiss" Command="{Binding ClearErrorCommand}" />
                 </controls:InfoBar>
 
-                <!-- Simplified Top Toolbar: Compact Google Indicator + Prominent Add Data Button -->
+                <!-- One task at a time; legacy tools remain behind their existing commands. -->
                 <Border Style="{StaticResource Card.Compact}" Margin="0,0,0,14">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-
-                        <!-- Primary 3-Section Navigation -->
-                        <WrapPanel VerticalAlignment="Center">
-                            <Button Style="{StaticResource Button.Secondary}" Content="Questionnaires"
-                                    Command="{Binding SelectPrimarySectionCommand}" CommandParameter="0" Margin="0,0,8,0" />
-                            <Button Style="{StaticResource Button.Secondary}" Content="Datasets"
-                                    Command="{Binding SelectPrimarySectionCommand}" CommandParameter="1" Margin="0,0,8,0" />
-                            <Button Style="{StaticResource Button.Secondary}" Content="Research Mapping"
-                                    Command="{Binding SelectPrimarySectionCommand}" CommandParameter="2" Margin="0,0,14,0" />
-
-                            <!-- Compact Google Connection Indicator + Manage Link -->
-                            <Border Style="{StaticResource Badge.Info}" VerticalAlignment="Center" Margin="0,0,6,0"
-                                    ToolTip="{Binding GoogleStatusText}">
-                                <TextBlock Text="{Binding CompactGoogleConnectionText}" FontWeight="SemiBold" />
-                            </Border>
-                            <Button Style="{StaticResource Button.Ghost}" Content="Manage Connection" Padding="6,3"
-                                    Command="{Binding OpenGoogleSettingsCommand}" VerticalAlignment="Center" />
+                    <StackPanel>
+                        <WrapPanel KeyboardNavigation.TabNavigation="Continue">
+                            <Button Content="_Questionnaires" Command="{Binding SelectManagerAreaCommand}" CommandParameter="0" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" AutomationProperties.Name="Questionnaires area" />
+                            <Button Content="_Responses" Command="{Binding SelectManagerAreaCommand}" CommandParameter="1" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" AutomationProperties.Name="Responses area" />
+                            <Button Content="_Analyse" Command="{Binding SelectManagerAreaCommand}" CommandParameter="2" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" AutomationProperties.Name="Analyse area" />
+                            <Button Content="Research _Findings" Command="{Binding SelectManagerAreaCommand}" CommandParameter="3" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" AutomationProperties.Name="Research Findings area" />
+                            <Button Content="Advanced _Tools" Command="{Binding SelectManagerAreaCommand}" CommandParameter="4" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" AutomationProperties.Name="Advanced Tools area" />
+                            <Button Content="_Create Questionnaire" Command="{Binding ShowCreateQuestionnaireCommand}" Style="{StaticResource Button.Primary}" Margin="0,0,8,8" IsEnabled="{Binding IsEditable}" />
+                            <Button Content="Google connection" Command="{Binding OpenGoogleSettingsCommand}" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8" />
                         </WrapPanel>
-
-                        <WrapPanel Grid.Column="1" VerticalAlignment="Center">
-                            <Button Style="{StaticResource Button.Primary}" Content="+ Add Data"
-                                    Command="{Binding OpenAddDataCommand}" IsEnabled="{Binding IsEditable}" />
-                        </WrapPanel>
-                    </Grid>
+                        <TextBlock Text="{Binding ManagerAreaLabel}" Style="{StaticResource Text.CardTitle}" Margin="0,4,0,0" />
+                    </StackPanel>
                 </Border>
 
                 <ProgressBar IsIndeterminate="True" Height="3" Margin="0,0,0,12"
                              Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
 
+                <TextBlock Text="{Binding BusyMessage}" TextWrapping="Wrap" Margin="0,0,0,12" Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
+
+                <views:QuestionnaireManagerPanels />
+
                 <!-- Workspace Summary KPI Strip -->
-                <Expander Header="Generate an editable questionnaire draft" Margin="0,0,0,14">
+                <Expander Header="Generate an editable questionnaire draft" Margin="0,0,0,14" IsExpanded="True" Visibility="{Binding IsCreationGenerationVisible, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel Margin="0,10,0,0">
                         <TextBlock Text="Review the research context and provider, configure the instrument, then generate. Generated content remains editable and requires separate creation and approval." TextWrapping="Wrap" Margin="0,0,0,8" />
                         <Button Content="Refresh research context and provider" Command="{Binding RefreshQuestionnaireGenerationCommand}" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" />
@@ -143,7 +132,7 @@
                         <CheckBox Content="I reviewed the impact of this exact collected-data amendment" IsChecked="{Binding InstrumentImpactReviewed}" Margin="0,6,0,0" />
                     </StackPanel>
                 </Expander>
-                <Expander Header="Research alignment matrix" Margin="0,0,0,14">
+                <Expander Header="Research alignment matrix" Margin="0,0,0,14" Visibility="{Binding IsManagerAdvanced, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel Margin="0,10,0,0">
                         <TextBlock Text="{Binding AlignmentMatrixSummary}" TextWrapping="Wrap" Margin="0,0,0,8" />
                         <WrapPanel>
@@ -204,32 +193,7 @@
                         </Expander>
                     </StackPanel>
                 </Expander>
-                <controls:ResponsiveUniformGrid MinItemWidth="200" MaxColumns="4" Spacing="12" Margin="0,0,0,16">
-                    <Border Style="{StaticResource Card.Compact}">
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource Text.Caption}" Text="Total Questionnaires" />
-                            <TextBlock Style="{StaticResource Text.PageTitle}" FontSize="22" Text="{Binding TotalQuestionnairesCount}" Margin="0,2,0,0" />
-                        </StackPanel>
-                    </Border>
-                    <Border Style="{StaticResource Card.Compact}">
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource Text.Caption}" Text="Collected Responses" />
-                            <TextBlock Style="{StaticResource Text.PageTitle}" FontSize="22" Text="{Binding TotalCollectedResponsesCount}" Margin="0,2,0,0" />
-                        </StackPanel>
-                    </Border>
-                    <Border Style="{StaticResource Card.Compact}">
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource Text.Caption}" Text="Available Datasets" />
-                            <TextBlock Style="{StaticResource Text.PageTitle}" FontSize="22" Text="{Binding AvailableDatasetsCount}" Margin="0,2,0,0" />
-                        </StackPanel>
-                    </Border>
-                    <Border Style="{StaticResource Card.Compact}">
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource Text.Caption}" Text="Mapped Variables (Active)" />
-                            <TextBlock Style="{StaticResource Text.PageTitle}" FontSize="22" Text="{Binding MappedVariablesCount}" Margin="0,2,0,0" />
-                        </StackPanel>
-                    </Border>
-                </controls:ResponsiveUniformGrid>
+
 
                 <!-- ==================== UNIFIED ADD DATA GUIDED PANEL ==================== -->
                 <Border Style="{StaticResource Card}" Margin="0,0,0,18"
@@ -603,75 +567,7 @@
                 <!-- ==================== SECTION 0: QUESTIONNAIRES DASHBOARD ==================== -->
                 <StackPanel Visibility="{Binding IsQuestionnairesNav, Converter={StaticResource BoolToVisibility}}">
 
-                    <!-- Sub-mode 0: Clean Questionnaire List -->
-                    <Border Style="{StaticResource Card}" Margin="0,0,0,16"
-                            Visibility="{Binding IsDashboardListSubMode, Converter={StaticResource BoolToVisibility}}">
-                        <StackPanel>
-                            <Grid Margin="0,0,0,10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Style="{StaticResource Text.CardTitle}" Text="Workspace Questionnaires" VerticalAlignment="Center" />
-                                <Button Grid.Column="1" Style="{StaticResource Button.Primary}" Content="+ Add Data"
-                                        Command="{Binding OpenAddDataCommand}" IsEnabled="{Binding IsEditable}" />
-                            </Grid>
-
-                            <Border Style="{StaticResource Panel.Inset}" Padding="24"
-                                    Visibility="{Binding HasSelectedQuestionnaire, Converter={StaticResource InverseBoolToVisibility}}">
-                                <controls:EmptyState Glyph="&#xE8A5;" Title="No questionnaires in this workspace yet"
-                                                     Description="Click + Add Data to create a questionnaire manually, extract from PDF/DOCX, or import from Google Forms, Google Sheets, Excel, or CSV.">
-                                    <Button Style="{StaticResource Button.Primary}" Content="+ Add Data"
-                                            Command="{Binding OpenAddDataCommand}" IsEnabled="{Binding IsEditable}" />
-                                </controls:EmptyState>
-                            </Border>
-
-                            <ItemsControl ItemsSource="{Binding Questionnaires}" Focusable="False">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,8">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                </Grid.ColumnDefinitions>
-                                                <StackPanel VerticalAlignment="Center">
-                                                    <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding Title}" TextWrapping="Wrap" />
-                                                    <TextBlock Style="{StaticResource Text.Caption}" Margin="0,2,0,0">
-                                                        <Run Text="Source: " FontWeight="SemiBold" />
-                                                        <Run Text="{Binding SourceType, Mode=OneWay}" />
-                                                        <Run Text="  ·  Questions: " FontWeight="SemiBold" />
-                                                        <Run Text="{Binding QuestionCount, Mode=OneWay}" />
-                                                        <Run Text="  ·  Responses: " FontWeight="SemiBold" />
-                                                        <Run Text="{Binding RespondentCount, Mode=OneWay}" />
-                                                        <Run Text="  ·  Status: " />
-                                                        <Run Text="{Binding InstrumentReviewLabel, Mode=OneWay}" />
-                                                    </TextBlock>
-                                                </StackPanel>
-                                                <WrapPanel Grid.Column="1" VerticalAlignment="Center">
-                                                    <Button Style="{StaticResource Button.Secondary}" Content="View / Edit" Padding="8,4" Margin="6,0,0,0"
-                                                            Command="{Binding DataContext.OpenQuestionnaireFromDashboardCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                            CommandParameter="{Binding}" />
-                                                    <Button Style="{StaticResource Button.Secondary}" Content="{Binding ResponseActionLabel}" Padding="8,4" Margin="6,0,0,0"
-                                                            Command="{Binding DataContext.EnterResponsesFromDashboardCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                            CommandParameter="{Binding}" />
-                                                    <Button Style="{StaticResource Button.Secondary}" Content="Dataset" Padding="8,4" Margin="6,0,0,0"
-                                                            Command="{Binding DataContext.ViewDatasetFromDashboardCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                            CommandParameter="{Binding}" />
-                                                    <Button Style="{StaticResource Button.Secondary}" Content="Sync" Padding="8,4" Margin="6,0,0,0"
-                                                            Command="{Binding DataContext.SyncQuestionnaireFromDashboardCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                            CommandParameter="{Binding}" />
-                                                    <Button Style="{StaticResource Button.Secondary}" Content="Map" Padding="8,4" Margin="6,0,0,0"
-                                                            Command="{Binding DataContext.MapQuestionnaireFromDashboardCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                            CommandParameter="{Binding}" />
-                                                </WrapPanel>
-                                            </Grid>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-                    </Border>
+                    <Button Content="Back to questionnaires" Command="{Binding SelectManagerAreaCommand}" CommandParameter="0" Style="{StaticResource Button.Ghost}" HorizontalAlignment="Left" Margin="0,0,0,12" Visibility="{Binding IsBuilderSubMode, Converter={StaticResource BoolToVisibility}}" />
 
                     <!-- Sub-mode 1: Questionnaire Builder & Editor -->
                     <StackPanel Visibility="{Binding IsBuilderSubMode, Converter={StaticResource BoolToVisibility}}" IsEnabled="{Binding IsEditable}">
@@ -684,7 +580,7 @@
                             <Button Style="{StaticResource Button.Secondary}" Content="Restore Archived Questionnaire" Command="{Binding RestoreQuestionnaireCommand}" />
                         </WrapPanel>
 
-                        <Expander Header="Google publication and collection" Margin="0,0,0,16">
+                        <Expander Header="Google publication and collection" Margin="0,0,0,16" IsExpanded="{Binding IsGooglePublicationPanelExpanded}">
                             <StackPanel Margin="12">
                                 <TextBlock Text="Publish the saved, locally approved instrument. Publication does not grant institutional ethics approval or certify Google sharing/access settings." TextWrapping="Wrap" Margin="0,0,0,8" />
                                 <CheckBox Content="I approve requesting Google access to app-created files for publishing and spreadsheet mirrors, alongside read-only imports."
@@ -883,7 +779,7 @@
 
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
-                                <Expander Header="Instrument design, amendment review, approval and history" Margin="0,0,0,12">
+                                <Expander Header="Instrument design, amendment review, approval and history" Margin="0,0,0,12" IsExpanded="{Binding IsInstrumentDesignPanelExpanded}">
                                     <StackPanel Margin="0,8,0,0">
                                         <TextBlock Text="Load saved design before editing. Save questionnaire wording separately. Local approval does not establish ethics approval or data collection." TextWrapping="Wrap" Margin="0,0,0,8" />
                                         <Button Content="Load saved design and history" Command="{Binding LoadInstrumentDesignCommand}" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,0,0,8" />
@@ -1236,19 +1132,21 @@
                             </WrapPanel>
                             <TextBox Text="{Binding MappingSearch, UpdateSourceTrigger=PropertyChanged}" ToolTip="Search question wording" AutomationProperties.Name="Search mapping questions" />
                             <WrapPanel Margin="0,6"><CheckBox Content="Show Unmapped" IsChecked="{Binding OnlyUnmapped}" Margin="0,0,16,0" /><CheckBox Content="Show Requiring Review" IsChecked="{Binding OnlyRequiresReview}" /></WrapPanel>
+                            <TextBlock Text="{Binding MappingFilterSummary}" TextWrapping="Wrap" Margin="0,6" />
+                            <Button Content="Clear mapping filters" Command="{Binding ClearMappingFiltersCommand}" Style="{StaticResource Button.Ghost}" HorizontalAlignment="Left" />
                             <DataGrid ItemsSource="{Binding MappingReviewView}" SelectedItem="{Binding SelectedReviewRow}" AutoGenerateColumns="False" CanUserAddRows="False" MaxHeight="420" EnableRowVirtualization="True" ScrollViewer.HorizontalScrollBarVisibility="Auto">
                                 <DataGrid.Columns>
                                     <DataGridCheckBoxColumn Header="Select" Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" />
                                     <DataGridTextColumn Header="Original Question" Binding="{Binding Suggestion.QuestionLabel}" IsReadOnly="True" Width="300"><DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap" /></Style></DataGridTextColumn.ElementStyle></DataGridTextColumn>
-                                    <DataGridTextColumn Header="Classification" Binding="{Binding Suggestion.FieldRole}" IsReadOnly="True" />
+                                    <DataGridTextColumn Header="Classification" Binding="{Binding FieldRoleLabel}" IsReadOnly="True" />
                                     <DataGridTextColumn Header="Objective" Binding="{Binding Suggestion.ObjectiveLabels}" IsReadOnly="True" Width="220" />
                                     <DataGridTextColumn Header="Research Question" Binding="{Binding Suggestion.ResearchQuestionLabels}" IsReadOnly="True" Width="220" />
                                     <DataGridTextColumn Header="Section" Binding="{Binding Suggestion.SectionLabel}" IsReadOnly="True" />
                                     <DataGridTextColumn Header="Confidence" Binding="{Binding Suggestion.Confidence, StringFormat=P0}" IsReadOnly="True" />
-                                    <DataGridTextColumn Header="Status" Binding="{Binding Suggestion.Status}" IsReadOnly="True" />
+                                    <DataGridTextColumn Header="Status" Binding="{Binding StatusLabel}" IsReadOnly="True" />
                                 </DataGrid.Columns>
                             </DataGrid>
-                            <WrapPanel Margin="0,8"><ComboBox ItemsSource="{Binding FieldRoles}" SelectedItem="{Binding CorrectedFieldRole}" MinWidth="160" /><Button Content="Correct Selected Classification" Command="{Binding CorrectClassificationCommand}" Style="{StaticResource Button.Secondary}" Margin="8,0" /></WrapPanel>
+                            <WrapPanel Margin="0,8"><ComboBox ItemsSource="{Binding FieldRoles}" SelectedItem="{Binding CorrectedFieldRole}" MinWidth="160"><ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Converter={StaticResource QuestionnaireFieldRoleLabel}}" /></DataTemplate></ComboBox.ItemTemplate></ComboBox><Button Content="Correct Selected Classification" Command="{Binding CorrectClassificationCommand}" Style="{StaticResource Button.Secondary}" Margin="8,0" /></WrapPanel>
                         </StackPanel>
                     </Border>
                     <Border Style="{StaticResource Card}">

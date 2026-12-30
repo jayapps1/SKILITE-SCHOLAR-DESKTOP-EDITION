@@ -35,7 +35,7 @@ public sealed partial class QuestionnairesDataViewModel
         var workspace = _loadedWorkspaceId.Value;
         await RunBusyAsync(async () =>
         {
-            var review = await _researchAlignment.ReviewAsync(workspace);
+            var review = await Task.Run(() => _researchAlignment.ReviewAsync(workspace));
             if (_loadedWorkspaceId != workspace) return;
             PopulateInstrumentPlans(review);
         }, "Loading approved instrument plans...", "Could not load instrument plans.", _logger);
@@ -70,6 +70,7 @@ public sealed partial class QuestionnairesDataViewModel
                 new(plan.Title, "Manual draft from an approved instrument plan", plan.Population, plan.Purpose, design, []));
             if (_loadedWorkspaceId != workspace) return;
             ApplyDetail(created); await RefreshListOnlyAsync(created.Id);
+            IsAddDataPanelOpen = false; QuestionnaireCreationMode = "Choose"; ManagerArea = 0; QuestionnaireSubModeIndex = 1;
             _notifications.ShowSuccess("Manual draft created", "Add questions, review relationships and approve the finished instrument separately.");
         }, "Creating manual instrument draft...", "Could not create the plan-linked draft. Refresh its approved plan.", _logger);
     }

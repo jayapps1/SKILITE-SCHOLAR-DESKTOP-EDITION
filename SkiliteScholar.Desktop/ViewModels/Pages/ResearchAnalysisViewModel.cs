@@ -77,7 +77,7 @@ public sealed partial class ResearchAnalysisViewModel : PageViewModel, IDisposab
         ColorPalettes = ["AcademicBlue", "ColorblindSafe", "GrayscalePrint", "DivergingLikert"];
         GuidedIntents =
         [
-            new("Analyse Entire Questionnaire", "Summarise all eligible items independently, without individual mapping or a secondary variable.", AnalysisMethodKind.DescriptiveSummary, QuestionnaireAnalysisScope.EntireQuestionnaire),
+            new("Intelligent Automatic Analysis", "Summarise all eligible items independently, without individual mapping or a secondary variable.", AnalysisMethodKind.DescriptiveSummary, QuestionnaireAnalysisScope.EntireQuestionnaire),
             new("Analyse Respondent Characteristics", "Summarise demographic items with their own valid and missing counts.", AnalysisMethodKind.FrequencyDistribution, QuestionnaireAnalysisScope.Demographics),
             new("Analyse by Research Objective", "Summarise approved items linked to a selected objective.", AnalysisMethodKind.DescriptiveSummary, QuestionnaireAnalysisScope.Objective),
             new("Analyse by Research Question", "Summarise approved items linked to a selected research question.", AnalysisMethodKind.DescriptiveSummary, QuestionnaireAnalysisScope.ResearchQuestion),
@@ -214,7 +214,7 @@ public sealed partial class ResearchAnalysisViewModel : PageViewModel, IDisposab
 
     partial void OnSelectedDatasetChanged(QuestionnaireSummaryDto? value)
     {
-        if (value is not null && _loadedWorkspaceId.HasValue)
+        if (!_suppressManagerDatasetLoad && value is not null && _loadedWorkspaceId.HasValue)
         {
             _ = ValidateAndRefreshForDatasetAsync(value.Id);
         }
@@ -302,6 +302,13 @@ public sealed partial class ResearchAnalysisViewModel : PageViewModel, IDisposab
     private void RenderCurrentChart()
     {
         if (ActiveResult is null || !ActiveResult.Succeeded) return;
+        // Table/text-only findings have no chart to render. Clear an older preview
+        // rather than invent a chart or fail when reviewing a valid saved result.
+        if (ActiveResult.ChartSeries.Count == 0 && ActiveResult.MatrixData is null)
+        {
+            ChartPreviewImage = null; CurrentPngBytes = null; CurrentSvgMarkup = null;
+            return;
+        }
         var rendered = _chartRenderer.RenderChart(ActiveResult, BuildCurrentChartOptions());
         CurrentSvgMarkup = rendered.SvgMarkup;
         CurrentPngBytes = rendered.PngBytes;
@@ -553,6 +560,10 @@ public sealed partial class ResearchAnalysisViewModel : PageViewModel, IDisposab
     private async Task LoadForActiveWorkspaceAsync()
     {
         var active = _workspaceContext.Current;
+        var epoch = ++_analysisManagerEpoch;
+        if (_loadedWorkspaceId != active?.Id || _analysisManagerOwner != active?.OwnerResearcherId) ClearAnalysisManagerContext();
+        _analysisManagerOwner = active?.OwnerResearcherId;
+        var managerRequest = _navContext.ConsumeManagerRequest();
         if (active is null)
         {
             _loadedWorkspaceId = null;
@@ -567,6 +578,7 @@ public sealed partial class ResearchAnalysisViewModel : PageViewModel, IDisposab
         await RunBusyAsync(async () =>
         {
             var datasets = await _questionnaireService.ListAsync(active.Id);
+            if (!AnalysisManagerContextCurrent(active.Id, active.OwnerResearcherId, epoch)) return;
             AvailableDatasets.Clear();
             foreach (var d in datasets) AvailableDatasets.Add(d);
 
@@ -575,7 +587,8 @@ public sealed partial class ResearchAnalysisViewModel : PageViewModel, IDisposab
                 ? AvailableDatasets.FirstOrDefault(d => d.Id == pendingId.Value) ?? AvailableDatasets.FirstOrDefault()
                 : AvailableDatasets.FirstOrDefault();
 
-            SelectedDataset = target;
+            _suppressManagerDatasetLoad = true;
+            try { SelectedDataset = target; } finally { _suppressManagerDatasetLoad = false; }
             if (target is not null)
             {
                 await ValidateAndRefreshForDatasetAsync(target.Id);
@@ -583,25 +596,31 @@ public sealed partial class ResearchAnalysisViewModel : PageViewModel, IDisposab
 
             await RefreshSavedRunsAsync();
             await LoadReportSectionsAsync(active.Id);
+            if (!AnalysisManagerContextCurrent(active.Id, active.OwnerResearcherId, epoch)) return;
 
             var syn = await _analysisService.SynthesizeObjectivesAcrossQuestionnairesAsync(active.Id);
+            if (!AnalysisManagerContextCurrent(active.Id, active.OwnerResearcherId, epoch)) return;
             ObjectiveSyntheses.Clear();
             foreach (var s in syn) ObjectiveSyntheses.Add(s);
 
             if (_intelligenceService is not null)
             {
                 var rqs = await _intelligenceService.SuggestQuestionnaireGroundedResearchQuestionsAsync(active.Id);
+                if (!AnalysisManagerContextCurrent(active.Id, active.OwnerResearcherId, epoch)) return;
                 QuestionnaireRqSuggestions.Clear();
                 foreach (var r in rqs) QuestionnaireRqSuggestions.Add(r);
 
                 var trace = await _intelligenceService.BuildComprehensiveTraceabilityAsync(active.Id);
+                if (!AnalysisManagerContextCurrent(active.Id, active.OwnerResearcherId, epoch)) return;
                 ComprehensiveTraceability.Clear();
                 foreach (var t in trace) ComprehensiveTraceability.Add(t);
 
                 var cites = await _intelligenceService.VerifyManuscriptCitationsAsync(active.Id);
+                if (!AnalysisManagerContextCurrent(active.Id, active.OwnerResearcherId, epoch)) return;
                 CitationDiagnostics.Clear();
                 foreach (var c in cites) CitationDiagnostics.Add(c);
             }
+            ApplyManagerNavigationRequest(managerRequest, active);
         }, "Loading Research Analysis workspace…", "Could not load Research Analysis workspace.", _logger);
     }
 
@@ -646,7 +665,9 @@ public sealed partial class ResearchAnalysisViewModel : PageViewModel, IDisposab
     private async Task RefreshSavedRunsAsync()
     {
         if (!_loadedWorkspaceId.HasValue) return;
-        var runs = await _analysisService.ListSavedRunsAsync(_loadedWorkspaceId.Value, SelectedDataset?.Id);
+        var workspace = _loadedWorkspaceId.Value; var owner = _analysisManagerOwner; var selected = SelectedDataset?.Id;
+        var runs = await _analysisService.ListSavedRunsAsync(workspace, selected);
+        if (!AnalysisManagerContextCurrent(workspace, owner) || SelectedDataset?.Id != selected) return;
         SavedRuns.Clear();
         foreach (var r in runs) SavedRuns.Add(r);
     }
@@ -669,6 +690,7 @@ public sealed partial class ResearchAnalysisViewModel : PageViewModel, IDisposab
 
     private void OnWorkspaceContextChanged(object? sender, EventArgs e)
     {
+        ClearAnalysisManagerContext();
         _questionnaireAnalysisCancellation?.Cancel();
         QuestionResults.Clear(); QuestionSelections.Clear(); QuestionnaireSelections.Clear();
         AnalysisObjectives.Clear(); AnalysisResearchQuestions.Clear();

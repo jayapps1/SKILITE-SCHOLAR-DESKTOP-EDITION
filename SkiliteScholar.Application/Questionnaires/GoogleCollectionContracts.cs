@@ -52,9 +52,26 @@ public sealed record GooglePublicationDto(Guid Id, Guid QuestionnaireId, int Pub
     int Version, string? Message = null)
 {
     public GoogleResponseReconciliation? Reconciliation { get; init; }
-    public string PublicationLabel => Publication switch { GooglePublicationState.Published => "Published", GooglePublicationState.ReconciliationRequired => "Recovery required", _ => Publication.ToString() };
-    public string CollectionLabel => Collection switch { GoogleCollectionState.AcceptingResponses => "Accepting responses", GoogleCollectionState.NotStarted => "Not collecting", GoogleCollectionState.Closed => "Collection closed", _ => "Collection status unavailable" };
-    public string SynchronizationLabel => Synchronization switch { GoogleSynchronizationState.Never => "Not synchronized", GoogleSynchronizationState.UpToDate => "Last requested synchronization completed", GoogleSynchronizationState.AuthorizationRequired => "Reconnect Google", GoogleSynchronizationState.Conflict => "External changes require review", _ => Synchronization.ToString() };
+    public string PublicationLabel => Publication switch
+    {
+        GooglePublicationState.Preparing => "Preparing publication", GooglePublicationState.ResourceCreated => "External form created; verification pending",
+        GooglePublicationState.Verifying => "Verifying published structure", GooglePublicationState.Published => "Published",
+        GooglePublicationState.ReconciliationRequired => "Recovery required", GooglePublicationState.Failed => "Publication failed",
+        GooglePublicationState.Disconnected => "Historical collection connection", _ => "Publication status unavailable"
+    };
+    public string CollectionLabel => Collection switch
+    {
+        GoogleCollectionState.AcceptingResponses => "Accepting responses", GoogleCollectionState.NotStarted => "Not collecting",
+        GoogleCollectionState.Closed => "Collection closed", GoogleCollectionState.ResponsesAvailable => "Responses available; collection availability not verified",
+        _ => "Collection status unavailable"
+    };
+    public string SynchronizationLabel => Synchronization switch
+    {
+        GoogleSynchronizationState.Never => "Not synchronized", GoogleSynchronizationState.Running => "Synchronization in progress",
+        GoogleSynchronizationState.UpToDate => "Last requested synchronization completed", GoogleSynchronizationState.ChangesDetected => "Changes require review",
+        GoogleSynchronizationState.Failed => "Synchronization failed", GoogleSynchronizationState.AuthorizationRequired => "Reconnect Google",
+        GoogleSynchronizationState.Conflict => "External changes require review", _ => "Synchronization status unavailable"
+    };
     public string SpreadsheetLabel => SpreadsheetMode switch { GoogleSpreadsheetMode.NativeLinkedVerified => "Native linked spreadsheet verified", GoogleSpreadsheetMode.IndependentMirror => "Independent response-version mirror", GoogleSpreadsheetMode.ExistingReadOnly => "Existing spreadsheet, read-only", _ => "No spreadsheet connected" };
     public string DisplayTitle => $"Version {PublishedLocalRevision} · {PublicationLabel} · {CollectionLabel}";
 }

@@ -11,7 +11,14 @@ public interface IResearchAnalysisNavigationContext
 {
     Guid? PendingQuestionnaireId { get; set; }
     Guid? ConsumePendingQuestionnaireId();
+    void PrepareManagerRequest(ResearchAnalysisManagerRequest request) => PendingQuestionnaireId = request.QuestionnaireId;
+    ResearchAnalysisManagerRequest? ConsumeManagerRequest() => null;
 }
+
+/// <summary>One-use, workspace/researcher-bound handoff to existing review/export controls.</summary>
+public sealed record ResearchAnalysisManagerRequest(Guid WorkspaceId, Guid ResearcherId, Guid QuestionnaireId,
+    QuestionnaireAnalysisScope Scope = QuestionnaireAnalysisScope.EntireQuestionnaire, bool IncludeSimulated = false,
+    Guid? SavedRunId = null, StatisticalAnalysisResultDto? CalculatedResult = null, bool OpenAdvancedSettings = false);
 
 public sealed record VariableValidationSummaryDto(
     Guid QuestionId,

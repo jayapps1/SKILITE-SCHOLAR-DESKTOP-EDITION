@@ -146,7 +146,9 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
         IQuestionnaireInstrumentExportService? instrumentExport = null,
         IQuestionnaireBatchGenerationService? batchGeneration = null,
         IResearchEvidenceLifecycleService? evidenceLifecycle = null,
-        IGoogleQuestionnaireCollectionService? googleCollection = null)
+        IGoogleQuestionnaireCollectionService? googleCollection = null,
+        IQuestionnaireManagerService? managerService = null,
+        IStatisticalAnalysisService? managerAnalysis = null)
         : base(AppRoutes.QuestionnairesData)
     {
         _analysisNavContext = analysisNavContext;
@@ -157,6 +159,8 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
         _batchGeneration = batchGeneration;
         _evidenceLifecycle = evidenceLifecycle;
         _googleCollection = googleCollection;
+        _managerService = managerService;
+        _managerAnalysis = managerAnalysis;
         _workbenchService = workbenchService;
         _importService = importService;
         _documentExtractor = documentExtractor;
@@ -172,6 +176,7 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
         QuestionTypes = Enum.GetValues<QuestionnaireQuestionType>();
         SelectedQuestionnaireGenerationOperation = QuestionnaireGenerationOperations[0];
         SelectedAlignmentMatrixView = AlignmentMatrixViewChoices[0];
+        SelectedManagerAnalysisScope = ManagerAnalysisScopes[0];
     }
 
     public IReadOnlyList<QuestionnaireQuestionType> QuestionTypes { get; }
@@ -373,9 +378,11 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
 
     partial void OnSelectedQuestionnaireSummaryChanged(QuestionnaireSummaryDto? value)
     {
-        if (value is not null && _loadedWorkspaceId.HasValue && ActiveQuestionnaire?.Id != value.Id)
+        var card = ManagerCards.FirstOrDefault(c => c.Item.Id == value?.Id);
+        if (SelectedManagerCard?.Item.Id != value?.Id) SelectedManagerCard = card;
+        if (!_suppressQuestionnaireSelectionLoad && value is not null && _loadedWorkspaceId.HasValue && ActiveQuestionnaire?.Id != value.Id)
         {
-            _ = LoadQuestionnaireDetailAsync(value.Id);
+            _ = RunBusyAsync(() => LoadQuestionnaireDetailAsync(value.Id), "Loading selected questionnaire…", "Could not load this questionnaire. Refresh the manager and select it again.", _logger);
         }
     }
 
@@ -404,6 +411,7 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
             NewQuestionnaireDescription = string.Empty;
             await RefreshListAndSelectAsync(created.Id);
             IsAddDataPanelOpen = false;
+            QuestionnaireCreationMode = "Choose";
             PrimarySectionIndex = 0;
             QuestionnaireSubModeIndex = 1;
             ActiveTabIndex = 0;
@@ -1129,7 +1137,11 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
     private async Task LoadForActiveWorkspaceAsync()
     {
         var active = _workspaceContext.Current;
-        if (_loadedWorkspaceId != active?.Id) ResetInstrumentAuthoringState();
+        if (_loadedWorkspaceId != active?.Id || _managerWorkspaceOwner != active?.OwnerResearcherId)
+        {
+            ResetManagerContext(); ResetInstrumentAuthoringState();
+        }
+        _managerWorkspaceOwner = active?.OwnerResearcherId;
         if (active is null)
         {
             _loadedWorkspaceId = null;
@@ -1144,19 +1156,23 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
         await RunBusyAsync(async () =>
         {
             await RefreshGoogleStatusAsync();
+            if (!IsManagerContextCurrent(active.Id, active.OwnerResearcherId)) return;
             await LoadMappingTargetsAsync(active.Id);
+            if (!IsManagerContextCurrent(active.Id, active.OwnerResearcherId)) return;
             await RefreshListAndSelectAsync(null);
         }, "Loading Questionnaires & Data…", "Could not load questionnaires for this workspace.", _logger);
     }
 
     private async Task LoadMappingTargetsAsync(Guid workspaceId)
     {
+        var owner = _managerWorkspaceOwner;
         AvailableObjectives.Clear();
         AvailableResearchQuestions.Clear();
         AvailableTemplateSections.Clear();
         AvailableTemplateSections.Add(new TemplateSectionMappingOption(null, "(No template section linked)"));
 
         var starter = await _starterService.GetForWorkspaceAsync(workspaceId);
+        if (!IsManagerContextCurrent(workspaceId, owner)) return;
         if (starter is not null)
         {
             foreach (var o in starter.Objectives)
@@ -1166,6 +1182,7 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
         }
 
         var tpl = await _templateService.GetActiveForWorkspaceAsync(workspaceId);
+        if (!IsManagerContextCurrent(workspaceId, owner)) return;
         if (tpl is not null)
         {
             foreach (var s in tpl.Sections)
@@ -1176,7 +1193,9 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
     private async Task RefreshListAndSelectAsync(Guid? selectId)
     {
         if (!_loadedWorkspaceId.HasValue) return;
-        var list = await _workbenchService.ListAsync(_loadedWorkspaceId.Value);
+        var workspace = _loadedWorkspaceId.Value; var owner = _managerWorkspaceOwner;
+        var list = await _workbenchService.ListAsync(workspace);
+        if (!IsManagerContextCurrent(workspace, owner)) return;
         Questionnaires.Clear();
         foreach (var q in list) Questionnaires.Add(q);
 
@@ -1184,7 +1203,8 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
             ? Questionnaires.FirstOrDefault(q => q.Id == selectId.Value)
             : Questionnaires.FirstOrDefault();
 
-        SelectedQuestionnaireSummary = target;
+        _suppressQuestionnaireSelectionLoad = true;
+        try { SelectedQuestionnaireSummary = target; } finally { _suppressQuestionnaireSelectionLoad = false; }
         if (target is not null)
         {
             await LoadQuestionnaireDetailAsync(target.Id);
@@ -1198,26 +1218,39 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
             DatasetSummaryLine = "No questionnaires in this workspace yet.";
         }
         RefreshDashboardKpis();
+        await RefreshManagerCoreAsync();
     }
 
     private async Task RefreshListOnlyAsync(Guid currentId)
     {
         if (!_loadedWorkspaceId.HasValue) return;
-        var list = await _workbenchService.ListAsync(_loadedWorkspaceId.Value);
+        var workspace = _loadedWorkspaceId.Value; var owner = _managerWorkspaceOwner;
+        var list = await _workbenchService.ListAsync(workspace);
+        if (!IsManagerContextCurrent(workspace, owner)) return;
         Questionnaires.Clear();
         foreach (var q in list) Questionnaires.Add(q);
         SelectedQuestionnaireSummary = Questionnaires.FirstOrDefault(q => q.Id == currentId);
+        RefreshDashboardKpis(); await RefreshManagerCoreAsync();
     }
 
     private async Task LoadQuestionnaireDetailAsync(Guid questionnaireId)
     {
         if (!_loadedWorkspaceId.HasValue) return;
-        var detail = await _workbenchService.GetByIdAsync(_loadedWorkspaceId.Value, questionnaireId);
-        if (detail is not null) ApplyDetail(detail);
+        var workspace = _loadedWorkspaceId.Value; var owner = _managerWorkspaceOwner; var version = ++_detailLoadVersion;
+        var detail = await Task.Run(() => _workbenchService.GetByIdAsync(workspace, questionnaireId));
+        if (detail is not null && detail.WorkspaceId == workspace && IsManagerContextCurrent(workspace, owner) && version == _detailLoadVersion)
+        {
+            var refreshSimulationCounts = IncludeManagerSimulatedData && ActiveQuestionnaire?.Id != detail.Id;
+            ApplyDetail(detail);
+            if (refreshSimulationCounts) await RefreshManagerCoreAsync();
+        }
     }
 
     private void ApplyDetail(QuestionnaireDetailDto detail)
     {
+        var instrumentChanged = ActiveQuestionnaire?.Id != detail.Id;
+        if (instrumentChanged) { IsGooglePublicationPanelExpanded = false; IsInstrumentDesignPanelExpanded = false; IsManagerRelationshipsExpanded = false; }
+        var selectedQuestion = instrumentChanged ? null : SelectedMappingQuestion?.Id;
         _structureImpactFingerprint = null; _bulkImpactFingerprint = null; InstrumentImpactReviewed = false;
         QuestionnaireQualityFindings.Clear();
         SelectedQualityQuestion = null;
@@ -1274,8 +1307,10 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
             : string.Empty;
         RefreshDashboardKpis();
         RebuildIndividualAnswerForm(null);
-        SelectedMappingQuestion ??= Questions.FirstOrDefault();
+        SelectedMappingQuestion = Questions.FirstOrDefault(q => q.Id == selectedQuestion) ?? Questions.FirstOrDefault();
         LoadMappingStateForQuestion(SelectedMappingQuestion);
+        PopulateSavedMappingRows(detail, instrumentChanged);
+        PopulateManagerAnalysis(detail);
     }
 
     private void RebuildIndividualAnswerForm(QuestionnaireRespondentDto? respondent)
@@ -1324,7 +1359,9 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
 
     private void OnWorkspaceContextChanged(object? sender, EventArgs e)
     {
-        System.Windows.Application.Current?.Dispatcher?.BeginInvoke(async () => await LoadForActiveWorkspaceAsync());
+        if (System.Windows.Application.Current?.Dispatcher is { } dispatcher)
+            dispatcher.BeginInvoke(async () => await LoadForActiveWorkspaceAsync());
+        else _ = LoadForActiveWorkspaceAsync();
     }
 
     public void Dispose()
@@ -1337,6 +1374,7 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
         _questionnaireGenerationCancellation?.Dispose();
         _googleCollectionCancellation?.Cancel();
         _googleCollectionCancellation?.Dispose();
+        _managerLoadCancellation?.Cancel(); _managerAnalysisCancellation?.Cancel();
         _workspaceContext.Changed -= OnWorkspaceContextChanged;
     }
 }

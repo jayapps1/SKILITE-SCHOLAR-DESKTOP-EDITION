@@ -1,0 +1,97 @@
+{
+  "algorithm": "SHA-256",
+  "scope": "All changed/new source, tests and WPF files; documentation excluded to avoid self-reference",
+  "startingHead": "d84a1f9ddb0bb49140abff9d3c6f9126e08fa349",
+  "frozenUtc": "2026-12-30T02:20:36.184592+00:00",
+  "matchedBeforeAndAfterFinalVerification": true,
+  "files": [
+    {
+      "path": "SkiliteScholar.Application/Analysis/ResearchAnalysisContracts.cs",
+      "sha256": "f5020aeee07f038a4364bbd975c2c577ea72ced27da90f87e7b5ade10739b0e4"
+    },
+    {
+      "path": "SkiliteScholar.Application/Questionnaires/GoogleCollectionContracts.cs",
+      "sha256": "c15798beca8af1c512b7ff6d4e4364bbb8e1c0e3dd38ed90ec3f7ab2111b74dd"
+    },
+    {
+      "path": "SkiliteScholar.Application/Questionnaires/QuestionnaireManagerContracts.cs",
+      "sha256": "a4a58cac6eb0065713cbb0f873fa59f7f5ea428a04ff46663821ed0305508f41"
+    },
+    {
+      "path": "SkiliteScholar.Desktop.Tests/QuestionnaireManagerWorkflowTests.cs",
+      "sha256": "d6a063fca112bf9da451f386e04e2f967dc7de71bc8d04eb532ef32433144220"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/Converters/QuestionnaireFieldRoleLabelConverter.cs",
+      "sha256": "35f6c4fa05b365c7ced26687d83e13c02bf639fefabf317d16ec473ca9976ece"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/ViewModels/Pages/QuestionnairesDataViewModel.Generation.cs",
+      "sha256": "679a1490d122ceea7a7c719b639294bf5cd1b39e0114c625d9e6b37ce1d2233c"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/ViewModels/Pages/QuestionnairesDataViewModel.Manager.cs",
+      "sha256": "d19510bb6c734630dadc63f098ed9d88fd6eb2e2964f5b2a53784335c2a6325a"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/ViewModels/Pages/QuestionnairesDataViewModel.ManualPlans.cs",
+      "sha256": "1d9d82d088dc35c1b8006806ca3b2ab0d637b92a0d63cf1eca103ead53aacc06"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/ViewModels/Pages/QuestionnairesDataViewModel.MappingReview.cs",
+      "sha256": "10d6f736a9280a9465a694fa9dce4518684404727b4be78bbae867ae6df271d4"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/ViewModels/Pages/QuestionnairesDataViewModel.SimplifiedWorkflow.cs",
+      "sha256": "7dab13768fb979777a273f411af222eb02d71da29fff6f881dbd0ef043058132"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/ViewModels/Pages/QuestionnairesDataViewModel.cs",
+      "sha256": "7fd4f6abd01890588b46fd0f89735642f7ac41b154c1033953eedc8b262301fd"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/ViewModels/Pages/ResearchAnalysisViewModel.Manager.cs",
+      "sha256": "8576860e4f3359e3f8ea68b710ab93f1155809a811baa2be3dca57802a9eb0fa"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/ViewModels/Pages/ResearchAnalysisViewModel.Questionnaires.cs",
+      "sha256": "3f86684b02261a3301016085c4112411adea12cbc927f1704136f3ed6036ca9a"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/ViewModels/Pages/ResearchAnalysisViewModel.cs",
+      "sha256": "fd43437735b9c21787db587a397b57c0fe0bc2d41dae0be30c9ea55ed2c1a161"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/Views/Pages/QuestionnaireManagerPanels.xaml",
+      "sha256": "af35a31f1c6e5cd27883326b4bec31a783327da14be69212242cd787d667de5d"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/Views/Pages/QuestionnaireManagerPanels.xaml.cs",
+      "sha256": "a9f6cc46f51ec728b3bf1b0a416ebcf69165dd83746f0d45315420e50d926520"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/Views/Pages/QuestionnairesDataView.xaml",
+      "sha256": "46b5a36aeaab4d357b28f05755a96b21d2f369158fb689b69358c933cb5d8e4e"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/Views/Pages/ResearchAnalysisView.xaml",
+      "sha256": "9333cf5b27537fa3114cd1dace4a686f5764f8d197c2c823ba94354af4065bad"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Analysis/StatisticalAnalysisService.cs",
+      "sha256": "47d268d45ac571265d7231b70e55b0edf732fe0e339e24840001588a5eb9a072"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/DependencyInjection.cs",
+      "sha256": "7261da2fd72a3b24e4255dcdd3d5e16f2562fb1a6b1e41d816863d2de8fb6360"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Questionnaires/QuestionnaireManagerService.cs",
+      "sha256": "83d1fbdc93e3b4339bcca996e4f7f5a02f82c118741d56d413e5a96e22d3952a"
+    },
+    {
+      "path": "SkiliteScholar.Tests/Analysis/QuestionnaireManagerProjectionTests.cs",
+      "sha256": "6de3b0f0355a66d5c4add2ee473986eebe801ef92ff4a853857daeb3042095ee"
+    }
+  ]
+}

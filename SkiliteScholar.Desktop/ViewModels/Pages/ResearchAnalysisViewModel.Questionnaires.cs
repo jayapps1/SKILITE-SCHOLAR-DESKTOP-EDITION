@@ -15,6 +15,7 @@ public sealed partial class QuestionnaireAnalysisSelection : ObservableObject
 public sealed partial class AnalysisQuestionSelection : ObservableObject
 {
     public required QuestionnaireQuestionDto Question { get; init; }
+    public string RoleLabel => QuestionnairePresentationLabels.Role(Question.FieldRole);
     [ObservableProperty] public partial bool IsSelected { get; set; }
 }
 public sealed record AnalysisMethodOption(AnalysisMethodKind Method, string Label, string Guidance);
@@ -161,8 +162,8 @@ public sealed partial class ResearchAnalysisViewModel
             {
                 var progress = new Progress<QuestionnaireAnalysisProgress>(p => { if (_loadedWorkspaceId == workspaceId && !cancellation.IsCancellationRequested) AnalysisProgressText = p.Message; });
                 var batch = await _analysisService.AnalyseQuestionnairesAsync(new(workspaceId, ids, scope,
-                    QuestionSelections.Where(q => q.IsSelected).Select(q => q.Question.Id).ToArray(), AnalysisObjective?.Id,
-                    AnalysisResearchQuestion?.Id, QuestionnaireSection is null ? null : [QuestionnaireSection],
+                    scope == QuestionnaireAnalysisScope.SelectedQuestions ? QuestionSelections.Where(q => q.IsSelected).Select(q => q.Question.Id).ToArray() : [], scope == QuestionnaireAnalysisScope.Objective ? AnalysisObjective?.Id : null,
+                    scope == QuestionnaireAnalysisScope.ResearchQuestion ? AnalysisResearchQuestion?.Id : null, scope == QuestionnaireAnalysisScope.Sections && QuestionnaireSection is not null ? [QuestionnaireSection] : null,
                     ExcludePotentialDuplicates, Population: string.IsNullOrWhiteSpace(AnalysisPopulation) ? null : AnalysisPopulation.Trim(), IncludeSimulated: IncludeSimulatedData), progress, cancellation.Token);
                 if (_loadedWorkspaceId != workspaceId || cancellation.IsCancellationRequested) return;
                 QuestionResults.Clear();

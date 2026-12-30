@@ -1,4 +1,4 @@
-﻿<UserControl x:Class="SkiliteScholar.Desktop.Views.Pages.ResearchAnalysisView"
+<UserControl x:Class="SkiliteScholar.Desktop.Views.Pages.ResearchAnalysisView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -197,33 +197,38 @@
                                 <TextBlock Style="{StaticResource Text.CardTitle}" Text="Guided Questionnaire Analysis" Margin="0,0,0,10" />
                                 <TextBlock Text="Review classifications in Questionnaires &amp; Data, then confirm analysis. Each item keeps its own denominator. Simulated and genuine datasets require separate runs." TextWrapping="Wrap" Margin="0,0,0,8" />
                                 <WrapPanel Margin="0,0,0,10">
-                                    <Button Content="Analyse Entire Questionnaire" Command="{Binding AnalyseEntireQuestionnaireCommand}" Style="{StaticResource Button.Primary}" Margin="0,0,8,8" />
-                                    <Button Content="Confirm Selected Questionnaires" Command="{Binding AnalyseSelectedQuestionnairesCommand}" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" />
-                                    <Button Content="Analyse All Questionnaires" Command="{Binding AnalyseAllQuestionnairesCommand}" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" />
+                                    <Button Content="Analyse Questionnaire" Command="{Binding RunGuidedQuestionnaireAnalysisCommand}" Style="{StaticResource Button.Primary}" Margin="0,0,8,8" />
                                     <Button Content="Cancel" Command="{Binding CancelQuestionnaireAnalysisCommand}" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" />
                                 </WrapPanel>
+                                <Expander Header="Advanced batch and simulation settings" Margin="0,0,0,10"><StackPanel>
+                                    <TextBlock Text="Independent questionnaires retain separate populations, denominators and simulation labels." TextWrapping="Wrap" Margin="0,6" />
                                 <CheckBox Content="Include simulated test data (separate from genuine evidence)" IsChecked="{Binding IncludeSimulatedData}" Margin="0,0,0,8" />
                                 <ItemsControl ItemsSource="{Binding QuestionnaireSelections}">
                                     <ItemsControl.ItemTemplate><DataTemplate>
                                         <CheckBox IsChecked="{Binding IsSelected}" Margin="0,2"><TextBlock TextWrapping="Wrap"><Run Text="{Binding Dataset.Title}" /><Run Text=" | Submissions: " /><Run Text="{Binding Dataset.RespondentCount}" /><Run Text=" | Population: " /><Run Text="{Binding Dataset.TargetPopulation}" /><Run Text=" | Purpose: " /><Run Text="{Binding Dataset.ResearchPurpose}" /></TextBlock></CheckBox>
                                     </DataTemplate></ItemsControl.ItemTemplate>
                                 </ItemsControl>
-                                <controls:ResponsiveUniformGrid MinItemWidth="220" MaxColumns="3" Spacing="10" Margin="0,10,0,10">
-                                    <StackPanel><TextBlock Text="Analysis scope" /><ComboBox ItemsSource="{Binding GuidedScopes}" SelectedItem="{Binding GuidedScope}" /></StackPanel>
-                                    <StackPanel><TextBlock Text="Respondent population (optional filter)" /><TextBox Text="{Binding AnalysisPopulation, UpdateSourceTrigger=PropertyChanged}" /></StackPanel>
-                                    <StackPanel><TextBlock Text="Research objective (objective scope)" /><ComboBox ItemsSource="{Binding AnalysisObjectives}" SelectedItem="{Binding AnalysisObjective}" DisplayMemberPath="Label" /></StackPanel>
-                                    <StackPanel><TextBlock Text="Research question (research question scope)" /><ComboBox ItemsSource="{Binding AnalysisResearchQuestions}" SelectedItem="{Binding AnalysisResearchQuestion}" DisplayMemberPath="Label" /></StackPanel>
-                                    <StackPanel><TextBlock Text="Questionnaire section (section scope)" /><ComboBox ItemsSource="{Binding QuestionnaireSections}" SelectedItem="{Binding QuestionnaireSection}" /></StackPanel>
-                                </controls:ResponsiveUniformGrid>
-                                <Expander Header="Select questions / related scale items" Margin="0,0,0,10">
+                                    <TextBlock Text="Respondent population (optional filter)" /><TextBox Text="{Binding AnalysisPopulation, UpdateSourceTrigger=PropertyChanged}" />
+                                    <WrapPanel Margin="0,8,0,0">
+                                        <Button Content="Analyse checked questionnaires" Command="{Binding AnalyseSelectedQuestionnairesCommand}" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" />
+                                        <Button Content="Analyse all independent questionnaires" Command="{Binding AnalyseAllQuestionnairesCommand}" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" />
+                                    </WrapPanel>
+                                </StackPanel></Expander>
+                                <StackPanel Margin="0,8,0,10">
+                                    <TextBlock Text="Analysis scope" /><ComboBox ItemsSource="{Binding GuidedScopeChoices}" SelectedValue="{Binding GuidedScope}" SelectedValuePath="Value" DisplayMemberPath="Label" AutomationProperties.Name="Guided analysis scope" />
+                                    <StackPanel Visibility="{Binding GuidedNeedsObjective, Converter={StaticResource BoolToVisibility}}"><TextBlock Text="Research objective" /><ComboBox ItemsSource="{Binding AnalysisObjectives}" SelectedItem="{Binding AnalysisObjective}" DisplayMemberPath="Label" /></StackPanel>
+                                    <StackPanel Visibility="{Binding GuidedNeedsResearchQuestion, Converter={StaticResource BoolToVisibility}}"><TextBlock Text="Research question" /><ComboBox ItemsSource="{Binding AnalysisResearchQuestions}" SelectedItem="{Binding AnalysisResearchQuestion}" DisplayMemberPath="Label" /></StackPanel>
+                                    <StackPanel Visibility="{Binding GuidedNeedsSection, Converter={StaticResource BoolToVisibility}}"><TextBlock Text="Questionnaire section" /><ComboBox ItemsSource="{Binding QuestionnaireSections}" SelectedItem="{Binding QuestionnaireSection}" /></StackPanel>
+                                </StackPanel>
+                                <Expander Header="Select questions / related scale items" Margin="0,0,0,10" Visibility="{Binding GuidedNeedsSelectedItems, Converter={StaticResource BoolToVisibility}}">
                                     <ListBox ItemsSource="{Binding QuestionSelections}" MaxHeight="300" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True">
                                         <ListBox.ItemTemplate><DataTemplate>
-                                            <CheckBox IsChecked="{Binding IsSelected}" Margin="2,4"><TextBlock TextWrapping="Wrap"><Run Text="{Binding Question.DisplayQuestion}" /><Run Text=" | " /><Run Text="{Binding Question.FieldRole}" /><Run Text=" | " /><Run Text="{Binding Question.QuestionType}" /></TextBlock></CheckBox>
+                                            <CheckBox IsChecked="{Binding IsSelected}" Margin="2,4"><TextBlock TextWrapping="Wrap"><Run Text="{Binding Question.DisplayQuestion}" /><Run Text=" | " /><Run Text="{Binding RoleLabel}" /></TextBlock></CheckBox>
                                         </DataTemplate></ListBox.ItemTemplate>
                                     </ListBox>
                                 </Expander>
                                 <TextBlock Text="{Binding AnalysisProgressText}" TextWrapping="Wrap" Margin="0,0,0,10" />
-                                <Expander Header="Compare Compatible Questionnaire Items" Margin="0,0,0,10">
+                                <Expander Header="Compare Compatible Questionnaire Items" Margin="0,0,0,10" Visibility="{Binding IsAdvancedAnalysisExpanded, Converter={StaticResource BoolToVisibility}}">
                                     <StackPanel>
                                         <TextBlock Text="Compare independent summaries after reviewing question meaning, scales, populations and sampling designs. Samples are never pooled; percentages retain each item's denominator." TextWrapping="Wrap" Margin="0,6" />
                                         <Button Content="Load Items from Checked Questionnaires" Command="{Binding LoadComparisonItemsCommand}" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" />

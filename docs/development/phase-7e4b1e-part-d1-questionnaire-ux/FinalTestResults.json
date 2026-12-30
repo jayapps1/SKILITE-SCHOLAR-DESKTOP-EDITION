@@ -1,0 +1,115 @@
+{
+  "verifiedUtc": "2026-12-30T04:29:36.432385+00:00",
+  "startingHead": "d84a1f9ddb0bb49140abff9d3c6f9126e08fa349",
+  "configuration": "Release",
+  "build": {
+    "passed": true,
+    "warnings": 0,
+    "errors": 0,
+    "logSha256": "e7e2117e1857c6114ad22652293f551d1238a9228b146996e9bc2dca29c22a56"
+  },
+  "unfiltered": true,
+  "tests": {
+    "passed": 809,
+    "failed": 0,
+    "skipped": 0,
+    "total": 809
+  },
+  "suites": [
+    {
+      "suite": "desktop",
+      "passed": 57,
+      "failed": 0,
+      "skipped": 0,
+      "total": 57,
+      "times": {
+        "creation": "2026-12-30T02:22:47.9789992+00:00",
+        "queuing": "2026-12-30T02:22:47.9789997+00:00",
+        "start": "2026-12-30T02:22:43.3374788+00:00",
+        "finish": "2026-12-30T02:22:56.8609350+00:00"
+      },
+      "trxSha256": "a3b0a7259aac3eb7e6452ea6ca94af10e0d89894cb9bd69d8f2e489e59fcfb0f"
+    },
+    {
+      "suite": "application",
+      "passed": 718,
+      "failed": 0,
+      "skipped": 0,
+      "total": 718,
+      "times": {
+        "creation": "2026-12-30T02:22:49.8387417+00:00",
+        "queuing": "2026-12-30T02:22:49.8387422+00:00",
+        "start": "2026-12-30T02:22:42.8964275+00:00",
+        "finish": "2026-12-30T02:33:12.3704718+00:00"
+      },
+      "trxSha256": "ef72c213a341dfd6342d151899aefdf877f021e99e1fef403b95418b45e12213"
+    },
+    {
+      "suite": "cloud",
+      "passed": 34,
+      "failed": 0,
+      "skipped": 0,
+      "total": 34,
+      "times": {
+        "creation": "2026-12-30T02:22:54.7000695+00:00",
+        "queuing": "2026-12-30T02:22:54.7000700+00:00",
+        "start": "2026-12-30T02:22:42.8946479+00:00",
+        "finish": "2026-12-30T02:23:07.6186011+00:00"
+      },
+      "trxSha256": "eb47326697da019e35ec9906ab9ea73628e0be290f1c68c8e6d3f4fc75b8531f"
+    }
+  ],
+  "baselineCasesRetained": 769,
+  "removedBaselineCases": [],
+  "netAdditionalExecutedCases": 40,
+  "settings": {
+    "MaxCpuCount": 1,
+    "MaxParallelThreads": 2,
+    "ParallelizeTestCollections": true,
+    "sha256": "1c0e3a58139e7bca877119d01a73f4da4b7f062b087c789a1af21f302cb5ba2f"
+  },
+  "noPendingEfModelChanges": true,
+  "newMigrations": 0,
+  "efLogSha256": "388f8374f65a0fa9ed7c6cb381e8a97bd712a5db8219857e3c70ce4434ef5b88",
+  "sourceFilesVerified": 22,
+  "normalWindowsProfileForRealDpapi": true,
+  "headlessStaDispatcherForWpfCommandTests": true,
+  "interactiveApplicationLaunched": false,
+  "liveGoogleActions": 0,
+  "paidAiRequests": 0,
+  "researcherDatabasesMigrated": false,
+  "manualAcceptance": "PAUSED / PENDING",
+  "selectedCaseDurations": [
+    {
+      "name": "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.LateWorkspaceOrProfileResultsCannotRestorePrivateStateOrExecuteOldCardActions(changeResearcher: True)",
+      "outcome": "Passed",
+      "duration": "00:00:00.0585608"
+    },
+    {
+      "name": "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.LateWorkspaceOrProfileResultsCannotRestorePrivateStateOrExecuteOldCardActions(changeResearcher: False)",
+      "outcome": "Passed",
+      "duration": "00:00:00.0749751"
+    },
+    {
+      "name": "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.ReviewHandoffOpensExactOwnedCalculatedOrSavedResultWithoutInventingAChart(saved: False)",
+      "outcome": "Passed",
+      "duration": "00:00:00.8308675"
+    },
+    {
+      "name": "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.SynchronousLocalProjectionRunsOffTheDispatcherAndDoesNotFreezeNavigation",
+      "outcome": "Passed",
+      "duration": "00:00:00.1296095"
+    },
+    {
+      "name": "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.ReviewHandoffOpensExactOwnedCalculatedOrSavedResultWithoutInventingAChart(saved: True)",
+      "outcome": "Passed",
+      "duration": "00:00:00.1022132"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.ManagerProjection_133SimulatedImportsAreStoredButUnavailableUntilExplicitInclusion",
+      "outcome": "Passed",
+      "duration": "00:00:03.3195134"
+    }
+  ],
+  "timingLimits": "Case durations include fixture setup; no live network/production-throughput or visual-performance certification is claimed."
+}

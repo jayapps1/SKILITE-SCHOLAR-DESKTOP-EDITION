@@ -1,0 +1,198 @@
+<UserControl x:Class="SkiliteScholar.Desktop.Views.Pages.QuestionnaireManagerPanels"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:SkiliteScholar.Desktop.Controls">
+    <StackPanel>
+        <Border Style="{StaticResource Card.Compact}" Margin="0,0,0,14">
+            <StackPanel>
+                <TextBlock Text="Selected questionnaire" Style="{StaticResource Text.FieldLabel}" />
+                <ComboBox ItemsSource="{Binding Questionnaires}" SelectedItem="{Binding SelectedQuestionnaireSummary}"
+                          DisplayMemberPath="Title" IsEnabled="{Binding IsNotBusy}" AutomationProperties.Name="Selected questionnaire" />
+                <WrapPanel Margin="0,8,0,0">
+                    <Button Content="Refresh manager" Command="{Binding RefreshQuestionnaireManagerCommand}" Style="{StaticResource Button.Ghost}" />
+                    <Button Content="Cancel current operation" Command="{Binding CancelManagerOperationCommand}" Style="{StaticResource Button.Ghost}"
+                            Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+
+        <StackPanel Visibility="{Binding IsManagerOverview, Converter={StaticResource BoolToVisibility}}">
+            <controls:ResponsiveUniformGrid MinItemWidth="165" MaxColumns="4" Spacing="12" Margin="0,0,0,16">
+                <Border Style="{StaticResource Card.Compact}"><StackPanel><TextBlock Text="Questionnaires" Style="{StaticResource Text.Caption}" /><TextBlock Text="{Binding TotalQuestionnairesCount}" Style="{StaticResource Text.CardTitle}" /></StackPanel></Border>
+                <Border Style="{StaticResource Card.Compact}"><StackPanel><TextBlock Text="Approved locally" Style="{StaticResource Text.Caption}" /><TextBlock Text="{Binding ManagerApprovedCount}" Style="{StaticResource Text.CardTitle}" /></StackPanel></Border>
+                <Border Style="{StaticResource Card.Compact}"><StackPanel><TextBlock Text="Published questionnaires" Style="{StaticResource Text.Caption}" /><TextBlock Text="{Binding ManagerPublishedCount}" Style="{StaticResource Text.CardTitle}" /></StackPanel></Border>
+                <Border Style="{StaticResource Card.Compact}"><StackPanel><TextBlock Text="Imported submissions" Style="{StaticResource Text.Caption}" /><TextBlock Text="{Binding ManagerImportedCount}" Style="{StaticResource Text.CardTitle}" /></StackPanel></Border>
+                <Border Style="{StaticResource Card.Compact}"><StackPanel><TextBlock Text="Awaiting analysis" Style="{StaticResource Text.Caption}" /><TextBlock Text="{Binding ManagerAwaitingAnalysisCount}" Style="{StaticResource Text.CardTitle}" /></StackPanel></Border>
+                <Border Style="{StaticResource Card.Compact}"><StackPanel><TextBlock Text="Current saved findings" Style="{StaticResource Text.Caption}" /><TextBlock Text="{Binding ManagerFindingCount}" Style="{StaticResource Text.CardTitle}" /></StackPanel></Border>
+                <Border Style="{StaticResource Card.Compact}"><StackPanel><TextBlock Text="Need attention" Style="{StaticResource Text.Caption}" /><TextBlock Text="{Binding ManagerAttentionCount}" Style="{StaticResource Text.CardTitle}" /></StackPanel></Border>
+            </controls:ResponsiveUniformGrid>
+            <Border Style="{StaticResource Card}" Visibility="{Binding HasManagerCards, Converter={StaticResource InverseBoolToVisibility}}">
+                <controls:EmptyState Glyph="&#xE8A5;" Title="Start your questionnaire workspace"
+                                     Description="Create a questionnaire, use an approved instrument plan, or import an existing instrument. Manual creation does not require an AI provider.">
+                    <Button Content="Create Questionnaire" Command="{Binding ShowCreateQuestionnaireCommand}" Style="{StaticResource Button.Primary}" IsEnabled="{Binding IsEditable}" />
+                </controls:EmptyState>
+            </Border>
+            <ItemsControl ItemsSource="{Binding ManagerCards}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Style="{StaticResource Card}" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="{Binding Item.Title}" Style="{StaticResource Text.CardTitle}" TextWrapping="Wrap" />
+                                <TextBlock Text="SIMULATED TEST DATA — NOT FOR EMPIRICAL SUBMISSION" FontWeight="Bold" TextWrapping="Wrap" Margin="0,6"
+                                           Visibility="{Binding Item.Summary.IsSimulated, Converter={StaticResource BoolToVisibility}}" />
+                                <TextBlock Text="{Binding Item.Source}" Style="{StaticResource Text.Caption}" Margin="0,4" />
+                                <TextBlock Text="{Binding Item.Purpose}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding Item.Population}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding Item.Stage}" Style="{StaticResource Text.Caption}" Margin="0,4" />
+                                <WrapPanel Margin="0,4">
+                                    <TextBlock Margin="0,0,16,4"><Run Text="Questions: " /><Run Text="{Binding Item.Summary.QuestionCount, Mode=OneWay}" /></TextBlock>
+                                    <TextBlock Margin="0,0,16,4"><Run Text="Responses: " /><Run Text="{Binding Item.Responses.Recorded, Mode=OneWay}" /></TextBlock>
+                                    <TextBlock Text="{Binding Item.Summary.InstrumentReviewLabel}" Margin="0,0,16,4" />
+                                </WrapPanel>
+                                <TextBlock Text="{Binding Item.CollectionLabel}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding Item.AnalysisLabel}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding Item.Relationships.Status}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding Item.Attention}" Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,5" />
+                                <WrapPanel Margin="0,8,0,0">
+                                    <Button Content="{Binding Item.PrimaryAction}" Command="{Binding Owner.OpenManagerPrimaryCommand}" CommandParameter="{Binding}" Style="{StaticResource Button.Primary}" Margin="0,0,8,8" />
+                                    <Button Content="Analyse" Command="{Binding Owner.OpenManagerAnalysisCommand}" CommandParameter="{Binding}" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" Visibility="{Binding Item.HasResponses, Converter={StaticResource BoolToVisibility}}" />
+                                    <Button Content="Synchronise" Command="{Binding Owner.SyncManagerQuestionnaireCommand}" CommandParameter="{Binding}" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" Visibility="{Binding Item.CanSynchronize, Converter={StaticResource BoolToVisibility}}" />
+                                    <Button Content="View Findings" Command="{Binding Owner.OpenManagerFindingsCommand}" CommandParameter="{Binding}" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" Visibility="{Binding Item.HasFindings, Converter={StaticResource BoolToVisibility}}" />
+                                    <Button Content="More actions" Click="OpenCardActions" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8" ToolTip="More questionnaire actions" AutomationProperties.Name="More questionnaire actions">
+                                        <Button.ContextMenu>
+                                            <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                                <MenuItem Header="Edit / review instrument" Command="{Binding Owner.EditManagedQuestionnaireCommand}" CommandParameter="{Binding}" />
+                                                <MenuItem Header="Preview and export" Command="{Binding Owner.OpenManagedExportCommand}" CommandParameter="{Binding}" />
+                                                <MenuItem Header="Duplicate questionnaire" Command="{Binding Owner.DuplicateManagerCardCommand}" CommandParameter="{Binding}" />
+                                                <MenuItem Header="Research Relationships" Command="{Binding Owner.OpenManagerRelationshipsCommand}" CommandParameter="{Binding}" />
+                                                <MenuItem Header="Advanced mapping and classification" Command="{Binding Owner.OpenManagedAdvancedCommand}" CommandParameter="{Binding}" />
+                                            </ContextMenu>
+                                        </Button.ContextMenu>
+                                    </Button>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Expander Header="Research Relationships for the selected questionnaire" IsExpanded="{Binding IsManagerRelationshipsExpanded}" Margin="0,0,0,14">
+                <StackPanel Margin="0,10,0,0">
+                    <TextBlock Text="{Binding SelectedManagerCard.Item.Relationships.Status}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                    <TextBlock Text="Reviewed research objectives" Style="{StaticResource Text.FieldLabel}" Margin="0,10,0,4" />
+                    <TextBlock Text="{Binding SelectedManagerCard.Item.Relationships.ObjectivesDescription}" TextWrapping="Wrap" />
+                    <TextBlock Text="Reviewed research questions" Style="{StaticResource Text.FieldLabel}" Margin="0,10,0,4" />
+                    <TextBlock Text="{Binding SelectedManagerCard.Item.Relationships.ResearchQuestionsDescription}" TextWrapping="Wrap" />
+                    <TextBlock Text="Documented constructs" Style="{StaticResource Text.FieldLabel}" Margin="0,10,0,4" />
+                    <TextBlock Text="{Binding SelectedManagerCard.Item.Relationships.ConstructsDescription}" TextWrapping="Wrap" />
+                    <TextBlock Text="Suggested / linked report sections" Style="{StaticResource Text.FieldLabel}" Margin="0,10,0,4" />
+                    <TextBlock Text="{Binding SelectedManagerCard.Item.Relationships.ReportSectionsDescription}" TextWrapping="Wrap" />
+                    <TextBlock Text="Connected local dataset" Style="{StaticResource Text.FieldLabel}" Margin="0,10,0,4" />
+                    <TextBlock Text="{Binding SelectedManagerCard.Item.Title}" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding SelectedManagerCard.Item.Responses.Description}" TextWrapping="Wrap" />
+                    <TextBlock Text="Independent questionnaires retain separate respondents and denominators. Suggestions remain reviewable; a link or collected dataset does not establish objective achievement." TextWrapping="Wrap" Margin="0,10" />
+                    <Button Content="Review detailed mapping" Command="{Binding SelectManagerAreaCommand}" CommandParameter="4" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" />
+                </StackPanel>
+            </Expander>
+        </StackPanel>
+
+        <Border Style="{StaticResource Card}" Margin="0,0,0,16" Visibility="{Binding IsCreationChooserOpen, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel>
+                <TextBlock Text="Create Questionnaire" Style="{StaticResource Text.CardTitle}" />
+                <TextBlock Text="Choose how to begin. Each instrument keeps its own purpose, population, revisions and responses." TextWrapping="Wrap" Margin="0,8" />
+                <TextBlock Text="{Binding ManagerContextMessage}" TextWrapping="Wrap" Margin="0,0,0,12" />
+                <WrapPanel>
+                    <Button Content="Create manually" Command="{Binding ChooseQuestionnaireCreationCommand}" CommandParameter="Manual" Style="{StaticResource Button.Secondary}" Margin="0,0,10,10" />
+                    <Button Content="Generate with AI" Command="{Binding ChooseQuestionnaireCreationCommand}" CommandParameter="AI" Style="{StaticResource Button.Secondary}" Margin="0,0,10,10" />
+                    <Button Content="Import existing questionnaire" Command="{Binding ChooseQuestionnaireCreationCommand}" CommandParameter="Import" Style="{StaticResource Button.Secondary}" Margin="0,0,10,10" />
+                    <Button Content="Import from Google Forms" Command="{Binding ChooseQuestionnaireCreationCommand}" CommandParameter="GoogleForms" Style="{StaticResource Button.Secondary}" Margin="0,0,10,10" />
+                    <Button Content="Import a supported document" Command="{Binding ChooseQuestionnaireCreationCommand}" CommandParameter="Document" Style="{StaticResource Button.Secondary}" Margin="0,0,10,10" />
+                    <Button Content="Use an approved instrument plan" Command="{Binding ChooseQuestionnaireCreationCommand}" CommandParameter="Plan" Style="{StaticResource Button.Secondary}" Margin="0,0,10,10" />
+                    <Button Content="Duplicate an existing questionnaire" Command="{Binding ChooseQuestionnaireCreationCommand}" CommandParameter="Duplicate" Style="{StaticResource Button.Secondary}" Margin="0,0,10,10" />
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+        <Border Style="{StaticResource Card}" Margin="0,0,0,16" Visibility="{Binding IsCreationDocumentVisible, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel><TextBlock Text="Import a questionnaire document" Style="{StaticResource Text.CardTitle}" /><TextBlock Text="Choose a supported PDF or Word document, then review the extracted questions before saving." TextWrapping="Wrap" Margin="0,8" /><Button Content="Choose a document" Command="{Binding ImportManagedDocumentCommand}" Style="{StaticResource Button.Primary}" HorizontalAlignment="Left" /></StackPanel>
+        </Border>
+        <Border Style="{StaticResource Card}" Margin="0,0,0,16" Visibility="{Binding IsCreationDuplicateVisible, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel><TextBlock Text="Duplicate the selected instrument" Style="{StaticResource Text.CardTitle}" /><TextBlock Text="Only saved structure is copied. Responses, collection connections and approval are not copied." TextWrapping="Wrap" Margin="0,8" /><TextBox Text="{Binding ManagerDuplicateTitle, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="New duplicate questionnaire title" /><Button Content="Create independent draft" Command="{Binding DuplicateManagedQuestionnaireCommand}" Style="{StaticResource Button.Primary}" HorizontalAlignment="Left" Margin="0,10,0,0" /></StackPanel>
+        </Border>
+
+        <Border Style="{StaticResource Card}" Margin="0,0,0,16" Visibility="{Binding IsManagerResponses, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel>
+                <TextBlock Text="Responses" Style="{StaticResource Text.CardTitle}" />
+                <TextBlock Text="{Binding SelectedManagerCard.Item.Responses.Description}" TextWrapping="Wrap" Margin="0,8" />
+                <TextBlock Text="Imported submissions are distinct from manual entries and from the observations eligible for a particular analysis." TextWrapping="Wrap" Style="{StaticResource Text.Caption}" />
+                <TextBlock Text="{Binding SelectedManagerCard.Item.SynchronizationLabel}" TextWrapping="Wrap" Margin="0,8" />
+                <Button Content="Enter or view responses" Command="{Binding OpenManagerResponsesCommand}" CommandParameter="{Binding SelectedManagerCard}" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" />
+            </StackPanel>
+        </Border>
+
+        <Border Style="{StaticResource Card}" Margin="0,0,0,16" Visibility="{Binding IsManagerAnalyse, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel>
+                <TextBlock Text="Analyse Questionnaire" Style="{StaticResource Text.CardTitle}" />
+                <TextBlock Text="Start with Intelligent Automatic Analysis. It uses the existing deterministic engine to summarize eligible items independently. Basic summaries do not require objective mapping." TextWrapping="Wrap" Margin="0,8" />
+                <TextBlock Text="{Binding SelectedManagerCard.Item.Responses.Description}" TextWrapping="Wrap" Margin="0,0,0,10" />
+                <TextBlock Text="{Binding ManagerAnalysisAvailabilityMessage}" TextWrapping="Wrap" Margin="0,0,0,10" />
+                <TextBlock Text="SIMULATED TEST DATA — NOT FOR EMPIRICAL SUBMISSION" FontWeight="Bold" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="{Binding IsManagerSimulation, Converter={StaticResource BoolToVisibility}}" />
+                <TextBlock Text="Analysis scope" Style="{StaticResource Text.FieldLabel}" />
+                <ComboBox ItemsSource="{Binding ManagerAnalysisScopes}" SelectedItem="{Binding SelectedManagerAnalysisScope}" DisplayMemberPath="Label" AutomationProperties.Name="Questionnaire analysis scope" Margin="0,4,0,12" />
+                <StackPanel Visibility="{Binding ManagerNeedsObjective, Converter={StaticResource BoolToVisibility}}"><TextBlock Text="Research objective" /><ComboBox ItemsSource="{Binding AvailableObjectives}" SelectedItem="{Binding ManagerAnalysisObjective}" DisplayMemberPath="Label" AutomationProperties.Name="Analysis research objective" /></StackPanel>
+                <StackPanel Visibility="{Binding ManagerNeedsResearchQuestion, Converter={StaticResource BoolToVisibility}}"><TextBlock Text="Research question" /><ComboBox ItemsSource="{Binding AvailableResearchQuestions}" SelectedItem="{Binding ManagerAnalysisResearchQuestion}" DisplayMemberPath="Label" AutomationProperties.Name="Analysis research question" /></StackPanel>
+                <StackPanel Visibility="{Binding ManagerNeedsSection, Converter={StaticResource BoolToVisibility}}"><TextBlock Text="Questionnaire section" /><ComboBox ItemsSource="{Binding ManagerSections}" SelectedItem="{Binding ManagerAnalysisSection}" AutomationProperties.Name="Analysis questionnaire section" /></StackPanel>
+                <ListBox ItemsSource="{Binding ManagerQuestionSelections}" MaxHeight="260" Visibility="{Binding ManagerNeedsSelectedItems, Converter={StaticResource BoolToVisibility}}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True">
+                    <ListBox.ItemTemplate><DataTemplate><CheckBox IsChecked="{Binding IsSelected}"><TextBlock Text="{Binding Question.DisplayQuestion}" TextWrapping="Wrap" /></CheckBox></DataTemplate></ListBox.ItemTemplate>
+                </ListBox>
+                <Expander Header="Advanced Settings" IsExpanded="{Binding IsManagerAdvancedSettingsExpanded}" Margin="0,12">
+                    <StackPanel Margin="0,8,0,0">
+                        <TextBlock Text="Population filter (optional; uses the documented questionnaire population)" TextWrapping="Wrap" /><TextBox Text="{Binding ManagerAnalysisPopulation, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Analysis population filter" />
+                        <CheckBox Content="Exclude submissions flagged as possible duplicates" IsChecked="{Binding ManagerExcludeDuplicates}" Margin="0,8" />
+                        <CheckBox Content="Explicitly include simulated test data for isolated analysis" IsChecked="{Binding IncludeManagerSimulatedData}" Margin="0,4" />
+                        <TextBlock Text="Simulated findings remain labelled and cannot establish genuine empirical support." TextWrapping="Wrap" />
+                        <TextBlock Text="Statistical methods, variables, missing-data handling and assumption checks remain available in the advanced workspace." TextWrapping="Wrap" Margin="0,8,0,0" />
+                        <Button Content="Advanced analysis and comparisons" Command="{Binding OpenManagerAdvancedAnalysisCommand}" Style="{StaticResource Button.Secondary}" Margin="0,10,0,0" HorizontalAlignment="Left" />
+                    </StackPanel>
+                </Expander>
+                <Button Content="Analyse Questionnaire" Command="{Binding AnalyseManagedQuestionnaireCommand}" Style="{StaticResource Button.Primary}" HorizontalAlignment="Left" />
+                <TextBlock Text="{Binding ManagerAnalysisStatus}" TextWrapping="Wrap" Margin="0,10" />
+                <ItemsControl ItemsSource="{Binding ManagerAnalysisResults}">
+                    <ItemsControl.ItemTemplate><DataTemplate>
+                        <Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,10"><StackPanel>
+                            <TextBlock Text="{Binding VariableSummaryTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding MethodDisplayName}" TextWrapping="Wrap" />
+                            <WrapPanel><TextBlock Margin="0,4,14,4"><Run Text="Valid observations: " /><Run Text="{Binding ValidCount, Mode=OneWay}" /></TextBlock><TextBlock Margin="0,4,14,4"><Run Text="Missing: " /><Run Text="{Binding MissingCount, Mode=OneWay}" /></TextBlock></WrapPanel>
+                            <TextBlock Text="{Binding ErrorMessage}" TextWrapping="Wrap" />
+                            <Button Content="Review, save or export this result" Command="{Binding DataContext.ReviewManagerCalculatedResultCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,6,0,0" />
+                        </StackPanel></Border>
+                    </DataTemplate></ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
+        <Border Style="{StaticResource Card}" Margin="0,0,0,16" Visibility="{Binding IsManagerFindings, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel>
+                <TextBlock Text="Research Findings" Style="{StaticResource Text.CardTitle}" />
+                <TextBlock Text="Saved results for the selected questionnaire. Review source freshness, limitations and approval before report use. No result is created by publishing or importing responses." TextWrapping="Wrap" Margin="0,8,0,12" />
+                <ItemsControl ItemsSource="{Binding ManagerFindingGroups}">
+                    <ItemsControl.ItemTemplate><DataTemplate>
+                        <Expander Margin="0,0,0,10">
+                            <Expander.Header><TextBlock><Run Text="{Binding Title, Mode=OneWay}" /><Run Text=" (" /><Run Text="{Binding Findings.Count, Mode=OneWay}" /><Run Text=")" /></TextBlock></Expander.Header>
+                            <StackPanel Margin="0,8,0,0">
+                                <TextBlock Text="{Binding EmptyMessage}" TextWrapping="Wrap" Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}" />
+                                <ItemsControl ItemsSource="{Binding Findings}"><ItemsControl.ItemTemplate><DataTemplate><Border Style="{StaticResource Panel.Inset}" Margin="0,0,0,8"><StackPanel>
+                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding StatusLabel}" TextWrapping="Wrap" Margin="0,4" />
+                                    <TextBlock Text="SIMULATED TEST DATA — NOT FOR EMPIRICAL SUBMISSION" FontWeight="Bold" TextWrapping="Wrap" Visibility="{Binding IsSimulated, Converter={StaticResource BoolToVisibility}}" />
+                                    <Button Content="Review Results / Export Results" Command="{Binding DataContext.ReviewManagerFindingCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" />
+                                </StackPanel></Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                            </StackPanel>
+                        </Expander>
+                    </DataTemplate></ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+        <Border Style="{StaticResource Card.Compact}" Margin="0,0,0,14" Visibility="{Binding IsManagerAdvanced, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel><TextBlock Text="Advanced Tools" Style="{StaticResource Text.CardTitle}" /><TextBlock Text="Detailed mapping, classification corrections, the alignment matrix and evidence review remain available below. Changes require the existing academic review and authorization." TextWrapping="Wrap" Margin="0,8" /><Button Content="Open advanced statistical analysis and comparisons" Command="{Binding OpenManagerAdvancedAnalysisCommand}" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" /></StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>

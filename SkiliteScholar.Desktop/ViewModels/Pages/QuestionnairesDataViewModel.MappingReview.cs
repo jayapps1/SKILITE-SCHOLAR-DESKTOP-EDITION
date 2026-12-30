@@ -11,13 +11,36 @@ namespace SkiliteScholar.Desktop.ViewModels.Pages;
 public sealed partial class QuestionnaireMappingReviewRow : ObservableObject
 {
     public required QuestionnaireMappingSuggestionDto Suggestion { get; init; }
+    public string FieldRoleLabel => QuestionnairePresentationLabels.Role(Suggestion.FieldRole);
+    public string StatusLabel => QuestionnairePresentationLabels.Mapping(Suggestion.Status);
     [ObservableProperty] public partial bool IsSelected { get; set; }
 }
 
 public sealed partial class QuestionnairesDataViewModel
 {
+    /// <summary>Loading persisted records must not generate suggestions merely to make the table visible.</summary>
+    private void PopulateSavedMappingRows(QuestionnaireDetailDto detail, bool instrumentChanged)
+    {
+        SelectedReviewRow = null;
+        if (instrumentChanged) { MappingSearch = ""; OnlyUnmapped = false; OnlyRequiresReview = false; }
+        MappingReviewRows.Clear();
+        foreach (var q in detail.Questions.OrderBy(q => q.DisplayOrder))
+        {
+            var objectives = q.Mappings.Where(m => m.ResearchObjectiveId.HasValue).Select(m => m.ResearchObjectiveId!.Value).Distinct().ToArray();
+            var researchQuestions = q.Mappings.Where(m => m.ResearchQuestionId.HasValue).Select(m => m.ResearchQuestionId!.Value).Distinct().ToArray();
+            var section = q.Mappings.FirstOrDefault(m => m.TemplateSectionId.HasValue)?.TemplateSectionId;
+            MappingReviewRows.Add(new() { Suggestion = new(q.Id, q.DisplayQuestion, q.FieldRole, objectives, researchQuestions, section,
+                q.MappingConfidence, "Saved relationship state; suggestions have not been regenerated.", q.MappingStatus, "", detail.DatasetRevision,
+                string.Join("; ", objectives.Select(id => AvailableObjectives.FirstOrDefault(o => o.Id == id)?.Label ?? "Linked objective unavailable; review relationship")),
+                string.Join("; ", researchQuestions.Select(id => AvailableResearchQuestions.FirstOrDefault(o => o.Id == id)?.Label ?? "Linked research question unavailable; review relationship")),
+                section.HasValue ? AvailableTemplateSections.FirstOrDefault(s => s.SectionId == section)?.Label ?? "Linked report section unavailable" : null) });
+        }
+        RefreshMappingFilter();
+    }
     public ObservableCollection<QuestionnaireMappingReviewRow> MappingReviewRows { get; } = [];
     public ICollectionView MappingReviewView => CollectionViewSource.GetDefaultView(MappingReviewRows);
+    public string MappingFilterSummary => $"Showing {MappingReviewView.Cast<object>().Count()} of {MappingReviewRows.Count} saved fields. "
+        + (MappingReviewRows.Count > 0 && MappingReviewView.IsEmpty ? "No fields match these filters; clear filters to view saved records." : "Loading this table does not generate or approve mappings.");
     public IReadOnlyList<QuestionnaireFieldRole> FieldRoles { get; } = Enum.GetValues<QuestionnaireFieldRole>();
     [ObservableProperty] public partial QuestionnaireMappingReviewRow? SelectedReviewRow { get; set; }
     [ObservableProperty] public partial QuestionnaireFieldRole CorrectedFieldRole { get; set; }
@@ -45,7 +68,10 @@ public sealed partial class QuestionnairesDataViewModel
             && (!OnlyUnmapped || row.Suggestion.Status == QuestionnaireMappingStatus.Unmapped)
             && (!OnlyRequiresReview || row.Suggestion.Status == QuestionnaireMappingStatus.RequiresReview);
         MappingReviewView.Refresh();
+        if (SelectedReviewRow is { } selected && !MappingReviewView.Contains(selected)) SelectedReviewRow = null;
+        OnPropertyChanged(nameof(MappingFilterSummary));
     }
+    [RelayCommand] private void ClearMappingFilters() { MappingSearch = ""; OnlyUnmapped = false; OnlyRequiresReview = false; RefreshMappingFilter(); }
     [RelayCommand]
     private async Task AutoMapQuestionnaireAsync()
     {
@@ -61,6 +87,7 @@ public sealed partial class QuestionnairesDataViewModel
             MappingReviewRows.Clear(); foreach (var row in rows) MappingReviewRows.Add(new() { Suggestion = row });
             RefreshMappingFilter();
         }, "Preparing local mapping suggestions…", "Could not suggest mappings.", _logger);
+        await RefreshQuestionnaireManagerAsync();
     }
     [RelayCommand] private Task ApproveSelectedMappingsAsync() => ReviewMappingsAsync(MappingReviewAction.Approve, false);
     [RelayCommand] private Task ApproveHighConfidenceMappingsAsync() => ReviewMappingsAsync(MappingReviewAction.Approve, true);
