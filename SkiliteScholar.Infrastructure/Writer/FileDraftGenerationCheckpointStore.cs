@@ -29,6 +29,7 @@ public sealed class FileDraftGenerationCheckpointStore(
         }
 
         var activeResearcherId = EnsureAuthenticatedResearcherId();
+        var activeSession = currentUser.ActiveSessionId;
         if (checkpoint.ResearcherId != Guid.Empty && checkpoint.ResearcherId != activeResearcherId)
         {
             throw new UnauthorizedAccessException("Cannot persist draft checkpoint belonging to a different researcher profile.");
@@ -45,6 +46,8 @@ public sealed class FileDraftGenerationCheckpointStore(
 
         var json = JsonSerializer.Serialize(scopedCheckpoint, JsonOpts);
         await File.WriteAllTextAsync(tempPath, json, cancellationToken).ConfigureAwait(false);
+        try { EnsureSameSession(activeResearcherId, activeSession); }
+        catch { File.Delete(tempPath); throw; }
         File.Move(tempPath, targetPath, overwrite: true);
     }
 
@@ -55,6 +58,7 @@ public sealed class FileDraftGenerationCheckpointStore(
     {
         var activeResearcherId = TryGetAuthenticatedResearcherId();
         if (!activeResearcherId.HasValue) return null;
+        var activeSession = currentUser.ActiveSessionId;
 
         var path = GetCheckpointPath(activeResearcherId.Value, workspaceId, sectionId);
         if (!File.Exists(path)) return null;
@@ -62,6 +66,7 @@ public sealed class FileDraftGenerationCheckpointStore(
         try
         {
             var json = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
+            EnsureSameSession(activeResearcherId.Value, activeSession);
             var dto = JsonSerializer.Deserialize<DraftGenerationCheckpointDto>(json, JsonOpts);
             if (dto is null || dto.WorkspaceId != workspaceId || dto.SectionId != sectionId)
             {
@@ -73,6 +78,8 @@ public sealed class FileDraftGenerationCheckpointStore(
             }
             return dto;
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (UnauthorizedAccessException) { throw; }
         catch
         {
             return null;
@@ -85,6 +92,7 @@ public sealed class FileDraftGenerationCheckpointStore(
     {
         var activeResearcherId = TryGetAuthenticatedResearcherId();
         if (!activeResearcherId.HasValue) return [];
+        var activeSession = currentUser.ActiveSessionId;
 
         var dir = GetCheckpointDir(activeResearcherId.Value, workspaceId);
         if (!Directory.Exists(dir)) return [];
@@ -95,6 +103,7 @@ public sealed class FileDraftGenerationCheckpointStore(
             try
             {
                 var json = await File.ReadAllTextAsync(file, cancellationToken).ConfigureAwait(false);
+                EnsureSameSession(activeResearcherId.Value, activeSession);
                 var dto = JsonSerializer.Deserialize<DraftGenerationCheckpointDto>(json, JsonOpts);
                 if (dto is not null
                     && dto.WorkspaceId == workspaceId
@@ -103,12 +112,15 @@ public sealed class FileDraftGenerationCheckpointStore(
                     results.Add(dto);
                 }
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+            catch (UnauthorizedAccessException) { throw; }
             catch
             {
                 // Ignore corrupted checkpoint files safely
             }
         }
 
+        EnsureSameSession(activeResearcherId.Value, activeSession);
         return results.OrderByDescending(c => c.LastUpdatedUtc).ToList();
     }
 
@@ -134,6 +146,12 @@ public sealed class FileDraftGenerationCheckpointStore(
             throw new UnauthorizedAccessException("An authenticated, unlocked researcher session is required to persist draft checkpoints.");
         }
         return id.Value;
+    }
+
+    private void EnsureSameSession(Guid owner, Guid? session)
+    {
+        if (TryGetAuthenticatedResearcherId() != owner || currentUser.ActiveSessionId != session)
+            throw new UnauthorizedAccessException("The researcher session changed while recovery data was loading or saving.");
     }
 
     private Guid? TryGetAuthenticatedResearcherId()

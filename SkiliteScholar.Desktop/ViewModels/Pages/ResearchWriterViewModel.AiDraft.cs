@@ -102,6 +102,13 @@ public sealed partial class ResearchWriterViewModel
     [ObservableProperty] public partial bool RequireCitationsInDraft { get; set; } = true;
     [ObservableProperty] public partial bool AuthorizeExternalTransmission { get; set; } = true;
     [ObservableProperty] public partial bool AutoContinueOnOutputLimit { get; set; }
+    [ObservableProperty] public partial int MaxAutomaticContinuations { get; set; } = 2;
+    [ObservableProperty] public partial int CumulativeOutputTokenBudget { get; set; } = 12000;
+    private Guid? _writingDefaultsWorkspace;
+    partial void OnMaxAutomaticContinuationsChanged(int value)
+    {
+        if (value is < 0 or > 3) MaxAutomaticContinuations = Math.Clamp(value, 0, 3);
+    }
     [ObservableProperty] public partial string TemporaryDraftInstructions { get; set; } = string.Empty;
     [ObservableProperty] public partial string? SelectedQuickCommand { get; set; }
     [ObservableProperty] public partial AiProviderProfileDto? SelectedProviderProfile { get; set; }
@@ -200,11 +207,16 @@ public sealed partial class ResearchWriterViewModel
     private async Task PreviewEvidenceBeforeSendAsync()
     {
         if (!CanUseSavedAiDrafts || _workspaceContext.Current is null || !SelectedSectionId.HasValue) return;
+        var owner = _currentUser.ResearcherId; var session = _currentUser.ActiveSessionId;
+        var workspace = _workspaceContext.Current.Id; var section = SelectedSectionId;
+        bool IsCurrent() => _workspaceContext.Current?.Id == workspace && SelectedSectionId == section
+            && _currentUser.ResearcherId == owner && _currentUser.ActiveSessionId == session && !_currentUser.IsLocked;
         try
         {
             AiDraftStatusMessage = "Retrieving supporting evidence…";
             var req = BuildCurrentAiDraftRequest(SectionDraftAction.GeneratePreview);
             var evidence = await _sectionAiDraftService.PreviewRetrievedEvidenceAsync(req);
+            if (!IsCurrent()) return;
             PreviewedEvidence.Clear();
             foreach (var e in evidence) PreviewedEvidence.Add(e);
             AiDraftStatusMessage = evidence.Count > 0
@@ -213,7 +225,7 @@ public sealed partial class ResearchWriterViewModel
         }
         catch (Exception ex)
         {
-            AiDraftStatusMessage = ex.Message;
+            if (IsCurrent()) AiDraftStatusMessage = ex.Message;
         }
     }
 
@@ -221,9 +233,13 @@ public sealed partial class ResearchWriterViewModel
     private async Task RunAiDraftActionAsync()
     {
         if (!CanUseSavedAiDrafts || IsReadOnly || _workspaceContext.Current is null || !SelectedSectionId.HasValue) return;
+        var owner = _currentUser.ResearcherId; var session = _currentUser.ActiveSessionId;
+        var workspace = _workspaceContext.Current.Id; var section = SelectedSectionId;
+        bool IsCurrent() => _workspaceContext.Current?.Id == workspace && SelectedSectionId == section
+            && _currentUser.ResearcherId == owner && _currentUser.ActiveSessionId == session && !_currentUser.IsLocked;
 
         await FlushPendingSaveAsync();
-        if (HasUnsavedChanges) return;
+        if (!IsCurrent() || HasUnsavedChanges) return;
         CancelPendingAiDraft();
         _aiDraftCts = new CancellationTokenSource();
         var ct = _aiDraftCts.Token;
@@ -232,13 +248,13 @@ public sealed partial class ResearchWriterViewModel
         ShowCreditTopUpCta = false;
         AiDraftStatusMessage = SelectedDraftAction == SectionDraftAction.GenerateSubsections
             ? "Generating nested subsection drafts…"
-            : $"Generating {SelectedDraftAction} preview…";
+            : "Preparing research context and writing your section…";
 
         try
         {
             var req = BuildCurrentAiDraftRequest(SelectedDraftAction);
             var questionnairePolicy = await ResolveWriterQuestionnairePolicyAsync(req);
-            if (questionnairePolicy is null) return;
+            if (questionnairePolicy is null || !IsCurrent()) return;
             req = req with { IncludeApprovedQuestionnaireFindings = questionnairePolicy.Value };
             _lastAiDraftRequest = req;
             if (SelectedDraftAction == SectionDraftAction.GenerateSubsections)
@@ -246,10 +262,12 @@ public sealed partial class ResearchWriterViewModel
                 SubsectionResults.Clear();
                 var progress = new Progress<SubsectionDraftItemResult>(item =>
                 {
+                    if (!IsCurrent()) return;
                     SubsectionResults.Add(item);
                     AiDraftStatusMessage = $"Completed {SubsectionResults.Count}: {item.SectionHeading} ({(item.Succeeded ? "Ready" : "Failed")})";
                 });
                 var outcome = await _sectionAiDraftService.GenerateSubsectionsAsync(_workspaceContext.Current.Id, SelectedSectionId.Value, req, progress, ct);
+                if (!IsCurrent()) return;
                 AiDraftStatusMessage = outcome.WasCancelled
                     ? $"Cancelled — preserved {outcome.SucceededCount} completed subsection draft(s)."
                     : $"Generated {outcome.SucceededCount} subsection draft(s) ({outcome.FailedCount} failed).";
@@ -258,7 +276,7 @@ public sealed partial class ResearchWriterViewModel
 
             var preview = await _sectionAiDraftService.GenerateDraftPreviewAsync(req, ct);
             // Guard against stale AI responses arriving after the researcher switched sections or workspaces
-            if (_workspaceContext.Current?.Id != req.WorkspaceId || SelectedSectionId != req.SectionId)
+            if (!IsCurrent())
             {
                 return;
             }
@@ -283,16 +301,17 @@ public sealed partial class ResearchWriterViewModel
         }
         catch (OperationCanceledException)
         {
-            AiDraftStatusMessage = "AI draft generation cancelled.";
+            if (IsCurrent()) AiDraftStatusMessage = "AI draft generation cancelled.";
         }
         catch (Exception ex)
         {
+            if (!IsCurrent()) return;
             AiDraftStatusMessage = ex.Message;
             _notifications.ShowWarning("AI Draft failed", ex.Message);
         }
         finally
         {
-            IsGeneratingAiDraft = false;
+            if (IsCurrent()) IsGeneratingAiDraft = false;
         }
     }
 
@@ -340,6 +359,10 @@ public sealed partial class ResearchWriterViewModel
     private async Task ContinueAiDraftAsync()
     {
         if (!CanUseSavedAiDrafts || IsReadOnly || _workspaceContext.Current is null || !SelectedSectionId.HasValue || CurrentAiPreview is null) return;
+        var owner = _currentUser.ResearcherId; var session = _currentUser.ActiveSessionId;
+        var workspace = _workspaceContext.Current.Id; var section = SelectedSectionId;
+        bool IsCurrent() => _workspaceContext.Current?.Id == workspace && SelectedSectionId == section
+            && _currentUser.ResearcherId == owner && _currentUser.ActiveSessionId == session && !_currentUser.IsLocked;
 
         CancelPendingAiDraft();
         _aiDraftCts = new CancellationTokenSource();
@@ -350,7 +373,7 @@ public sealed partial class ResearchWriterViewModel
 
         try
         {
-            var baseReq = _lastAiDraftRequest ?? BuildCurrentAiDraftRequest(SectionDraftAction.GeneratePreview);
+            var baseReq = CurrentAiPreview.GenerationRequest ?? _lastAiDraftRequest ?? BuildCurrentAiDraftRequest(SectionDraftAction.GeneratePreview);
             var continued = await _sectionAiDraftService.ContinueDraftPreviewAsync(
                 new ContinueSectionDraftRequest(
                     _workspaceContext.Current.Id,
@@ -360,6 +383,8 @@ public sealed partial class ResearchWriterViewModel
                     string.IsNullOrWhiteSpace(TemporaryDraftInstructions) ? null : TemporaryDraftInstructions.Trim()),
                 ct);
 
+            if (!IsCurrent() || _workspaceContext.Current?.Id != continued.WorkspaceId || SelectedSectionId != continued.SectionId
+                || continued.OriginatingResearcherId != Guid.Empty && _currentUser.ResearcherId != continued.OriginatingResearcherId) return;
             DisplayPreview(continued);
             if (continued.LastContinuationMerge is { OverlapDetected: true } merge)
             {
@@ -368,16 +393,17 @@ public sealed partial class ResearchWriterViewModel
         }
         catch (OperationCanceledException)
         {
-            AiDraftStatusMessage = "Continuation cancelled. Your previous partial draft has been preserved.";
+            if (IsCurrent()) AiDraftStatusMessage = "Continuation cancelled. Your previous partial draft has been preserved.";
         }
         catch (Exception ex)
         {
+            if (!IsCurrent()) return;
             AiDraftStatusMessage = ex.Message;
             _notifications.ShowWarning("Continuation failed", ex.Message);
         }
         finally
         {
-            IsGeneratingAiDraft = false;
+            if (IsCurrent()) IsGeneratingAiDraft = false;
         }
     }
 
@@ -443,15 +469,17 @@ public sealed partial class ResearchWriterViewModel
             SelectedTextExcerpt: HasCapturedSelectedText ? CapturedSelectedText : null,
             VisualAttachments: BuildVisualAttachmentDtos(),
             AutoContinueOnOutputLimit: AutoContinueOnOutputLimit,
-            MaxAutoContinuationAttempts: 2,
+            MaxAutoContinuationAttempts: Math.Clamp(MaxAutomaticContinuations, 0, 3),
             VisualPreference: SelectedVisualPreference,
             ResearchComponentIntent: SelectedResearchComponentIntent.Value,
             ResearchComponentPurpose: SelectedResearchComponentPurpose.Value == ResearchComponentScope.Unconfirmed ? null : SelectedResearchComponentPurpose.Value,
-            ResearchGenerationOperationId: Guid.NewGuid());
+            ResearchGenerationOperationId: Guid.NewGuid(),
+            MaxCumulativeOutputTokens: CumulativeOutputTokenBudget);
     }
 
     private void DisplayPreview(SectionAiDraftPreviewDto preview)
     {
+        if (preview.OriginatingResearcherId != Guid.Empty && (_currentUser.ResearcherId != preview.OriginatingResearcherId || _currentUser.IsLocked)) return;
         ClearWriterResearchReview();
         CurrentAiPreview = preview;
         HasCurrentAiPreview = preview.Succeeded;
@@ -466,10 +494,11 @@ public sealed partial class ResearchWriterViewModel
             return;
         }
 
-        var creditsPart = preview.ManagedCreditsConsumed.HasValue ? $" · Credits: {preview.ManagedCreditsConsumed.Value:N0}" : string.Empty;
-        var contPart = preview.ContinuationAttemptsUsed > 0 ? $" · Continuations: {preview.ContinuationAttemptsUsed}" : string.Empty;
-        var statusPart = $" · Status: {preview.CompletionStatus}";
-        AiPreviewMetadataSummary = $"{preview.ModelUsed ?? "Model"} · {preview.WordCount:N0} words · {preview.InputTokens:N0}/{preview.OutputTokens:N0} tok · {preview.CostLabel}{creditsPart}{contPart}{statusPart}";
+        var creditsPart = preview.ManagedCreditsConsumed.HasValue ? $" · Estimated credits: {preview.ManagedCreditsConsumed.Value:N0}" : string.Empty;
+        var contPart = $" · This operation: {preview.CurrentOperationContinuationAttempts} continuation(s); total history: {preview.ContinuationAttemptsUsed}; automatic cap: {preview.GenerationRequest?.MaxAutoContinuationAttempts ?? 0}";
+        var statusPart = $" · {AcademicWritingPolicy.CompletionLabel(preview.CompletionStatus)}";
+        var measurement = preview.UsageMeasurementKind switch { SkiliteScholar.Domain.AI.AiUsageMeasurementKind.Measured => "provider-reported", SkiliteScholar.Domain.AI.AiUsageMeasurementKind.Estimated => "estimated", _ => "unavailable/partial history" };
+        AiPreviewMetadataSummary = $"{preview.ModelUsed ?? "Model"} · {preview.WordCount:N0} actual words · Input {preview.InputTokens:N0} / output {preview.OutputTokens:N0} tokens ({measurement}) · {preview.CostLabel}{creditsPart}{contPart}{statusPart}";
 
         ShowContinueWritingAction = preview.CanContinueWriting;
         HasIncompleteDraftBanner = preview.IsIncompleteOrTruncated;
@@ -498,9 +527,11 @@ public sealed partial class ResearchWriterViewModel
         HasAiPreviewWarnings = allWarnings.Count > 0;
         AiPreviewWarningsSummary = string.Join("\n• ", allWarnings);
         if (HasAiPreviewWarnings) AiPreviewWarningsSummary = "• " + AiPreviewWarningsSummary;
-        AiDraftStatusMessage = preview.IsIncompleteOrTruncated
+        AiDraftStatusMessage = preview.RecoveryDraftSaved == false
+            ? "Recovery save failed. Keep this preview open and save or copy it before closing."
+            : preview.ErrorMessage ?? (preview.IsIncompleteOrTruncated
             ? "Generation ended before this section was completed. Your existing draft has been preserved."
-            : "Preview ready — saving consumes 0 additional credits.";
+            : "Preview ready — review before applying. Saving consumes no additional AI credits.");
         PopulateStructuredDraftReviewFromPreview(preview);
     }
 
@@ -510,10 +541,17 @@ public sealed partial class ResearchWriterViewModel
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (IsReadOnly || _workspaceContext.Current is null || _isApplyingPreview) return;
+        var owner = _currentUser.ResearcherId; var session = _currentUser.ActiveSessionId;
+        var section = SelectedSectionId;
+        bool IsCurrent() => _workspaceContext.Current?.Id == preview.WorkspaceId && SelectedSectionId == section
+            && _currentUser.ResearcherId == owner && _currentUser.ActiveSessionId == session && !_currentUser.IsLocked
+            && (preview.OriginatingResearcherId == Guid.Empty || preview.OriginatingResearcherId == owner);
+        if (!IsCurrent()) return;
         _isApplyingPreview = true;
         try
         {
         await FlushPendingSaveAsync();
+        if (!IsCurrent()) return;
 
         var confirmedReplace = false;
         if (HasUnsavedChanges)
@@ -554,6 +592,7 @@ public sealed partial class ResearchWriterViewModel
         {
             // Consumes ZERO additional AI generation credits!
             cancellationToken.ThrowIfCancellationRequested();
+            if (!IsCurrent()) return;
             var updated = await _sectionAiDraftService.ApplyPreviewToSectionAsync(new ApplyDraftPreviewRequest(
                 preview.WorkspaceId,
                 preview.SectionId,
@@ -562,9 +601,11 @@ public sealed partial class ResearchWriterViewModel
                 ConfirmedReplaceOverwrite: confirmedReplace,
                 AlsoSaveToSavedDrafts: true,
                 ExplicitAcceptIncompleteDraft: explicitAcceptIncomplete,
+                OriginalSelectedTextToReplace: preview.GenerationRequest?.SelectedTextExcerpt,
                 CuratedBlocks: _pendingResearchApproval is null ? null : preview.StructuredContent.Blocks,
                 IdempotencyKey: preview.PreviewId,
                 ResearchComponentApproval: _pendingResearchApproval), cancellationToken);
+            if (!IsCurrent()) return;
             await RecordWriterResearchAcceptanceAsync(preview, _pendingResearchApproval);
 
             if (SelectedSectionId == updated.Id)

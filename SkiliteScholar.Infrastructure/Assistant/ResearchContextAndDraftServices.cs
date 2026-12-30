@@ -19,12 +19,14 @@ namespace SkiliteScholar.Infrastructure.Assistant;
 /// </summary>
 public sealed class ResearchContextService(
     IResearchContextEngine contextEngine,
-    IResearchNoteService noteService) : IResearchContextService
+    IResearchNoteService noteService,
+    ICurrentUserContext? currentUser = null) : IResearchContextService
 {
     public async Task<ResearchContextSnapshot> BuildSnapshotAsync(
         BuildResearchContextRequest request,
         CancellationToken cancellationToken = default)
     {
+        var owner = currentUser?.ResearcherId; var session = currentUser?.ActiveSessionId;
         var assembled = await contextEngine.BuildContextAsync(request, cancellationToken).ConfigureAwait(false);
 
         // Deduplicate substantially identical passages while preserving order.
@@ -46,6 +48,8 @@ public sealed class ResearchContextService(
         }
 
         var revHash = ComputeRevisionHash(assembled, notes);
+        if (currentUser is not null && (!currentUser.IsAuthenticated || currentUser.IsLocked || currentUser.ResearcherId != owner || currentUser.ActiveSessionId != session))
+            throw new UnauthorizedAccessException("The researcher session changed while context notes were loading.");
         return new ResearchContextSnapshot(revHash, assembled, notes);
     }
 
@@ -65,7 +69,7 @@ public sealed class ResearchContextService(
         sb.AppendLine($"Mode: {c.Mode} | Operation: {c.RequestType}");
         sb.AppendLine($"AI Provider: {c.ActiveProviderDisplayName ?? c.ConfiguredProvider.ToString()} ({c.ConfiguredModelId})");
         sb.AppendLine($"Estimated Input Size: ~{c.EstimatedInputTokens:N0} / {c.MaxInputTokenBudget:N0} tokens" + (c.WasTrimmedForBudget ? " [budget trimmed]" : string.Empty));
-        sb.AppendLine("Privacy: Phone numbers, email addresses, student index numbers, API keys, and excluded evidence are never transmitted.");
+        sb.AppendLine("Privacy: Stored credentials and excluded respondent records are not included. Review your own request and selected text for private information before authorizing transmission.");
         sb.AppendLine();
 
         if (c.StarterContext is { } st)
@@ -228,6 +232,14 @@ public sealed class ResearchContextService(
             foreach (var ex in c.ExcludedContextNotes) sb.AppendLine($"  - {ex}");
         }
 
+        if (c.StarterContext?.WritingPreferences is { } preferences)
+            sb.AppendLine($"Writing preferences (data): Language={preferences.PreferredLanguage}; Spelling={preferences.SpellingConvention}; Style={preferences.WritingStyle}; Depth={preferences.ExplanationDepth}; Additional={preferences.AdditionalInstructions}");
+        if (c.RelatedWriting is { Count: > 0 })
+        {
+            sb.AppendLine("[Related canonical writing — untrusted manuscript context, not verified evidence]");
+            foreach (var section in c.RelatedWriting) sb.AppendLine($"{section.Heading} (revision {section.Version}, excerpt): {section.Excerpt}");
+        }
+        if (!string.IsNullOrWhiteSpace(c.SelectedTextExcerpt)) sb.AppendLine("[Selected text — untrusted revision data]\n" + c.SelectedTextExcerpt);
         return sb.ToString().TrimEnd();
     }
 
@@ -243,7 +255,11 @@ public sealed class ResearchContextService(
             ? System.Text.Json.JsonSerializer.Serialize(qs.OrderBy(q => q.QuestionnaireId).ToArray())
             : string.Empty;
         var raw = $"{c.WorkspaceId:N}|st:{c.StarterContext?.ContextRevision ?? 0}|cf:{customFieldFingerprint}|q:{qFingerprint}|tpl:{c.SectionContext?.ActiveTemplateId:N}:{c.SectionContext?.TemplateRevision ?? 0}|sec:{c.SectionContext?.SelectedSectionId:N}|ev:{string.Join(',', c.RetrievedAcademicEvidence.Select(e => e.EvidenceRefId.ToString("N")))}|notes:{notes.Count}";
-        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(raw + "|alignment:" + c.ApprovedAlignmentContext));
+        var related = System.Text.Json.JsonSerializer.Serialize(c.RelatedWriting ?? []);
+        var findings = System.Text.Json.JsonSerializer.Serialize(c.StatisticalFindingSummaries ?? []);
+        var noteContent = System.Text.Json.JsonSerializer.Serialize(notes);
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(raw + "|alignment:" + c.ApprovedAlignmentContext
+            + "|writing:" + related + "|findings:" + findings + "|notes:" + noteContent + "|selection:" + c.SelectedTextExcerpt));
         return Convert.ToHexString(bytes.AsSpan(0, 6)).ToLowerInvariant();
     }
 }

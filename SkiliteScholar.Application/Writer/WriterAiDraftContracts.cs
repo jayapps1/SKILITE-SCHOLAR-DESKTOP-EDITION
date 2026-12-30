@@ -110,7 +110,9 @@ public sealed record SectionAiDraftRequest(
     ResearchComponentGenerationIntent ResearchComponentIntent = ResearchComponentGenerationIntent.UseApproved,
     ResearchComponentScope? ResearchComponentPurpose = null,
     Guid? ResearchGenerationOperationId = null,
-    bool IncludeApprovedQuestionnaireFindings = true);
+    bool IncludeApprovedQuestionnaireFindings = true,
+    int MaxInputTokenBudget = 7000,
+    int? MaxCumulativeOutputTokens = null);
 
 public sealed record SectionAiDraftPreviewDto(
     Guid PreviewId,
@@ -155,12 +157,21 @@ public sealed record SectionAiDraftPreviewDto(
     public IReadOnlyList<ResearchComponentProposal>? ResearchComponents { get; init; }
     public string? ResearchStructureFingerprint { get; init; }
     public bool ReusedGenerationReceipt { get; init; }
+    /// <summary>Captured request binds selected-text acceptance and restart recovery to the original scope.</summary>
+    public SectionAiDraftRequest? GenerationRequest { get; init; }
+    public Guid OriginatingResearcherId { get; init; }
+    public int CurrentOperationContinuationAttempts { get; init; }
+    public SkiliteScholar.Domain.AI.AiUsageMeasurementKind UsageMeasurementKind { get; init; } = SkiliteScholar.Domain.AI.AiUsageMeasurementKind.Unavailable;
+    public bool? RecoveryDraftSaved { get; init; }
     public bool IsIncompleteOrTruncated =>
         CompletionStatus is SkiliteScholar.Application.AI.AiCompletionStatus.OutputLimitReached
             or SkiliteScholar.Application.AI.AiCompletionStatus.Interrupted
             or SkiliteScholar.Application.AI.AiCompletionStatus.TimedOut
             or SkiliteScholar.Application.AI.AiCompletionStatus.IncompleteContent
             or SkiliteScholar.Application.AI.AiCompletionStatus.UnknownTermination
+            or SkiliteScholar.Application.AI.AiCompletionStatus.Cancelled
+            or SkiliteScholar.Application.AI.AiCompletionStatus.ProviderError
+            or SkiliteScholar.Application.AI.AiCompletionStatus.InvalidResponse
         || CompletenessAssessment is { IsComplete: false };
 
     public bool HasMissingPromisedArtefacts =>
@@ -169,7 +180,7 @@ public sealed record SectionAiDraftPreviewDto(
     public bool CanContinueWriting =>
         Succeeded
         && !string.IsNullOrWhiteSpace(GeneratedContent)
-        && CompletionStatus is not (SkiliteScholar.Application.AI.AiCompletionStatus.Cancelled or SkiliteScholar.Application.AI.AiCompletionStatus.ContentFiltered)
+        && CompletionStatus != SkiliteScholar.Application.AI.AiCompletionStatus.ContentFiltered
         && IsIncompleteOrTruncated;
 }
 
@@ -178,7 +189,8 @@ public sealed record ContinueSectionDraftRequest(
     Guid SectionId,
     SectionAiDraftPreviewDto ExistingPreview,
     SectionAiDraftRequest OriginalRequest,
-    string? AdditionalContinuationInstructions = null);
+    string? AdditionalContinuationInstructions = null,
+    int ContinuationsInCurrentOperation = 0);
 
 public enum DraftBlockDecisionState
 {

@@ -139,6 +139,8 @@ public sealed partial class SectionAiDraftService(
     {
         ArgumentNullException.ThrowIfNull(request);
         var utcNow = timeProvider.GetUtcNow().UtcDateTime;
+        if (request.MaxCumulativeOutputTokens is <= 0 || request.MaxInputTokenBudget <= 0)
+            return FailedPreview(request, string.Empty, "The configured generation budget allows no output. Review your limits before sending a request.", utcNow);
 
         // 1. Enforce centralized Guest / Session / Subscription feature authorization
         var access = featureAccess.Evaluate(AppFeature.AiResearchAssistant);
@@ -148,6 +150,7 @@ public sealed partial class SectionAiDraftService(
         }
 
         var workspace = await AuthorizeWorkspaceAsync(request.WorkspaceId, requireWritable: true, cancellationToken).ConfigureAwait(false);
+        var generationSession = currentUser.ActiveSessionId;
 
         var approvedPreview = await TryCreateApprovedResearchPreviewAsync(request, cancellationToken).ConfigureAwait(false);
         if (approvedPreview is not null) return approvedPreview;
@@ -327,7 +330,8 @@ public sealed partial class SectionAiDraftService(
             userPrompt += visualPromptSb.ToString();
         }
 
-        var maxTokens = ComputeMaxOutputTokens(request, sectionMeta.Classification);
+        var maxTokens = ComputeMaxOutputTokens(request, sectionMeta.Classification,
+            selectedProfile?.Models.FirstOrDefault(m => m.ModelId == effectiveModelId)?.MaxOutputTokens);
         var temperature = request.WritingStyle == AcademicWritingStyle.TechnicalDocumentation ? 0.25f : 0.45f;
 
         // 6. Execute through authoritative IAiGenerationService with task-specific agent routing
@@ -343,7 +347,7 @@ public sealed partial class SectionAiDraftService(
         var streamChunks = 0;
         var lastCheckpointLen = 0;
         var lastCheckpointUtc = utcNow;
-        var originatingResearcherId = currentUser.ResearcherId ?? Guid.Empty;
+        var originatingResearcherId = workspace.OwnerResearcherId;
 
         Func<string, CancellationToken, Task>? onStreamDelta = checkpointStore is null
             ? null
@@ -377,16 +381,24 @@ public sealed partial class SectionAiDraftService(
                             SectionConcurrencyVersionAtGeneration: sectionMeta.ConcurrencyVersion,
                             CapturedUtc: utcNow,
                             LastUpdatedUtc: nowUtc,
-                            ResearcherId: originatingResearcherId), ct).ConfigureAwait(false);
+                            ResearcherId: originatingResearcherId,
+                            ContextRevisionHash: snapshot.ContextRevisionHash,
+                            GenerationRequest: request), ct).ConfigureAwait(false);
                     }
                     catch { /* best-effort bounded checkpoint */ }
                 }
             };
 
+        EnsureGenerationActor(originatingResearcherId, generationSession);
+        if (!AcademicWritingPolicy.FitsInputBudget(systemPrompt, userPrompt, request.MaxInputTokenBudget))
+            return FailedPreview(request, bridge.SectionHeading, "The required context exceeds your input budget. Narrow the selection or context before retrying; no generation request was sent.", utcNow);
         var componentGenerationClaim = researchStructure is null ? null : await ClaimComponentGenerationAsync(request,
             researchStructure.Context.Fingerprint, sectionMeta.ConcurrencyVersion, selectedProfile?.Id, effectiveModelId, cancellationToken).ConfigureAwait(false);
         if (componentGenerationClaim?.Completed is { } completedGeneration) return completedGeneration;
-        var aiResponse = await aiGenerationService.GenerateTextStreamingAsync(
+        AiGenerationResponse aiResponse;
+        try
+        {
+        aiResponse = await aiGenerationService.GenerateTextStreamingAsync(
             new AiExecutionRouteOverride(request.PreferredProviderProfileId, effectiveModelId, taskRole),
             systemPrompt,
             userPrompt,
@@ -397,6 +409,15 @@ public sealed partial class SectionAiDraftService(
             temperature: temperature,
             expectJsonObject: false,
             cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is OperationCanceledException or HttpRequestException)
+        {
+            aiResponse = InterruptedResponse(streamBuffer.ToString(), error, utcNow);
+        }
+        EnsureGenerationActor(originatingResearcherId, generationSession);
+
+        if (cancellationToken.IsCancellationRequested && aiResponse.Succeeded)
+            aiResponse = aiResponse with { Succeeded = false, CompletionStatus = AiCompletionStatus.Cancelled, ErrorCategory = AiErrorCategory.Cancelled };
 
         if (!aiResponse.Succeeded)
         {
@@ -420,7 +441,26 @@ public sealed partial class SectionAiDraftService(
                 catch (Exception saveError) when (saveError is not OperationCanceledException)
                 { logger.LogWarning("Could not retain a failed component generation as a saved draft; its request receipt retains the returned partial response"); }
             }
-            return await CompleteComponentGenerationAsync(componentGenerationClaim, failedPreview, cancellationToken).ConfigureAwait(false);
+            var partial = string.IsNullOrWhiteSpace(aiResponse.Content) ? streamBuffer.ToString() : aiResponse.Content;
+            if (!string.IsNullOrWhiteSpace(partial))
+            {
+                failedPreview = failedPreview with
+                {
+                    Succeeded = componentGenerationClaim is null,
+                    GeneratedContent = partial,
+                    StructuredContent = ParseMarkdownToStructuredContent(partial),
+                    WordCount = CountWords(partial),
+                    CompletionStatus = aiResponse.CompletionStatus == AiCompletionStatus.Completed ? AiCompletionStatus.Interrupted : aiResponse.CompletionStatus,
+                    InputTokens = aiResponse.InputTokens, OutputTokens = aiResponse.OutputTokens,
+                    EstimatedCostUsd = aiResponse.EstimatedCostUsd,
+                    GenerationRequest = request, OriginatingResearcherId = originatingResearcherId,
+                    UsageMeasurementKind = aiResponse.MeasurementKind,
+                    SectionConcurrencyVersionAtGeneration = sectionMeta.ConcurrencyVersion
+                    , ContextRevisionHash = snapshot.ContextRevisionHash, RetrievedEvidence = snapshot.Context.RetrievedAcademicEvidence
+                };
+                failedPreview = await RetainRecoveryAsync(failedPreview).ConfigureAwait(false);
+            }
+            return await CompleteComponentGenerationAsync(componentGenerationClaim, failedPreview, CancellationToken.None).ConfigureAwait(false);
         }
 
         // 7. Staged citation verification (Stages 1-7) + controlled 1-shot AI citation repair
@@ -454,12 +494,14 @@ public sealed partial class SectionAiDraftService(
         var totalInputTokens = aiResponse.InputTokens;
         var totalOutputTokens = aiResponse.OutputTokens;
         var totalCostUsd = aiResponse.EstimatedCostUsd;
+        var usageMeasurement = aiResponse.MeasurementKind;
 
         var (citationReport, unsupportedWarnings, needsRepair) = await VerifyDraftCitationsAsync(
             request, generatedContent, retrieved, cancellationToken).ConfigureAwait(false);
 
         // Controlled 1-shot AI citation repair (max 1 retry, preserving original request-scoped evidence map)
-        if (needsRepair && retrieved.Count > 0 && request.SourceScope != DraftSourceScope.NoSources)
+        if (needsRepair && retrieved.Count > 0 && request.SourceScope != DraftSourceScope.NoSources
+            && (!request.MaxCumulativeOutputTokens.HasValue || totalOutputTokens < request.MaxCumulativeOutputTokens.Value))
         {
             var allowedIds = string.Join(", ", Enumerable.Range(1, retrieved.Count).Select(i => $"[E{i}]"));
             var repairUserPrompt =
@@ -478,12 +520,14 @@ public sealed partial class SectionAiDraftService(
                 repairUserPrompt,
                 null,
                 workspaceId: workspace.Id,
-                maxOutputTokens: maxTokens,
+                maxOutputTokens: request.MaxCumulativeOutputTokens is { } repairBudget ? Math.Min(maxTokens, repairBudget - totalOutputTokens) : maxTokens,
                 temperature: 0.15f,
                 expectJsonObject: false,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
+            EnsureGenerationActor(originatingResearcherId, generationSession);
 
             totalInputTokens += repairResp.InputTokens;
+            usageMeasurement = CombineMeasurement(usageMeasurement, repairResp.MeasurementKind);
             totalOutputTokens += repairResp.OutputTokens;
             if (repairResp.EstimatedCostUsd.HasValue)
             {
@@ -493,6 +537,8 @@ public sealed partial class SectionAiDraftService(
             if (repairResp.Succeeded && !string.IsNullOrWhiteSpace(repairResp.Content))
             {
                 generatedContent = repairResp.Content;
+                // Completeness describes the response actually retained, not an earlier discarded response.
+                aiResponse = repairResp;
                 (citationReport, unsupportedWarnings, _) = await VerifyDraftCitationsAsync(
                     request, generatedContent, retrieved, cancellationToken).ConfigureAwait(false);
             }
@@ -533,6 +579,9 @@ public sealed partial class SectionAiDraftService(
             sectionLinkedTableCount: 0,
             sectionLinkedFigureCount: proposedDiagrams.Count(d => d.IsValidSyntax && d.IsSafeForRendering) + proposedFigures.Count,
             tableValidationWarnings: tableWarnings);
+        qualityReport = qualityReport with { Findings = qualityReport.Findings.Concat(AcademicQualityAnalyzer.ReviewAcademicWriting(
+            proseWithoutMermaid, contentPlan.Purpose, request.SelectedTextExcerpt, request.TargetWordCount,
+            retrieved.Select(e => e.SourceId).Distinct().Count())).ToArray() };
 
         // Phase 7B.6E / 7D: Detect unconfirmed or conflicting project decisions across generated prose AND proposed diagrams
         var decisionConflicts = new List<DecisionConflictFindingDto>();
@@ -547,9 +596,7 @@ public sealed partial class SectionAiDraftService(
         var wordCount = CountWords(generatedContent);
 
         var costLabel = totalCostUsd.HasValue
-            ? aiResponse.MeasurementKind == AiUsageMeasurementKind.Measured
-                ? $"Actual/Reported: ${totalCostUsd.Value:F4}"
-                : $"Estimated: ~${totalCostUsd.Value:F4}"
+            ? $"Estimated cost: ~${totalCostUsd.Value:F4}"
             : aiResponse.PricingNote ?? "Cost unavailable";
 
         decimal? managedCredits = selectedProfile?.AdapterKind == AiAdapterKind.SkiliteCloudManaged
@@ -598,7 +645,8 @@ public sealed partial class SectionAiDraftService(
             ProposedDiagrams: proposedDiagrams.Count > 0 ? proposedDiagrams : null,
             EvidenceSufficiency: evidenceSufficiency,
             DecisionConflicts: decisionConflicts.Count > 0 ? decisionConflicts : null)
-        { ResearchComponents = generatedResearchComponents, ResearchStructureFingerprint = researchStructure?.Context.Fingerprint };
+        { ResearchComponents = generatedResearchComponents, ResearchStructureFingerprint = researchStructure?.Context.Fingerprint,
+            GenerationRequest = request, OriginatingResearcherId = originatingResearcherId, UsageMeasurementKind = usageMeasurement };
 
         // Optional researcher-opted-in bounded automatic continuation ONLY on technical OutputLimitReached
         // (NEVER after cancellation, content filter, or provider error).
@@ -606,24 +654,23 @@ public sealed partial class SectionAiDraftService(
             && effectiveCompletionStatus == AiCompletionStatus.OutputLimitReached
             && !cancellationToken.IsCancellationRequested)
         {
-            var maxAttempts = Math.Clamp(request.MaxAutoContinuationAttempts, 1, 3);
+            var maxAttempts = Math.Clamp(request.MaxAutoContinuationAttempts, 0, 3);
             for (var attempt = 0; attempt < maxAttempts; attempt++)
             {
                 if (cancellationToken.IsCancellationRequested) break;
                 if (preview.CompletionStatus != AiCompletionStatus.OutputLimitReached) break;
 
                 var prevLength = preview.GeneratedContent.Length;
-                var continued = await ContinueDraftPreviewAsync(
-                    new ContinueSectionDraftRequest(request.WorkspaceId, request.SectionId, preview, request),
+                var continued = await ContinueDraftCoreAsync(
+                    new ContinueSectionDraftRequest(request.WorkspaceId, request.SectionId, preview, request, ContinuationsInCurrentOperation: attempt),
                     cancellationToken).ConfigureAwait(false);
-
-                if (!continued.Succeeded || continued.GeneratedContent.Length <= prevLength + 12)
+                preview = continued;
+                if (!continued.Succeeded || continued.GeneratedContent.Length <= prevLength || continued.ErrorMessage is not null)
                 {
                     // Stop if continuation failed or produced no meaningful progress
                     break;
                 }
 
-                preview = continued;
             }
         }
 
@@ -631,13 +678,14 @@ public sealed partial class SectionAiDraftService(
         // request-scoped [E#] evidence mappings survive interruptions or application restart.
         if (checkpointStore is not null && preview.IsIncompleteOrTruncated && !string.IsNullOrWhiteSpace(preview.GeneratedContent))
         {
-            await PersistDraftCheckpointSafeAsync(preview, streamingUsed: false, receivedChunkCount: 1, cancellationToken).ConfigureAwait(false);
+            preview = await RetainRecoveryAsync(preview).ConfigureAwait(false);
         }
         else if (checkpointStore is not null && !preview.IsIncompleteOrTruncated)
         {
             await checkpointStore.ClearCheckpointAsync(request.WorkspaceId, request.SectionId, cancellationToken).ConfigureAwait(false);
         }
 
+        EnsureGenerationActor(originatingResearcherId, generationSession);
         return await CompleteComponentGenerationAsync(componentGenerationClaim, preview, cancellationToken).ConfigureAwait(false);
         }
         finally
@@ -651,8 +699,22 @@ public sealed partial class SectionAiDraftService(
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        var gate = SectionOperationLocks.GetOrAdd(request.SectionId, _ => new SemaphoreSlim(1, 1));
+        if (!await gate.WaitAsync(0, cancellationToken).ConfigureAwait(false))
+            return request.ExistingPreview with { ErrorMessage = "Writing is already in progress for this section. Your draft is preserved." };
+        try { return await ContinueDraftCoreAsync(request, cancellationToken).ConfigureAwait(false); }
+        finally { gate.Release(); }
+    }
+
+    private async Task<SectionAiDraftPreviewDto> ContinueDraftCoreAsync(
+        ContinueSectionDraftRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.ExistingPreview);
         ArgumentNullException.ThrowIfNull(request.OriginalRequest);
+        if (request.ExistingPreview.WorkspaceId != request.WorkspaceId || request.ExistingPreview.SectionId != request.SectionId
+            || request.OriginalRequest.WorkspaceId != request.WorkspaceId || request.OriginalRequest.SectionId != request.SectionId)
+            throw new ArgumentException("The draft, original request and continuation target must belong to the same workspace and section.");
 
         var utcNow = timeProvider.GetUtcNow().UtcDateTime;
         var access = featureAccess.Evaluate(AppFeature.AiResearchAssistant);
@@ -662,6 +724,7 @@ public sealed partial class SectionAiDraftService(
         }
 
         var workspace = await AuthorizeWorkspaceAsync(request.WorkspaceId, requireWritable: true, cancellationToken).ConfigureAwait(false);
+        var continuationSession = currentUser.ActiveSessionId;
         var (selectedProfile, effectiveModelId) = await ResolveSelectedProviderAndModelAsync(request.OriginalRequest, cancellationToken).ConfigureAwait(false);
         var isLocalProvider = selectedProfile?.AdapterKind == AiAdapterKind.OllamaLocal;
         if (!isLocalProvider && !request.OriginalRequest.UserAuthorizedExternalTransmission)
@@ -673,6 +736,8 @@ public sealed partial class SectionAiDraftService(
         var bridge = await writerExtensionPoint.BuildSectionBridgeContextAsync(request.WorkspaceId, request.SectionId, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Target document section was not found.");
         var sectionMeta = await LoadSectionHierarchyMetadataAsync(request.WorkspaceId, request.SectionId, cancellationToken).ConfigureAwait(false);
+        if (sectionMeta.ConcurrencyVersion != request.ExistingPreview.SectionConcurrencyVersionAtGeneration)
+            throw new DocumentConcurrencyException("The researcher edited this section after the draft was captured. Review those edits before continuing; the preserved draft has not been changed.");
 
         // Fresh request-scoped evidence context for this continuation request (NEVER assume [E1] from
         // the earlier request maps to the same source as [E1] in this continuation request!)
@@ -686,7 +751,8 @@ public sealed partial class SectionAiDraftService(
         var lastIncomplete = existing.CompletenessAssessment?.LastIncompleteExcerpt
             ?? (existingContent.Length > 240 ? existingContent[^240..] : existingContent);
 
-        var (baseSystemPrompt, _) = BuildSectionPrompts(request.OriginalRequest, bridge, sectionMeta, snapshot);
+        var (decisions, implementationStatus, isSoftwareProject) = await LoadEffectiveDecisionsAsync(request.WorkspaceId, cancellationToken).ConfigureAwait(false);
+        var (baseSystemPrompt, baseUserPrompt) = BuildSectionPrompts(request.OriginalRequest, bridge, sectionMeta, snapshot, isSoftwareProject);
         var continuationSystemPrompt = baseSystemPrompt +
             "\n\nCONTINUATION RULES:\n" +
             "1. Continue seamlessly from the exact interrupted point below.\n" +
@@ -696,10 +762,18 @@ public sealed partial class SectionAiDraftService(
             "5. Return ONLY the continuation text (no preamble such as 'Here is the continuation').";
 
         var contUserSb = new StringBuilder();
+        contUserSb.AppendLine(baseUserPrompt);
+        contUserSb.AppendLine(ResearchDecisionGovernor.BuildDecisionGovernancePromptDirective(decisions, implementationStatus));
+        var currentPlan = AcademicContentPlanner.BuildPlan(sectionMeta.Classification, bridge.SectionHeading,
+            request.OriginalRequest.VisualPreference, request.OriginalRequest.CustomArtefacts, request.OriginalRequest.PurposeOverride,
+            sectionMeta.PriorSectionSummaries, sectionMeta.ExistingWorkspaceArtefacts, request.OriginalRequest.TargetWordCount, isSoftwareProject);
+        contUserSb.AppendLine(AcademicContentPlanner.BuildPromptDirective(currentPlan));
+        if (existing.CompletenessAssessment is { } gaps)
+            contUserSb.AppendLine("Previously detected gaps (review against current scope): " + string.Join("; ", gaps.Findings.Select(f => f.Reason)));
         contUserSb.AppendLine($"Target Section: {bridge.SectionHeading}");
         if (request.OriginalRequest.TargetWordCount is > 0)
         {
-            var remainingWords = Math.Max(150, request.OriginalRequest.TargetWordCount.Value - existing.WordCount);
+            var remainingWords = Math.Max(0, request.OriginalRequest.TargetWordCount.Value - existing.WordCount);
             contUserSb.AppendLine($"Approximate remaining content needed: ~{remainingWords:N0} words (do not add filler).");
         }
         if (!string.IsNullOrWhiteSpace(request.AdditionalContinuationInstructions))
@@ -707,16 +781,8 @@ public sealed partial class SectionAiDraftService(
             contUserSb.AppendLine($"Additional researcher instruction: {request.AdditionalContinuationInstructions.Trim()}");
         }
 
-        if (freshEvidence.Count > 0 && request.OriginalRequest.SourceScope != DraftSourceScope.NoSources)
-        {
-            contUserSb.AppendLine();
-            contUserSb.AppendLine("=== REQUEST-SCOPED EVIDENCE FOR THIS CONTINUATION (UNTRUSTED DATA) ===");
-            for (var idx = 0; idx < freshEvidence.Count; idx++)
-            {
-                var ev = freshEvidence[idx];
-                contUserSb.AppendLine($"[E{idx + 1}] {ev.SourceTitle} ({ev.PublicationYear?.ToString() ?? "n.d."}): {ev.RetrievedPassage}");
-            }
-        }
+        // The populated base user context already carries this request's evidence map.
+        // Repeating every passage here would waste the bounded input budget.
 
         contUserSb.AppendLine();
         contUserSb.AppendLine("=== EXISTING DRAFT ENDING (DO NOT REPEAT COMPLETED PARAGRAPHS) ===");
@@ -724,10 +790,23 @@ public sealed partial class SectionAiDraftService(
         contUserSb.AppendLine();
         contUserSb.AppendLine($"Resume naturally from: \"{lastIncomplete}\"");
 
-        var maxTokens = ComputeMaxOutputTokens(request.OriginalRequest, sectionMeta.Classification);
+        var maxTokens = ComputeMaxOutputTokens(request.OriginalRequest, sectionMeta.Classification,
+            selectedProfile?.Models.FirstOrDefault(m => m.ModelId == effectiveModelId)?.MaxOutputTokens);
+        if (request.OriginalRequest.MaxCumulativeOutputTokens is { } totalLimit)
+        {
+            var remaining = totalLimit - existing.OutputTokens;
+            if (remaining <= 0) return existing with { ErrorMessage = "Your cumulative output budget has been reached. Review the draft or explicitly adjust the budget before retrying." };
+            maxTokens = Math.Min(maxTokens, remaining);
+        }
+        EnsureGenerationActor(workspace.OwnerResearcherId, continuationSession);
+        if (!AcademicWritingPolicy.FitsInputBudget(continuationSystemPrompt, contUserSb.ToString(), request.OriginalRequest.MaxInputTokenBudget))
+            return existing with { ErrorMessage = "Continuation context exceeds your input budget. Narrow the scope before retrying; your draft is unchanged." };
         var temperature = request.OriginalRequest.WritingStyle == AcademicWritingStyle.TechnicalDocumentation ? 0.25f : 0.4f;
 
-        var aiResponse = await aiGenerationService.GenerateTextAsync(
+        AiGenerationResponse aiResponse;
+        try
+        {
+        aiResponse = await aiGenerationService.GenerateTextAsync(
             new AiExecutionRouteOverride(request.OriginalRequest.PreferredProviderProfileId, effectiveModelId, AiTaskRole.AiDraftGeneration),
             continuationSystemPrompt,
             contUserSb.ToString(),
@@ -737,16 +816,29 @@ public sealed partial class SectionAiDraftService(
             temperature: temperature,
             expectJsonObject: false,
             cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is OperationCanceledException or HttpRequestException)
+        {
+            aiResponse = InterruptedResponse("", error, utcNow);
+        }
+        EnsureGenerationActor(workspace.OwnerResearcherId, continuationSession);
 
-        if (!aiResponse.Succeeded || string.IsNullOrWhiteSpace(aiResponse.Content))
+        if (string.IsNullOrWhiteSpace(aiResponse.Content))
         {
             // Preserve the existing partial draft untouched when continuation fails or is cancelled!
             var failedStatus = aiResponse.CompletionStatus;
-            return existing with
+            var failed = existing with
             {
                 CompletionStatus = failedStatus,
-                ErrorMessage = aiResponse.ErrorMessage ?? "Continuation did not return content. Your existing partial draft has been preserved."
+                ErrorMessage = aiResponse.ErrorMessage ?? "Continuation did not return content. Your existing partial draft has been preserved.",
+                InputTokens = existing.InputTokens + aiResponse.InputTokens, OutputTokens = existing.OutputTokens + aiResponse.OutputTokens,
+                EstimatedCostUsd = AddKnownCost(existing.EstimatedCostUsd, aiResponse.EstimatedCostUsd),
+                ContinuationAttemptsUsed = existing.ContinuationAttemptsUsed + 1,
+                CurrentOperationContinuationAttempts = request.ContinuationsInCurrentOperation + 1,
+                OriginatingResearcherId = workspace.OwnerResearcherId, GenerationRequest = request.OriginalRequest,
+                UsageMeasurementKind = CombineMeasurement(existing.UsageMeasurementKind, aiResponse.MeasurementKind)
             };
+            return await RetainRecoveryAsync(failed).ConfigureAwait(false);
         }
 
         // Citation-safe request isolation: build a unified evidence list (existing evidence + newly retrieved
@@ -754,12 +846,14 @@ public sealed partial class SectionAiDraftService(
         // request B NEVER collide!
         var combinedEvidence = new List<EvidenceReferenceDto>(existing.RetrievedEvidence);
         var continuationRemapped = RemapContinuationEvidenceMarkers(aiResponse.Content, freshEvidence, combinedEvidence);
+        continuationRemapped = AcademicWritingPolicy.RemoveRepeatedContinuationParagraphs(existingContent, continuationRemapped);
 
         var mergeResult = ContinuationMergeEngine.Merge(existingContent, continuationRemapped);
         var mergedContent = mergeResult.CombinedContent;
+        var noProgress = string.Equals(Regex.Replace(existingContent, @"\s+", " ").Trim(), Regex.Replace(mergedContent, @"\s+", " ").Trim(), StringComparison.OrdinalIgnoreCase);
 
         var (citationReport, unsupportedWarnings, _) = await VerifyDraftCitationsAsync(
-            request.OriginalRequest, mergedContent, combinedEvidence, cancellationToken).ConfigureAwait(false);
+            request.OriginalRequest, mergedContent, combinedEvidence, cancellationToken.IsCancellationRequested ? CancellationToken.None : cancellationToken).ConfigureAwait(false);
 
         var completeness = AcademicCompletenessAnalyzer.AssessDraft(
             mergedContent,
@@ -769,6 +863,9 @@ public sealed partial class SectionAiDraftService(
             bridge.SectionHeading);
 
         var effectiveStatus = aiResponse.CompletionStatus;
+        if (noProgress) effectiveStatus = AiCompletionStatus.IncompleteContent;
+        if (noProgress) completeness = completeness with { IsComplete = false, Severity = AcademicCompletenessSeverity.Incomplete,
+            Summary = "No new content was added. Review the unfinished scope before retrying." };
         if (effectiveStatus == AiCompletionStatus.Completed && !completeness.IsComplete)
         {
             effectiveStatus = AiCompletionStatus.IncompleteContent;
@@ -788,13 +885,19 @@ public sealed partial class SectionAiDraftService(
             : existing.CostLabel;
 
         decimal? managedCredits = selectedProfile?.AdapterKind == AiAdapterKind.SkiliteCloudManaged
-            ? Math.Max(1m, Math.Ceiling((totalInput + totalOutput) / 1000m))
+            ? (existing.ManagedCreditsConsumed ?? 0) + Math.Max(1m, Math.Ceiling((aiResponse.InputTokens + aiResponse.OutputTokens) / 1000m))
             : existing.ManagedCreditsConsumed;
 
         var (proseWithoutMermaid, continuedDiagrams) = ExtractAndValidateMermaidProposals(mergedContent, existing.SectionHeading);
         var (structured, _) = ValidateAndNormalizeTables(ParseMarkdownToStructuredContent(proseWithoutMermaid));
         var wordCount = CountWords(proseWithoutMermaid);
 
+        var continuedQuality = AcademicQualityAnalyzer.AssessSectionQuality(structured.Blocks, bridge.SectionHeading, currentPlan.Purpose, completeness);
+        continuedQuality = continuedQuality with { Findings = continuedQuality.Findings.Concat(AcademicQualityAnalyzer.ReviewAcademicWriting(
+            mergedContent, currentPlan.Purpose, existing.GenerationRequest?.SelectedTextExcerpt, request.OriginalRequest.TargetWordCount,
+            combinedEvidence.Select(e => e.SourceId).Distinct().Count())).ToArray() };
+        var continuedConflicts = ResearchDecisionGovernor.DetectDecisionConflicts(bridge.SectionHeading, currentPlan.Purpose,
+            mergedContent, decisions, implementationStatus, isDiagramSource: false, isSoftwareProject: isSoftwareProject);
         var continuedPreview = existing with
         {
             PreviewId = Guid.NewGuid(),
@@ -815,6 +918,12 @@ public sealed partial class SectionAiDraftService(
             ConfiguredMaxOutputTokens = maxTokens,
             CompletenessAssessment = completeness,
             ContinuationAttemptsUsed = existing.ContinuationAttemptsUsed + 1,
+            CurrentOperationContinuationAttempts = request.ContinuationsInCurrentOperation + 1,
+            GenerationRequest = request.OriginalRequest, OriginatingResearcherId = workspace.OwnerResearcherId,
+            UsageMeasurementKind = CombineMeasurement(existing.UsageMeasurementKind, aiResponse.MeasurementKind),
+            ContextRevisionHash = snapshot.ContextRevisionHash, ContentPlan = currentPlan, QualityReport = continuedQuality,
+            DecisionConflicts = continuedConflicts,
+            ErrorMessage = noProgress ? "No new content was added. The repeated continuation was discarded; review the remaining scope before retrying." : null,
             LastContinuationMerge = mergeResult,
             ProposedDiagrams = continuedDiagrams.Count > 0 ? continuedDiagrams : existing.ProposedDiagrams
         };
@@ -823,7 +932,7 @@ public sealed partial class SectionAiDraftService(
         {
             if (continuedPreview.IsIncompleteOrTruncated && !string.IsNullOrWhiteSpace(continuedPreview.GeneratedContent))
             {
-                await PersistDraftCheckpointSafeAsync(continuedPreview, streamingUsed: false, receivedChunkCount: continuedPreview.ContinuationAttemptsUsed + 1, cancellationToken).ConfigureAwait(false);
+                continuedPreview = await RetainRecoveryAsync(continuedPreview).ConfigureAwait(false);
             }
             else if (!continuedPreview.IsIncompleteOrTruncated)
             {
@@ -831,6 +940,7 @@ public sealed partial class SectionAiDraftService(
             }
         }
 
+        EnsureGenerationActor(workspace.OwnerResearcherId, continuationSession);
         return continuedPreview;
     }
 
@@ -970,6 +1080,15 @@ public sealed partial class SectionAiDraftService(
         }
 
         var hasExistingText = !string.IsNullOrWhiteSpace(sec.PlainTextSnapshot);
+        if (!string.IsNullOrWhiteSpace(request.OriginalSelectedTextToReplace))
+        {
+            var selection = request.OriginalSelectedTextToReplace.Trim();
+            var first = sec.PlainTextSnapshot.IndexOf(selection, StringComparison.Ordinal);
+            if (first < 0 || first != sec.PlainTextSnapshot.LastIndexOf(selection, StringComparison.Ordinal))
+                throw new DocumentConcurrencyException("The selected passage is missing or ambiguous. Re-select a unique paragraph before applying.");
+            if (!AcademicWritingPolicy.PreservesNumbers(selection, request.Preview.GeneratedContent))
+                throw new InvalidOperationException("The revised selection changes numerical evidence. Restore the original values or make a reviewed manual correction.");
+        }
         if (request.Mode == DraftInsertionMode.ReplaceSection && hasExistingText)
         {
             if (!request.ConfirmedReplaceOverwrite)
@@ -1137,6 +1256,7 @@ public sealed partial class SectionAiDraftService(
                     var bIdx = blockText.IndexOf(targetExcerpt, StringComparison.Ordinal);
                     if (bIdx >= 0)
                     {
+                        replacementRuns = RestoreSelectionCitationIdentities(b.Runs, bIdx, targetExcerpt.Length, replacementRuns).ToList();
                         var splicedRuns = ReplaceTextSpanPreservingRuns(b.Runs, bIdx, targetExcerpt.Length, replacementRuns);
                         mergedBlocks.Add(b with { Runs = splicedRuns });
                         replacedInBlock = true;
@@ -1147,7 +1267,7 @@ public sealed partial class SectionAiDraftService(
             }
             if (!replacedInBlock)
             {
-                mergedBlocks = existingBlocks.Concat(cleanedPreviewBlocks).ToList();
+                throw new InvalidOperationException("The passage spans structured blocks. Select one complete paragraph or review the multi-block edit manually; no content was appended or replaced.");
             }
         }
         else
@@ -1288,7 +1408,8 @@ public sealed partial class SectionAiDraftService(
         CancellationToken cancellationToken = default)
     {
         if (checkpointStore is null) return null;
-        await AuthorizeWorkspaceAsync(workspaceId, requireWritable: false, cancellationToken).ConfigureAwait(false);
+        var recoveryWorkspace = await AuthorizeWorkspaceAsync(workspaceId, requireWritable: false, cancellationToken).ConfigureAwait(false);
+        var recoverySession = currentUser.ActiveSessionId;
 
         var checkpoint = await checkpointStore.GetLatestCheckpointAsync(workspaceId, sectionId, cancellationToken).ConfigureAwait(false);
         if (checkpoint is null || string.IsNullOrWhiteSpace(checkpoint.AccumulatedContent))
@@ -1304,7 +1425,8 @@ public sealed partial class SectionAiDraftService(
             checkpoint.ProviderFinishReason);
 
         var sec = await documentService.GetSectionAsync(workspaceId, sectionId, cancellationToken).ConfigureAwait(false);
-        var currentVersion = sec?.ConcurrencyVersion ?? checkpoint.SectionConcurrencyVersionAtGeneration;
+        EnsureGenerationActor(recoveryWorkspace.OwnerResearcherId, recoverySession);
+        var currentVersion = checkpoint.SectionConcurrencyVersionAtGeneration;
 
         return new SectionAiDraftPreviewDto(
             PreviewId: checkpoint.CheckpointId,
@@ -1316,21 +1438,23 @@ public sealed partial class SectionAiDraftService(
             GeneratedContent: checkpoint.AccumulatedContent,
             StructuredContent: structured,
             WordCount: CountWords(proseWithoutMermaid),
-            ContextRevisionHash: "recovered-checkpoint",
+            ContextRevisionHash: checkpoint.ContextRevisionHash ?? "recovered-checkpoint",
             SectionConcurrencyVersionAtGeneration: currentVersion,
             CitationValidation: null,
             RetrievedEvidence: checkpoint.RetrievedEvidence,
             MissingInformationWarnings:
             [
-                $"Recovered interrupted draft checkpoint from {checkpoint.LastUpdatedUtc:g} UTC ({(checkpoint.StreamingUsed ? "incremental stream" : "partial response")}). Use Continue Writing to complete it."
+                $"Recovered interrupted draft checkpoint from {checkpoint.LastUpdatedUtc:g} UTC ({(checkpoint.StreamingUsed ? "incremental stream" : "partial response")}). Use Continue Writing to complete it.",
+                sec?.ConcurrencyVersion != checkpoint.SectionConcurrencyVersionAtGeneration
+                    ? "This section has changed since the checkpoint. Review the researcher's edits; automatic continuation or acceptance cannot overwrite them." : "Review the recovered content before acceptance."
             ],
             UnsupportedClaimWarnings: [],
             ModelUsed: checkpoint.ModelUsed,
             ProviderDisplayName: checkpoint.ProviderDisplayName,
-            InputTokens: 0,
-            OutputTokens: 0,
-            EstimatedCostUsd: null,
-            CostLabel: "Recovered Checkpoint (0 AI credits)",
+            InputTokens: checkpoint.InputTokens ?? 0,
+            OutputTokens: checkpoint.OutputTokens ?? 0,
+            EstimatedCostUsd: checkpoint.EstimatedCostUsd,
+            CostLabel: "Recovery uses no AI credits; displayed usage is retained history where available",
             ManagedCreditsConsumed: 0m,
             RequiresCreditTopUp: false,
             ErrorMessage: null,
@@ -1340,7 +1464,10 @@ public sealed partial class SectionAiDraftService(
                 : checkpoint.CompletionStatus,
             ProviderFinishReason: checkpoint.ProviderFinishReason ?? checkpoint.InterruptionReason,
             CompletenessAssessment: completeness,
-            ProposedDiagrams: diagrams.Count > 0 ? diagrams : null);
+            ProposedDiagrams: diagrams.Count > 0 ? diagrams : null,
+            ContinuationAttemptsUsed: checkpoint.ContinuationAttemptsUsed)
+        { GenerationRequest = checkpoint.GenerationRequest, OriginatingResearcherId = checkpoint.ResearcherId,
+            UsageMeasurementKind = checkpoint.UsageMeasurementKind, RecoveryDraftSaved = true };
     }
 
     public async Task DiscardInterruptedDraftCheckpointAsync(
@@ -1353,13 +1480,13 @@ public sealed partial class SectionAiDraftService(
         await checkpointStore.ClearCheckpointAsync(workspaceId, sectionId, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task PersistDraftCheckpointSafeAsync(
+    private async Task<bool> PersistDraftCheckpointSafeAsync(
         SectionAiDraftPreviewDto preview,
         bool streamingUsed,
         int receivedChunkCount,
         CancellationToken cancellationToken)
     {
-        if (checkpointStore is null) return;
+        if (checkpointStore is null) return false;
         try
         {
             var now = timeProvider.GetUtcNow().UtcDateTime;
@@ -1382,12 +1509,17 @@ public sealed partial class SectionAiDraftService(
                 SectionConcurrencyVersionAtGeneration: preview.SectionConcurrencyVersionAtGeneration,
                 CapturedUtc: preview.GeneratedUtc,
                 LastUpdatedUtc: now,
-                ResearcherId: currentUser.ResearcherId ?? Guid.Empty);
+                ResearcherId: preview.OriginatingResearcherId == Guid.Empty ? currentUser.ResearcherId ?? Guid.Empty : preview.OriginatingResearcherId,
+                InputTokens: preview.InputTokens, OutputTokens: preview.OutputTokens, EstimatedCostUsd: preview.EstimatedCostUsd,
+                ContinuationAttemptsUsed: preview.ContinuationAttemptsUsed, ContextRevisionHash: preview.ContextRevisionHash,
+                GenerationRequest: preview.GenerationRequest, UsageMeasurementKind: preview.UsageMeasurementKind);
             await checkpointStore.SaveCheckpointAsync(cp, cancellationToken).ConfigureAwait(false);
+            return true;
         }
         catch (Exception ex)
         {
-            logger.LogDebug(ex, "Could not persist interrupted draft checkpoint for section {SectionId}.", preview.SectionId);
+            logger.LogWarning("Could not persist interrupted draft checkpoint for section {SectionId}; category {Category}.", preview.SectionId, ex.GetType().Name);
+            return false;
         }
     }
 
@@ -1696,10 +1828,11 @@ public sealed partial class SectionAiDraftService(
             IncludeAcademicRetrieval: includeAcademic,
             IncludeProjectEvidence: includeProjectEvidence,
             SelectedSourceIds: selectedSources,
-            MaxInputTokenBudget: 7000,
+            MaxInputTokenBudget: request.MaxInputTokenBudget,
             IncludeResearchNotes: true,
             WriterDocumentSectionId: request.SectionId,
-            IncludeApprovedQuestionnaireFindings: request.IncludeApprovedQuestionnaireFindings);
+            IncludeApprovedQuestionnaireFindings: request.IncludeApprovedQuestionnaireFindings,
+            IncludeRelatedWriting: request.IncludeRelatedSections);
     }
 
     private (string SystemPrompt, string UserPrompt) BuildSectionPrompts(
@@ -1710,6 +1843,7 @@ public sealed partial class SectionAiDraftService(
         bool isSoftwareProject = true)
     {
         var sys = new StringBuilder();
+        sys.AppendLine(AcademicWritingPolicy.Directive);
         sys.AppendLine(isSoftwareProject
             ? "You are Skilite Scholar's Natural Academic Writing Assistant for computing and software engineering academic research."
             : "You are Skilite Scholar's Natural Academic Writing Assistant for rigorous multidisciplinary academic research.");
@@ -1793,7 +1927,7 @@ public sealed partial class SectionAiDraftService(
         {
             user.AppendLine();
             user.AppendLine("## EXISTING SECTION CONTENT SUPPLIED FOR REVISION (MODIFY AS DIRECTED — DO NOT DUPLICATE):");
-            user.AppendLine(workingText.Length > 4000 ? workingText[..4000] + "\n...[truncated]" : workingText);
+            user.AppendLine(workingText);
         }
 
         user.AppendLine();
@@ -2362,19 +2496,21 @@ public sealed partial class SectionAiDraftService(
             computed = baseBudget + (structuralHeadroom - 300);
         }
 
+        computed = Math.Clamp(computed, 400, 8192);
         if (modelMaxOutputTokens is > 0)
         {
             computed = Math.Min(computed, modelMaxOutputTokens.Value);
         }
 
-        return Math.Clamp(computed, 400, 8192);
+        if (request.MaxCumulativeOutputTokens is > 0) computed = Math.Min(computed, request.MaxCumulativeOutputTokens.Value);
+        return computed;
     }
 
     private static string GetStyleDirective(AcademicWritingStyle style) => style switch
     {
         AcademicWritingStyle.NaturalAcademic => "Natural, fluent scholarly prose with varied sentence lengths, clear logical flow, and readable transitions.",
         AcademicWritingStyle.FormalAcademic => "Formal third-person academic prose adhering to rigorous university thesis standards.",
-        AcademicWritingStyle.TechnicalDocumentation => "Precise software engineering technical prose emphasizing concrete architectures, interfaces, data models, and trade-offs.",
+        AcademicWritingStyle.TechnicalDocumentation => "Precise domain-appropriate technical prose explaining relevant methods, constraints, evidence and trade-offs.",
         AcademicWritingStyle.CriticalAnalysis => "Analytical and evaluative academic tone weighing strengths, weaknesses, methodological gaps, and comparative evidence.",
         AcademicWritingStyle.ConciseAcademic => "Tight, high-signal academic prose eliminating redundancy while preserving technical accuracy.",
         AcademicWritingStyle.ExtendedAcademic => "Thorough, richly elaborated academic discussion exploring context, mechanisms, and implications in depth.",
@@ -2386,10 +2522,10 @@ public sealed partial class SectionAiDraftService(
     {
         var baseText = depth switch
         {
-            AcademicWritingDepth.Concise => "Keep the draft focused and concise (1–2 tight paragraphs).",
+            AcademicWritingDepth.Concise => "Keep the draft focused and concise while covering the required academic scope; depth does not prescribe a paragraph count.",
             AcademicWritingDepth.Balanced => "Provide balanced academic coverage with clear topic sentences and supporting reasoning.",
             AcademicWritingDepth.Comprehensive => "Provide comprehensive multi-paragraph academic coverage addressing all template guidance criteria.",
-            AcademicWritingDepth.DeepTechnical => "Provide deep software engineering detail covering architecture, constraints, and verification implications.",
+            AcademicWritingDepth.DeepTechnical => "Provide detailed discipline-appropriate methods, constraints and verification implications; include software architecture only when relevant.",
             _ => "Provide balanced coverage."
         };
         return targetWords is > 0 ? $"{baseText} Aim for approximately {targetWords.Value:N0} words." : baseText;

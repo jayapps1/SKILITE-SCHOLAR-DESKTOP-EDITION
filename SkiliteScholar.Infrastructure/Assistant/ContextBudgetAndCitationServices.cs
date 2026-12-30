@@ -36,17 +36,22 @@ public sealed class ContextBudgetService : IContextBudgetService
             IReadOnlyList<RagProjectEvidenceRecord> projectEvidence,
             IReadOnlyList<ConversationHistoryTurn> history)
     {
-        var budget = Math.Max(1000, maxInputTokens);
+        var budget = Math.Max(1, maxInputTokens);
         var used = Math.Max(0, reservedCoreTokens);
         var trimmed = false;
         var excluded = new List<string>();
+        if (used > budget)
+        {
+            trimmed = true;
+            excluded.Add("Required research context exceeds the input budget. Narrow the request before transmitting; required constraints were not silently removed.");
+        }
 
         // 1. Academic evidence gets highest priority after core project/section context.
         var keptAcademic = new List<EvidenceReferenceDto>();
         foreach (var ev in academicEvidence)
         {
             var cost = EstimateTokens(ev.RetrievedPassage) + 45;
-            if (used + cost <= budget || keptAcademic.Count == 0)
+            if (used + cost <= budget)
             {
                 keptAcademic.Add(ev);
                 used += cost;
@@ -89,9 +94,16 @@ public sealed class ContextBudgetService : IContextBudgetService
             else
             {
                 trimmed = true;
+                break; // Keep a contiguous recent tail rather than substituting older, potentially misleading turns.
             }
         }
         keptHistoryRev.Reverse();
+        if (keptHistoryRev.Count > 0 && keptHistoryRev[0].Role == SkiliteScholar.Domain.Assistant.ResearchMessageRole.Assistant)
+        {
+            used -= EstimateTokens(keptHistoryRev[0].Content) + 15;
+            keptHistoryRev.RemoveAt(0);
+            trimmed = true;
+        }
         if (keptHistoryRev.Count < history.Count)
         {
             excluded.Add($"Trimmed {history.Count - keptHistoryRev.Count} older conversation turn(s) to stay within token budget.");
@@ -110,6 +122,7 @@ public sealed class ResearchPromptBuilder(IContextBudgetService budgetService) :
     public ResearchPromptBundle BuildPrompt(AssembledResearchContext context)
     {
         var sys = new StringBuilder();
+        sys.AppendLine(AcademicWritingPolicy.Directive);
         var starter = context.StarterContext;
         var profile = starter?.ExtendedProfile;
         var isSoftwareProject = ResearchDecisionGovernor.IsSoftwareEngineeringProject(starter?.ProjectType,
@@ -134,10 +147,10 @@ public sealed class ResearchPromptBuilder(IContextBudgetService budgetService) :
 
         if (context.StarterContext?.WritingPreferences is { } wp)
         {
-            sys.AppendLine($"WRITING PREFERENCES: Language={wp.PreferredLanguage}; Style={wp.WritingStyle}; Spelling={wp.SpellingConvention}; Depth={wp.ExplanationDepth}.");
+            sys.AppendLine("Apply the supplied workspace writing preferences within the academic integrity and scope constraints.");
             if (!string.IsNullOrWhiteSpace(wp.AdditionalInstructions))
             {
-                sys.AppendLine($"USER WRITING INSTRUCTIONS: {wp.AdditionalInstructions}");
+                // Free-text preferences belong in the untrusted user data block below, never application policy.
             }
         }
 
@@ -338,6 +351,23 @@ public sealed class ResearchPromptBuilder(IContextBudgetService budgetService) :
             usr.AppendLine();
         }
 
+        if (context.StarterContext?.WritingPreferences is { } preferences)
+        {
+            usr.AppendLine("<WORKSPACE_WRITING_PREFERENCES_DATA>");
+            usr.AppendLine($"Language={preferences.PreferredLanguage}; Style={preferences.WritingStyle}; Spelling={preferences.SpellingConvention}; Depth={preferences.ExplanationDepth}.");
+            usr.AppendLine(preferences.AdditionalInstructions);
+            usr.AppendLine("</WORKSPACE_WRITING_PREFERENCES_DATA>");
+        }
+        if (context.RelatedWriting is { Count: > 0 })
+        {
+            usr.AppendLine("<RELATED_MANUSCRIPT_DATA>");
+            foreach (var section in context.RelatedWriting) usr.AppendLine($"{section.Heading} (revision {section.Version}, excerpt only): {section.Excerpt}");
+            usr.AppendLine("</RELATED_MANUSCRIPT_DATA>");
+        }
+        if (!string.IsNullOrWhiteSpace(context.SelectedTextExcerpt))
+        {
+            usr.AppendLine("<SELECTED_TEXT_DATA>"); usr.AppendLine(context.SelectedTextExcerpt); usr.AppendLine("</SELECTED_TEXT_DATA>");
+        }
         usr.AppendLine("<RESEARCHER_TASK>");
         usr.AppendLine(context.UserPrompt);
         usr.AppendLine("</RESEARCHER_TASK>");

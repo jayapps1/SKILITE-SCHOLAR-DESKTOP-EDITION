@@ -217,6 +217,12 @@ public sealed class ResearchConversationAndGenerationService(
         }
 
         var (originatingResearcherId, _) = await EnsureAuthorizedAsync(request.WorkspaceId, requireEditable: true, cancellationToken).ConfigureAwait(false);
+        var originatingSession = currentUser.ActiveSessionId;
+        void CheckSession()
+        {
+            if (!currentUser.IsAuthenticated || currentUser.IsLocked || currentUser.ResearcherId != originatingResearcherId || currentUser.ActiveSessionId != originatingSession)
+                throw new UnauthorizedAccessException("The researcher session changed during this conversation request.");
+        }
 
         // Verify conversation ownership before assembling context or calling AI.
         await using (var checkCtx = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false))
@@ -249,7 +255,13 @@ public sealed class ResearchConversationAndGenerationService(
             SelectedSourceIds: request.SelectedSourceIds,
             SelectedProjectEvidenceIds: request.SelectedProjectEvidenceIds,
             ProviderProfileIdOverride: request.ProviderProfileIdOverride,
-            ModelIdOverride: request.ModelIdOverride), cancellationToken).ConfigureAwait(false);
+            ModelIdOverride: request.ModelIdOverride,
+            IncludeResearchNotes: request.IncludeResearchNotes,
+            IncludeApprovedQuestionnaireFindings: request.IncludeApprovedQuestionnaireFindings,
+            IncludeRelatedWriting: request.IncludeRelatedWriting,
+            SelectedTextExcerpt: request.SelectedTextExcerpt,
+            MaxInputTokenBudget: request.MaxInputTokenBudget), cancellationToken).ConfigureAwait(false);
+        CheckSession();
 
         if (!assembled.HasApiKeyConfigured)
         {
@@ -259,6 +271,9 @@ public sealed class ResearchConversationAndGenerationService(
 
         // 2. Build strictly delimited prompt bundle.
         var prompt = promptBuilder.BuildPrompt(assembled);
+        if (prompt.EstimatedTokens > request.MaxInputTokenBudget)
+            return new ResearchGenerationOutcome(false, null, null, assembled, null,
+                "Required context exceeds your input budget. Narrow the request or exclude optional context before sending; no generation call was made.");
 
         // 3. Persist the user message first.
         var utcNow = timeProvider.GetUtcNow().UtcDateTime;
@@ -267,7 +282,8 @@ public sealed class ResearchConversationAndGenerationService(
             Id = Guid.NewGuid(),
             ConversationId = request.ConversationId,
             Role = ResearchMessageRole.User,
-            Content = request.UserPrompt.Trim(),
+            Content = string.IsNullOrWhiteSpace(request.SelectedTextExcerpt) ? request.UserPrompt.Trim()
+                : request.UserPrompt.Trim() + "\n\nSelected passage (untrusted revision data):\n" + request.SelectedTextExcerpt,
             RequestType = request.RequestType,
             ContextMode = request.Mode,
             ResponseStatus = GenerationResponseStatus.Completed,
@@ -277,7 +293,7 @@ public sealed class ResearchConversationAndGenerationService(
 
         await using (var saveUserCtx = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false))
         {
-            var conv = await saveUserCtx.ResearchConversations.FirstAsync(c => c.Id == request.ConversationId, cancellationToken).ConfigureAwait(false);
+            var conv = await saveUserCtx.ResearchConversations.FirstAsync(c => c.Id == request.ConversationId && c.WorkspaceId == request.WorkspaceId && c.ResearcherId == originatingResearcherId, cancellationToken).ConfigureAwait(false);
             if (conv.Title == "New Research Conversation")
             {
                 conv.Title = Truncate(request.UserPrompt.Trim(), 80)!;
@@ -287,6 +303,7 @@ public sealed class ResearchConversationAndGenerationService(
             conv.UpdatedUtc = utcNow;
 
             saveUserCtx.ResearchMessages.Add(userMsg);
+            CheckSession();
             await saveUserCtx.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
 
@@ -307,6 +324,7 @@ public sealed class ResearchConversationAndGenerationService(
             ModelId: request.ModelIdOverride ?? assembled.ConfiguredModelId,
             TaskRole: resolvedTaskRole);
 
+        CheckSession();
         var aiResp = await aiGenerationService.GenerateTextAsync(
             routeOverride: routeOverride,
             systemInstruction: prompt.SystemPrompt,
@@ -318,7 +336,7 @@ public sealed class ResearchConversationAndGenerationService(
             cancellationToken: cancellationToken).ConfigureAwait(false);
 
         // Guard against stale response if researcher switched or locked mid-flight.
-        if (!currentUser.IsAuthenticated || currentUser.IsLocked || currentUser.ResearcherId != originatingResearcherId)
+        if (!currentUser.IsAuthenticated || currentUser.IsLocked || currentUser.ResearcherId != originatingResearcherId || currentUser.ActiveSessionId != originatingSession)
         {
             throw new UnauthorizedAccessException("Researcher session changed during generation; response discarded.");
         }
@@ -330,20 +348,22 @@ public sealed class ResearchConversationAndGenerationService(
                 Id = Guid.NewGuid(),
                 ConversationId = request.ConversationId,
                 Role = ResearchMessageRole.Assistant,
-                Content = aiResp.ErrorMessage ?? "AI generation did not complete.",
+                Content = !string.IsNullOrWhiteSpace(aiResp.Content) ? aiResp.Content : aiResp.ErrorMessage ?? "AI generation did not complete.",
                 RequestType = request.RequestType,
                 ContextMode = request.Mode,
-                ResponseStatus = aiResp.ErrorCategory == Domain.AI.AiErrorCategory.Cancelled
+                ResponseStatus = aiResp.ErrorCategory == Domain.AI.AiErrorCategory.Cancelled || !string.IsNullOrWhiteSpace(aiResp.Content)
                     ? GenerationResponseStatus.PartialOrCancelled
                     : GenerationResponseStatus.Failed,
                 ModelUsed = assembled.ConfiguredModelId,
                 DurationMs = aiResp.DurationMs,
+                InputTokens = aiResp.InputTokens, OutputTokens = aiResp.OutputTokens, EstimatedCostUsd = aiResp.EstimatedCostUsd,
                 CreatedUtc = timeProvider.GetUtcNow().UtcDateTime
             };
 
             await using var failCtx = await contextFactory.CreateDbContextAsync(CancellationToken.None).ConfigureAwait(false);
             failCtx.ResearchMessages.Add(failedMsg);
             await failCtx.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
+            CheckSession();
 
             return new ResearchGenerationOutcome(
                 false, MapMessage(userMsg, null, null, []), MapMessage(failedMsg, null, null, []), assembled, null, aiResp.ErrorMessage);
@@ -431,6 +451,7 @@ public sealed class ResearchConversationAndGenerationService(
             await saveRespCtx.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
         }
 
+        CheckSession();
         logger.LogInformation(
             "Generated grounded research response {MessageId} (mode: {Mode}, validCitations: {Valid}, rejectedCitations: {Rejected}) for workspace {WorkspaceId}",
             assistantMsg.Id, request.Mode, validation.ValidCitations.Count, validation.RejectedCitationIds.Count, request.WorkspaceId);

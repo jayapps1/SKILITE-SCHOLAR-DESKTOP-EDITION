@@ -22,7 +22,7 @@ namespace SkiliteScholar.Infrastructure.Assistant;
 /// combining Research Starter, Active Template section guidance, retrieved academic evidence,
 /// explicitly selected project evidence, and recent conversation history.
 /// </summary>
-public sealed class ResearchContextEngine(
+public sealed partial class ResearchContextEngine(
     IDbContextFactory<ScholarDbContext> contextFactory,
     ICurrentUserContext currentUser,
     IWorkspaceService workspaceService,
@@ -46,6 +46,12 @@ public sealed class ResearchContextEngine(
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (request.MaxInputTokenBudget <= 0)
+            throw new ArgumentOutOfRangeException(nameof(request), "The input budget must be positive.");
+        // Local preview callers may intentionally request an undersized budget to inspect exclusions.
+        // Avoid external retrieval for that case; actual generation rejects the final oversized prompt.
+        var requestTextFitsBudget = (long)budgetService.EstimateTokens(request.UserPrompt)
+            + budgetService.EstimateTokens(request.SelectedTextExcerpt) <= request.MaxInputTokenBudget;
         if (!currentUser.IsAuthenticated || currentUser.IsLocked || !currentUser.ResearcherId.HasValue)
         {
             throw new UnauthorizedAccessException("An authenticated, unlocked researcher session is required.");
@@ -61,6 +67,7 @@ public sealed class ResearchContextEngine(
             await ResolveGenerationReadinessAsync(request, cancellationToken).ConfigureAwait(false);
         var missingWarnings = new List<string>();
         var excludedNotes = new List<string>();
+        if (!requestTextFitsBudget) excludedNotes.Add("The request and selected text exceed the input budget. Academic retrieval was skipped; narrow the selection before generation.");
 
         // 1. Research Starter snapshot (PII-free, AI-eligible custom fields only).
         ResearchStarterContextSnapshot? starterSnapshot = null;
@@ -108,7 +115,7 @@ public sealed class ResearchContextEngine(
         var usedKeywordFallback = false;
         string? retrievalNotice = null;
 
-        if (request.IncludeAcademicRetrieval && !string.IsNullOrWhiteSpace(retrievalQuery))
+        if (request.IncludeAcademicRetrieval && requestTextFitsBudget && !string.IsNullOrWhiteSpace(retrievalQuery))
         {
             var retrievalResp = await retrievalService.RetrieveAsync(new RetrievalRequest(
                 WorkspaceId: request.WorkspaceId,
@@ -152,7 +159,7 @@ public sealed class ResearchContextEngine(
             var recent = await ctx.ResearchMessages
                 .AsNoTracking()
                 .Where(m => m.ConversationId == request.ConversationId.Value &&
-                            ctx.ResearchConversations.Any(c => c.Id == m.ConversationId && c.WorkspaceId == request.WorkspaceId))
+                            ctx.ResearchConversations.Any(c => c.Id == m.ConversationId && c.WorkspaceId == request.WorkspaceId && c.ResearcherId == researcherId))
                 .OrderByDescending(m => m.CreatedUtc)
                 .Take(8)
                 .ToListAsync(cancellationToken)
@@ -196,12 +203,17 @@ public sealed class ResearchContextEngine(
             excludedNotes.Add("Approved alignment plans omitted because they exceed this request's planning-context budget.");
             alignmentContext = null;
         }
+        var relatedWriting = request.IncludeRelatedWriting
+            ? await LoadRelatedWritingAsync(request, excludedNotes, cancellationToken).ConfigureAwait(false) : [];
+        if (!request.IncludeRelatedWriting) excludedNotes.Add("Related manuscript context excluded by user.");
         // 7. Apply deterministic token budget (reserving core prompt + starter + custom fields + section guidance).
-        var coreTokens = 450
+        var coreTokens = 950 + budgetService.EstimateTokens(SkiliteScholar.Application.Writer.AcademicWritingPolicy.Directive)
             + budgetService.EstimateTokens(request.UserPrompt)
             + (starterSnapshot is not null ? budgetService.EstimateTokens(starterSnapshot.ProjectDescription) + 250 + customFieldTokens : 0)
             + (sectionSnapshot is not null ? 250 : 0)
-            + budgetService.EstimateTokens(alignmentContext);
+            + budgetService.EstimateTokens(alignmentContext)
+            + budgetService.EstimateTokens(request.SelectedTextExcerpt)
+            + relatedWriting.Sum(s => budgetService.EstimateTokens(s.Excerpt) + 30);
 
         // 8. PII-free questionnaire, dataset & saved deterministic statistical findings (never raw respondent rows or PII).
         IReadOnlyList<QuestionnaireContextSummaryDto> questionnaireSummaries = [];
@@ -306,7 +318,9 @@ public sealed class ResearchContextEngine(
             DocumentType: wsDto.DocumentType,
             QuestionnaireContextSummaries: questionnaireSummaries,
             StatisticalFindingSummaries: statisticalSummaries,
-            ApprovedAlignmentContext: alignmentContext);
+            ApprovedAlignmentContext: alignmentContext,
+            RelatedWriting: relatedWriting,
+            SelectedTextExcerpt: request.SelectedTextExcerpt);
     }
 
     private async Task<(AiProviderKind Kind, string ModelId, bool IsReady, string ProviderName, string ModeLabel, string? ReadinessMessage, Guid? ProfileId)>

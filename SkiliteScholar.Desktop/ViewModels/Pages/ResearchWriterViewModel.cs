@@ -867,6 +867,23 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         {
             var snap = await _starterContextService.BuildSnapshotAsync(workspaceId);
             if (_workspaceContext.Current?.Id != workspaceId || _currentUser.ResearcherId != owner || _currentUser.IsLocked) return;
+            if (_writingDefaultsWorkspace != workspaceId && snap?.WritingPreferences is { } preferences)
+            {
+                _writingDefaultsWorkspace = workspaceId;
+                SelectedWritingStyle = preferences.WritingStyle switch
+                {
+                    Domain.ResearchStarter.WritingStylePreference.FormalAcademic => AcademicWritingStyle.FormalAcademic,
+                    Domain.ResearchStarter.WritingStylePreference.SimpleAcademic => AcademicWritingStyle.SimpleAndClear,
+                    Domain.ResearchStarter.WritingStylePreference.Technical => AcademicWritingStyle.TechnicalDocumentation,
+                    _ => AcademicWritingStyle.NaturalAcademic
+                };
+                SelectedWritingDepth = preferences.ExplanationDepth switch
+                {
+                    Domain.ResearchStarter.ExplanationDepthPreference.Concise => AcademicWritingDepth.Concise,
+                    Domain.ResearchStarter.ExplanationDepthPreference.Comprehensive => AcademicWritingDepth.Comprehensive,
+                    _ => AcademicWritingDepth.Balanced
+                };
+            }
             ProjectContextSummary = snap is null
                 ? "Complete Research Starter to view your project topic, aim, and problem summary here."
                 : $"Topic: {snap.ProjectTitle}\nAim: {snap.ResearchAim ?? "Not yet specified"}\nProblem: {snap.ProblemDescription ?? "Not yet specified"}";

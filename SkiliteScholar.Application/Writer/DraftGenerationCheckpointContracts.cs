@@ -26,7 +26,14 @@ public sealed record DraftGenerationCheckpointDto(
     int SectionConcurrencyVersionAtGeneration,
     DateTime CapturedUtc,
     DateTime LastUpdatedUtc,
-    Guid ResearcherId = default);
+    Guid ResearcherId = default,
+    int? InputTokens = null,
+    int? OutputTokens = null,
+    decimal? EstimatedCostUsd = null,
+    int ContinuationAttemptsUsed = 0,
+    string? ContextRevisionHash = null,
+    SectionAiDraftRequest? GenerationRequest = null,
+    SkiliteScholar.Domain.AI.AiUsageMeasurementKind UsageMeasurementKind = SkiliteScholar.Domain.AI.AiUsageMeasurementKind.Unavailable);
 
 /// <summary>
 /// Durable workspace-scoped checkpoint store for interrupted or incomplete AI section drafts.

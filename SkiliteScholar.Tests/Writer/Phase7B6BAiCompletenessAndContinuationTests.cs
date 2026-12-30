@@ -31,7 +31,7 @@ namespace SkiliteScholar.Tests.Writer;
 /// - End-to-end SectionAiDraftService truncation guard, ContinueDraftPreviewAsync, bounded auto-continuation, and concurrency protection.
 /// - Historical ManuscriptRecoveryService incomplete-content scanning and AcademicDocumentCompiler EXP_INCOMPLETE_CONTENT export readiness warning.
 /// </summary>
-public sealed class Phase7B6BAiCompletenessAndContinuationTests
+public sealed partial class Phase7B6BAiCompletenessAndContinuationTests
 {
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
 
@@ -380,6 +380,7 @@ public sealed class Phase7B6BAiCompletenessAndContinuationTests
 
     private sealed class WriterHarness
     {
+        public required ICurrentUserContext User { get; init; }
         public required Guid WorkspaceId { get; init; }
         public required Guid Sec32Id { get; init; }
         public required IResearchDocumentService DocSvc { get; init; }
@@ -387,7 +388,8 @@ public sealed class Phase7B6BAiCompletenessAndContinuationTests
         public required IAcademicDocumentCompiler Compiler { get; init; }
         public required ISectionAiDraftService DraftSvc { get; init; }
 
-        public static async Task<WriterHarness> CreateAsync(IsolatedStorageScope scope, IAiGenerationService? fakeAi = null)
+        public static async Task<WriterHarness> CreateAsync(IsolatedStorageScope scope, IAiGenerationService? fakeAi = null,
+            Action<IServiceCollection>? configure = null)
         {
             Directory.CreateDirectory(scope.RootDirectory);
             Directory.CreateDirectory(Path.GetDirectoryName(scope.Paths.DatabaseFilePath)!);
@@ -418,6 +420,7 @@ public sealed class Phase7B6BAiCompletenessAndContinuationTests
             {
                 sc.AddSingleton<IAiGenerationService>(fakeAi);
             }
+            configure?.Invoke(sc);
             var sp = sc.BuildServiceProvider();
 
             var userCtx = (CurrentUserContext)sp.GetRequiredService<ICurrentUserContext>();
@@ -425,6 +428,7 @@ public sealed class Phase7B6BAiCompletenessAndContinuationTests
 
             return new WriterHarness
             {
+                User = userCtx,
                 WorkspaceId = wsId,
                 Sec32Id = sec32Id,
                 DocSvc = sp.GetRequiredService<IResearchDocumentService>(),

@@ -1,0 +1,11 @@
+# Batch 3 consolidated practical acceptance
+
+All 30 scenarios in [ConsolidatedAcceptance.csv](ConsolidatedAcceptance.csv) are Pending / Not Executed. The first 18 records retain the Batch 1/2 obligations; Batch 3 adds A–L from the authorized request. Blank tested commit and date fields are deliberate. Implementation authorization is not acceptance.
+
+The existing `TestOutputs/Phase7E4B_Part1_CitationIntegrity/StartIsolatedAcceptance.ps1` was inspected: it resolves the desktop Release executable, refuses an already-running desktop instance, and passes `--data-root` to its own `InteractiveData` directory. It was not launched. Use only disposable synthetic profiles/workspaces; never modify original research databases, genuine questionnaires or manuscripts as a test.
+
+Record actual candidate commit, expected/observed behavior, synthetic fixture, date, researcher decision and remaining defects for each executed scenario. Keep screenshots, manuscripts, prompts and account evidence private. Use [AcademicQualityEvaluation.md](AcademicQualityEvaluation.md) for applicable 0–10 criteria and honest denominators. No qualitative or live AI scores have been awarded.
+
+Batch 3 practical checks cover conversational references and persistence; natural prose and literature synthesis; eligible genuine versus simulated/stale findings; selected rewriting with citations/numbers; interruption and restart recovery; Complete Section and continuation limits; non-destructive coherence review; non-software disciplines; laptop/themes/keyboard usability; profile/workspace isolation; and usage reporting. Provider/model-specific live checks require appropriate account/transmission authorization. No paid generation is required merely to count words or load/review saved context.
+
+Specifically test a workspace switch while a conversation or preview is loading, cancellation after partial text arrives, configured zero automatic continuations, a provider failure during continuation, a recovery-store write failure in disposable data, and researcher edits made after a checkpoint was captured. Confirm that old previews cannot silently overwrite those edits. Compare current-operation usage with cumulative history rather than treating the latter as the configured automatic limit.

@@ -316,8 +316,11 @@ public sealed partial class ResearchWriterViewModel
     private async Task ReplaceSelectedTextWithPreviewAsync()
     {
         if (CurrentAiPreview is null || !HasCapturedSelectedText || IsReadOnly || _workspaceContext.Current is null) return;
+        var workspace = _workspaceContext.Current.Id; var section = SelectedSectionId; var owner = _currentUser.ResearcherId;
         try
         {
+            await FlushPendingSaveAsync();
+            if (HasUnsavedChanges || _workspaceContext.Current?.Id != workspace || SelectedSectionId != section || _currentUser.ResearcherId != owner) return;
             var updated = await _sectionAiDraftService.ApplyPreviewToSectionAsync(new ApplyDraftPreviewRequest(
                 CurrentAiPreview.WorkspaceId,
                 CurrentAiPreview.SectionId,
@@ -325,7 +328,8 @@ public sealed partial class ResearchWriterViewModel
                 DraftInsertionMode.ReplaceSection,
                 ConfirmedReplaceOverwrite: true,
                 AlsoSaveToSavedDrafts: false,
-                OriginalSelectedTextToReplace: CapturedSelectedText));
+                OriginalSelectedTextToReplace: CurrentAiPreview.GenerationRequest?.SelectedTextExcerpt ?? CapturedSelectedText));
+            if (_workspaceContext.Current?.Id != workspace || SelectedSectionId != section || _currentUser.ResearcherId != owner) return;
 
             _loadedSection = updated;
             SectionWordCount = updated.WordCount;

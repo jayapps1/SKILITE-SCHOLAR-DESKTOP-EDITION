@@ -33,7 +33,12 @@ public sealed record BuildResearchContextRequest(
     Guid? ProviderProfileIdOverride = null,
     string? ModelIdOverride = null,
     Guid? WriterDocumentSectionId = null,
-    bool IncludeApprovedQuestionnaireFindings = true);
+    bool IncludeApprovedQuestionnaireFindings = true,
+    bool IncludeRelatedWriting = true,
+    string? SelectedTextExcerpt = null);
+
+/// <summary>Bounded canonical manuscript excerpt for continuity, never an authority for empirical claims.</summary>
+public sealed record RelatedWritingContext(Guid SectionId, string Heading, int Version, string Excerpt);
 
 public sealed record AssembledResearchContext(
     Guid WorkspaceId,
@@ -66,7 +71,9 @@ public sealed record AssembledResearchContext(
     ResearchDocumentType DocumentType = ResearchDocumentType.FinalYearProjectReport,
     IReadOnlyList<QuestionnaireContextSummaryDto>? QuestionnaireContextSummaries = null,
     IReadOnlyList<StatisticalFindingContextSummaryDto>? StatisticalFindingSummaries = null,
-    string? ApprovedAlignmentContext = null);
+    string? ApprovedAlignmentContext = null,
+    IReadOnlyList<RelatedWritingContext>? RelatedWriting = null,
+    string? SelectedTextExcerpt = null);
 
 public sealed record ResearchPromptBundle(
     string SystemPrompt,
@@ -179,7 +186,12 @@ public sealed record SendResearchMessageRequest(
     IReadOnlyList<Guid>? SelectedSourceIds = null,
     IReadOnlyList<Guid>? SelectedProjectEvidenceIds = null,
     Guid? ProviderProfileIdOverride = null,
-    string? ModelIdOverride = null);
+    string? ModelIdOverride = null,
+    bool IncludeResearchNotes = true,
+    bool IncludeApprovedQuestionnaireFindings = true,
+    bool IncludeRelatedWriting = true,
+    string? SelectedTextExcerpt = null,
+    int MaxInputTokenBudget = 6000);
 
 public sealed record ResearchGenerationOutcome(
     bool Succeeded,

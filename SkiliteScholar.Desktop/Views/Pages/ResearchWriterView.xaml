@@ -1007,10 +1007,18 @@
                                                     Command="{Binding CancelAiDraftGenerationCommand}" />
                                         </WrapPanel>
 
-                                        <CheckBox Content="Automatically continue if AI reaches output limit (max 2 attempts)"
+                                        <Expander Header="Advanced generation limits (optional)" Margin="0,0,0,8">
+                                        <StackPanel Margin="0,6,0,0">
+                                        <CheckBox Content="Automatically continue only when the output limit is reached"
                                                   IsChecked="{Binding AutoContinueOnOutputLimit}"
                                                   FontSize="11"
                                                   Margin="0,0,0,6" />
+                                        <TextBlock Text="Automatic attempts (0–3; zero disables automatic continuation)" Style="{StaticResource Text.Caption}" TextWrapping="Wrap" />
+                                        <TextBox Text="{Binding MaxAutomaticContinuations, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Maximum automatic continuations" />
+                                        <TextBlock Text="Cumulative output token budget (includes retained continuation history)" Style="{StaticResource Text.Caption}" TextWrapping="Wrap" />
+                                        <TextBox Text="{Binding CumulativeOutputTokenBudget, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Cumulative output token budget" />
+                                        </StackPanel>
+                                        </Expander>
 
                                         <DockPanel Margin="0,0,0,6">
                                             <TextBlock DockPanel.Dock="Left" Text="Visuals &amp; Tables:" FontSize="11" Foreground="{DynamicResource Brush.Text.Secondary}" VerticalAlignment="Center" Margin="0,0,6,0" />
@@ -1066,7 +1074,8 @@
                                                         Margin="0,0,0,6">
                                                     <StackPanel>
                                                         <TextBlock Text="{Binding AiDraftCompletenessBanner}" FontSize="11.5" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource Brush.WarningText}" />
-                                                        <Button Content="Continue Writing"
+                                                        <Button Content="Complete Section"
+                                                                ToolTip="Continue from the preserved draft using current research context; existing text is retained and changes require review."
                                                                 Style="{StaticResource Button.Primary}"
                                                                 MinHeight="28" Padding="10,3" Margin="0,6,0,0" HorizontalAlignment="Left"
                                                                 Visibility="{Binding ShowContinueWritingAction, Converter={StaticResource BoolToVisibility}}"

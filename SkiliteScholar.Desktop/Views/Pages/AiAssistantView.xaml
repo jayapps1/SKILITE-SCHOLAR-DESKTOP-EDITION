@@ -352,6 +352,10 @@
                         <StackPanel>
                             <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding LastUsageSummary}"
                                        TextTrimming="CharacterEllipsis" ToolTip="{Binding LastUsageSummary}" Margin="0,0,0,6" />
+                            <TextBlock Text="Using current research. Suggestions remain reviewable before you apply them." Style="{StaticResource Text.Caption}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                            <Expander Header="Selected passage (optional)" Margin="0,0,0,6">
+                                <TextBox Text="{Binding SelectedTextContext, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="54" MaxHeight="120" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Selected passage for research assistance" />
+                            </Expander>
                             <TextBox Text="{Binding PromptInput, UpdateSourceTrigger=PropertyChanged}"
                                      AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" MaxHeight="135"
                                      VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"
@@ -416,6 +420,8 @@
                         <CheckBox Content="Include active template guidance" IsChecked="{Binding IncludeActiveTemplate}" Margin="0,0,0,4" />
                         <CheckBox Content="Retrieve academic source evidence" IsChecked="{Binding IncludeAcademicRetrieval}" Margin="0,0,0,4" />
                         <CheckBox Content="Include workspace research notes" IsChecked="{Binding IncludeResearchNotes}" Margin="0,0,0,4" />
+                        <CheckBox Content="Include relevant existing writing" IsChecked="{Binding IncludeRelatedWriting}" Margin="0,0,0,4" />
+                        <CheckBox Content="Include eligible approved genuine findings" IsChecked="{Binding IncludeApprovedFindings}" Margin="0,0,0,4" />
                         <CheckBox Content="Include eligible project evidence" IsChecked="{Binding IncludeProjectEvidence}" Margin="0,0,0,10" />
 
                         <TextBlock Style="{StaticResource Text.Overline}" Text="CONTEXT PREVIEW" Margin="0,4,0,4" />

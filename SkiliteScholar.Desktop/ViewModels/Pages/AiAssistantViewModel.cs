@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -200,12 +200,15 @@ public sealed partial class AiAssistantViewModel : PageViewModel
     protected override async Task OnNavigatedToAsync()
     {
         _workspaceContext.Changed += OnWorkspaceContextChanged;
+        if (_currentUser is not null) _currentUser.Changed += OnAssistantSessionChanged;
         await LoadForActiveWorkspaceAsync();
     }
 
     public override void OnNavigatedFrom()
     {
         _workspaceContext.Changed -= OnWorkspaceContextChanged;
+        if (_currentUser is not null) _currentUser.Changed -= OnAssistantSessionChanged;
+        ClearAssistantContext();
         _genCts?.Cancel();
     }
 
@@ -310,7 +313,7 @@ public sealed partial class AiAssistantViewModel : PageViewModel
         SelectedRequestTypeOption = RequestTypeOptions.FirstOrDefault(o => o.Value == action.RequestType);
         var sectionLabel = SelectedSection?.SectionId.HasValue == true ? SelectedSection.DisplayLabel : null;
         PromptInput = action.PromptFactory(
-            string.IsNullOrWhiteSpace(WorkspaceTitle) ? "this software project" : WorkspaceTitle,
+            string.IsNullOrWhiteSpace(WorkspaceTitle) ? "this research project" : WorkspaceTitle,
             sectionLabel);
     }
 
@@ -318,7 +321,9 @@ public sealed partial class AiAssistantViewModel : PageViewModel
     private async Task SearchConversationsAsync()
     {
         if (!_loadedWorkspaceId.HasValue) return;
+        var scope = CaptureAssistantScope();
         var list = await _conversationService.ListAsync(_loadedWorkspaceId.Value, ConversationSearchQuery);
+        if (!IsAssistantScopeCurrent(scope)) return;
         ConversationSearchStatusText = string.IsNullOrWhiteSpace(ConversationSearchQuery)
             ? string.Empty
             : (list.Count == 0
@@ -361,6 +366,7 @@ public sealed partial class AiAssistantViewModel : PageViewModel
     private async Task SearchIndexedSourcesAsync()
     {
         if (!_loadedWorkspaceId.HasValue) return;
+        var scope = CaptureAssistantScope();
         var query = string.IsNullOrWhiteSpace(SourceSearchQuery) ? PromptInput : SourceSearchQuery.Trim();
         if (string.IsNullOrWhiteSpace(query))
         {
@@ -386,6 +392,7 @@ public sealed partial class AiAssistantViewModel : PageViewModel
                 ProviderProfileIdOverride: SelectedProviderProfile?.Id,
                 ModelIdOverride: SelectedModelId));
 
+            if (!IsAssistantScopeCurrent(scope)) return;
             ApplyContextPreview(snapshot.Context, _contextService.FormatReadablePreview(snapshot));
             ShowContextPanel = true;
             SourceSearchStatusText = PreviewEvidence.Count == 0
@@ -398,6 +405,7 @@ public sealed partial class AiAssistantViewModel : PageViewModel
     private async Task NewConversationAsync()
     {
         if (!IsEditable || !_loadedWorkspaceId.HasValue) return;
+        var scope = CaptureAssistantScope();
 
         await RunBusyAsync(async () =>
         {
@@ -406,6 +414,7 @@ public sealed partial class AiAssistantViewModel : PageViewModel
                 "New Research Conversation",
                 SelectedMode,
                 SelectedSection?.SectionId);
+            if (!IsAssistantScopeCurrent(scope)) return;
 
             await SearchConversationsAsync();
             SelectedConversation = Conversations.FirstOrDefault(c => c.Id == created.Id);
@@ -429,6 +438,8 @@ public sealed partial class AiAssistantViewModel : PageViewModel
     private async Task DeleteConversationAsync()
     {
         if (!IsEditable || !_loadedWorkspaceId.HasValue || SelectedConversation is null) return;
+        var scope = CaptureAssistantScope();
+        var conversationId = SelectedConversation.Id;
 
         var confirmed = await _dialogService.ConfirmAsync(
             "Delete conversation?",
@@ -436,11 +447,12 @@ public sealed partial class AiAssistantViewModel : PageViewModel
             "Delete",
             "Cancel",
             isDestructive: true);
-        if (!confirmed) return;
+        if (!confirmed || !IsAssistantScopeCurrent(scope) || SelectedConversation?.Id != conversationId) return;
 
         await RunBusyAsync(async () =>
         {
-            await _conversationService.DeleteAsync(_loadedWorkspaceId.Value, SelectedConversation.Id);
+            await _conversationService.DeleteAsync(scope.Workspace, conversationId);
+            if (!IsAssistantScopeCurrent(scope)) return;
             await SearchConversationsAsync();
             _notifications.Show("Conversation deleted", "Conversation removed.");
         }, "Deleting conversation…", "Could not delete conversation.", _logger);
@@ -450,6 +462,7 @@ public sealed partial class AiAssistantViewModel : PageViewModel
     private async Task PreviewContextAsync()
     {
         if (!_loadedWorkspaceId.HasValue) return;
+        var scope = CaptureAssistantScope();
 
         await RunBusyAsync(async () =>
         {
@@ -467,9 +480,13 @@ public sealed partial class AiAssistantViewModel : PageViewModel
                 IncludeAcademicRetrieval: IncludeAcademicRetrieval,
                 IncludeProjectEvidence: IncludeProjectEvidence,
                 IncludeResearchNotes: IncludeResearchNotes,
+                IncludeRelatedWriting: IncludeRelatedWriting,
+                IncludeApprovedQuestionnaireFindings: IncludeApprovedFindings,
+                SelectedTextExcerpt: SelectedTextContext,
                 ProviderProfileIdOverride: SelectedProviderProfile?.Id,
                 ModelIdOverride: SelectedModelId));
 
+            if (!IsAssistantScopeCurrent(scope)) return;
             ApplyContextPreview(snapshot.Context, _contextService.FormatReadablePreview(snapshot));
         }, "Assembling local context preview…", "Could not build research context preview.", _logger);
     }
@@ -478,18 +495,20 @@ public sealed partial class AiAssistantViewModel : PageViewModel
     private async Task SendMessageAsync()
     {
         if (!IsEditable || !_loadedWorkspaceId.HasValue || IsGenerating) return;
+        var scope = CaptureAssistantScope();
         if (string.IsNullOrWhiteSpace(PromptInput))
         {
             ErrorMessage = "Enter a research question or section request first.";
             return;
         }
 
-        if (!await EnsureExternalAiConsentAsync()) return;
+        if (!await EnsureExternalAiConsentAsync() || !IsAssistantScopeCurrent(scope)) return;
 
         // Auto-create a conversation if none is selected yet.
         if (SelectedConversation is null)
         {
             await NewConversationAsync();
+            if (!IsAssistantScopeCurrent(scope)) return;
             if (SelectedConversation is null) return;
         }
 
@@ -518,7 +537,12 @@ public sealed partial class AiAssistantViewModel : PageViewModel
                 IncludeAcademicRetrieval: IncludeAcademicRetrieval,
                 IncludeProjectEvidence: IncludeProjectEvidence,
                 ProviderProfileIdOverride: SelectedProviderProfile?.Id,
-                ModelIdOverride: SelectedModelId), _genCts.Token);
+                ModelIdOverride: SelectedModelId,
+                IncludeResearchNotes: IncludeResearchNotes,
+                IncludeApprovedQuestionnaireFindings: IncludeApprovedFindings,
+                IncludeRelatedWriting: IncludeRelatedWriting,
+                SelectedTextExcerpt: string.IsNullOrWhiteSpace(SelectedTextContext) ? null : SelectedTextContext), _genCts.Token);
+            if (!IsAssistantScopeCurrent(scope) || SelectedConversation?.Id != convId) return;
 
             if (outcome.ContextUsed is not null)
             {
@@ -528,6 +552,7 @@ public sealed partial class AiAssistantViewModel : PageViewModel
             if (!outcome.Succeeded)
             {
                 ErrorMessage = outcome.ErrorMessage ?? "AI generation did not succeed.";
+                if (string.IsNullOrWhiteSpace(PromptInput)) PromptInput = promptText;
             }
 
             // Clear stale conversation search filter if it would hide the active conversation receiving a response.
@@ -539,20 +564,21 @@ public sealed partial class AiAssistantViewModel : PageViewModel
 
             await SearchConversationsAsync();
             await LoadConversationDetailAsync(convId);
+            if (!IsAssistantScopeCurrent(scope)) return;
             ScrollToLatestMessageRequested?.Invoke(this, EventArgs.Empty);
         }
         catch (OperationCanceledException)
         {
-            _notifications.Show("Generation cancelled", "The AI generation request was cancelled.");
+            if (IsAssistantScopeCurrent(scope)) _notifications.Show("Generation cancelled", "The AI generation request was cancelled.");
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "AI research generation failed.");
-            ErrorMessage = ex.Message;
+            if (IsAssistantScopeCurrent(scope)) ErrorMessage = ex.Message;
         }
         finally
         {
-            IsGenerating = false;
+            if (IsAssistantScopeCurrent(scope)) IsGenerating = false;
         }
     }
 
@@ -563,7 +589,9 @@ public sealed partial class AiAssistantViewModel : PageViewModel
     private async Task RegenerateLastResponseAsync()
     {
         if (!IsEditable || !_loadedWorkspaceId.HasValue || SelectedConversation is null || IsGenerating) return;
-        if (!await EnsureExternalAiConsentAsync()) return;
+        var scope = CaptureAssistantScope();
+        var conversationId = SelectedConversation.Id;
+        if (!await EnsureExternalAiConsentAsync() || !IsAssistantScopeCurrent(scope) || SelectedConversation?.Id != conversationId) return;
 
         _genCts?.Cancel();
         _genCts = new CancellationTokenSource();
@@ -571,21 +599,22 @@ public sealed partial class AiAssistantViewModel : PageViewModel
         try
         {
             var outcome = await _generationService.RegenerateLastResponseAsync(
-                _loadedWorkspaceId.Value, SelectedConversation.Id, userAuthorizedExternalTransmission: true, _genCts.Token);
+                scope.Workspace, conversationId, userAuthorizedExternalTransmission: true, _genCts.Token);
+            if (!IsAssistantScopeCurrent(scope) || SelectedConversation?.Id != conversationId) return;
             if (!outcome.Succeeded) ErrorMessage = outcome.ErrorMessage;
-            await LoadConversationDetailAsync(SelectedConversation.Id);
+            await LoadConversationDetailAsync(conversationId);
         }
         catch (OperationCanceledException)
         {
-            _notifications.Show("Regeneration cancelled", "The regeneration request was cancelled.");
+            if (IsAssistantScopeCurrent(scope)) _notifications.Show("Regeneration cancelled", "The regeneration request was cancelled.");
         }
         catch (Exception ex)
         {
-            ErrorMessage = ex.Message;
+            if (IsAssistantScopeCurrent(scope)) ErrorMessage = ex.Message;
         }
         finally
         {
-            IsGenerating = false;
+            if (IsAssistantScopeCurrent(scope)) IsGenerating = false;
         }
     }
 
@@ -604,7 +633,10 @@ public sealed partial class AiAssistantViewModel : PageViewModel
     private async Task TransformMessageInternalAsync(ResearchMessageDto? msg, WritingTransformAction action)
     {
         if (!IsEditable || !_loadedWorkspaceId.HasValue || SelectedConversation is null || msg is null || IsGenerating) return;
-        if (!await EnsureExternalAiConsentAsync()) return;
+        if (!Messages.Contains(msg)) return;
+        var scope = CaptureAssistantScope();
+        var conversationId = SelectedConversation.Id;
+        if (!await EnsureExternalAiConsentAsync() || !IsAssistantScopeCurrent(scope) || SelectedConversation?.Id != conversationId) return;
 
         _genCts?.Cancel();
         _genCts = new CancellationTokenSource();
@@ -613,22 +645,23 @@ public sealed partial class AiAssistantViewModel : PageViewModel
         try
         {
             var outcome = await _generationService.TransformMessageAsync(
-                _loadedWorkspaceId.Value, SelectedConversation.Id, msg.Id, action,
+                scope.Workspace, conversationId, msg.Id, action,
                 userAuthorizedExternalTransmission: true, _genCts.Token);
+            if (!IsAssistantScopeCurrent(scope) || SelectedConversation?.Id != conversationId) return;
             if (!outcome.Succeeded) ErrorMessage = outcome.ErrorMessage;
-            await LoadConversationDetailAsync(SelectedConversation.Id);
+            await LoadConversationDetailAsync(conversationId);
         }
         catch (OperationCanceledException)
         {
-            _notifications.Show("Transform cancelled", "The writing refinement request was cancelled.");
+            if (IsAssistantScopeCurrent(scope)) _notifications.Show("Transform cancelled", "The writing refinement request was cancelled.");
         }
         catch (Exception ex)
         {
-            ErrorMessage = ex.Message;
+            if (IsAssistantScopeCurrent(scope)) ErrorMessage = ex.Message;
         }
         finally
         {
-            IsGenerating = false;
+            if (IsAssistantScopeCurrent(scope)) IsGenerating = false;
         }
     }
 
@@ -636,6 +669,8 @@ public sealed partial class AiAssistantViewModel : PageViewModel
     private async Task SaveAsResearchDraftAsync(ResearchMessageDto? msg)
     {
         if (!IsEditable || !_loadedWorkspaceId.HasValue || msg is null || string.IsNullOrWhiteSpace(msg.Content)) return;
+        if (!Messages.Contains(msg)) return;
+        var scope = CaptureAssistantScope();
 
         await RunBusyAsync(async () =>
         {
@@ -659,6 +694,7 @@ public sealed partial class AiAssistantViewModel : PageViewModel
                 StarterContextRevision: msg.StarterContextRevision,
                 ActiveTemplateRevision: msg.ActiveTemplateRevision,
                 ProvisionalCitationsSummary: citationsSummary));
+            if (!IsAssistantScopeCurrent(scope)) return;
 
             await LoadSavedDraftsAsync();
             _notifications.ShowSuccess("Saved as research draft", "Draft stored safely for review in the Research Writer (no existing content overwritten).");
@@ -689,7 +725,7 @@ public sealed partial class AiAssistantViewModel : PageViewModel
     [RelayCommand]
     private void CopyDraftContent(SavedResearchDraftDto? draft)
     {
-        if (draft is null || string.IsNullOrWhiteSpace(draft.Content)) return;
+        if (draft is null || !SavedDrafts.Contains(draft) || string.IsNullOrWhiteSpace(draft.Content)) return;
         Clipboard.SetText(draft.Content);
         _notifications.ShowSuccess("Copied", "Saved draft copied to clipboard.");
     }
@@ -697,7 +733,7 @@ public sealed partial class AiAssistantViewModel : PageViewModel
     [RelayCommand]
     private void CopyMessageContent(ResearchMessageDto? msg)
     {
-        if (msg is null || string.IsNullOrWhiteSpace(msg.Content)) return;
+        if (msg is null || !Messages.Contains(msg) || string.IsNullOrWhiteSpace(msg.Content)) return;
         Clipboard.SetText(msg.Content);
         _notifications.ShowSuccess("Copied", "Response copied to clipboard.");
     }
@@ -741,7 +777,7 @@ public sealed partial class AiAssistantViewModel : PageViewModel
 
         var ok = await _dialogService.ConfirmAsync(
             "Authorize external AI request?",
-            "Sending this request will transmit your selected research context (project facts, section guidance, and retrieved passages — never credentials or personal IDs) to your configured AI provider. Proceed?",
+            "Sending this request will transmit the selected workspace context, recent conversation, optional manuscript excerpts, selected passage and retrieved evidence to your configured AI provider. Review the context and remove private information from your own text before sending. Stored credentials are excluded. Proceed?",
             "Authorize & Send",
             "Cancel");
         if (!ok) return false;
@@ -752,6 +788,8 @@ public sealed partial class AiAssistantViewModel : PageViewModel
     private async Task LoadForActiveWorkspaceAsync()
     {
         var active = _workspaceContext.Current;
+        ClearAssistantContext();
+        if (_currentUser is not null && (!_currentUser.IsAuthenticated || _currentUser.IsLocked)) active = null;
         if (active is null)
         {
             _loadedWorkspaceId = null;
@@ -770,11 +808,15 @@ public sealed partial class AiAssistantViewModel : PageViewModel
         }
 
         _loadedWorkspaceId = active.Id;
+        _assistantOwner = _currentUser?.ResearcherId ?? active.OwnerResearcherId;
+        _assistantSession = _currentUser?.ActiveSessionId;
+        var scope = CaptureAssistantScope();
         HasWorkspace = true;
 
         await RunBusyAsync(async () =>
         {
             var ws = await _workspaceService.GetByIdAsync(active.Id);
+            if (!IsAssistantScopeCurrent(scope)) return;
             if (ws is null)
             {
                 HasWorkspace = false;
@@ -789,6 +831,7 @@ public sealed partial class AiAssistantViewModel : PageViewModel
             ActiveTemplateSections.Clear();
             ActiveTemplateSections.Add(new TemplateSectionChoice(null, "None (General workspace context)"));
             var activeTpl = await _templateService.GetActiveForWorkspaceAsync(active.Id);
+            if (!IsAssistantScopeCurrent(scope)) return;
             if (activeTpl is not null)
             {
                 foreach (var sec in activeTpl.Sections)
@@ -799,7 +842,9 @@ public sealed partial class AiAssistantViewModel : PageViewModel
             SelectedSection = ActiveTemplateSections.FirstOrDefault();
 
             await LoadProviderSelectorAsync(active.Id);
+            if (!IsAssistantScopeCurrent(scope)) return;
             await SearchConversationsAsync();
+            if (!IsAssistantScopeCurrent(scope)) return;
             await LoadSavedDraftsAsync();
             ShowSuggestedActions = Messages.Count == 0;
         }, "Loading AI Research Assistant…", "Could not load AI Research Assistant.", _logger);
@@ -807,6 +852,7 @@ public sealed partial class AiAssistantViewModel : PageViewModel
 
     private async Task LoadProviderSelectorAsync(Guid workspaceId)
     {
+        var scope = CaptureAssistantScope();
         if (_providerProfileService is null || (_currentUser?.IsGuest == true))
         {
             HasNoConfiguredProvider = true;
@@ -816,6 +862,7 @@ public sealed partial class AiAssistantViewModel : PageViewModel
         try
         {
             var profiles = await _providerProfileService.ListForCurrentResearcherAsync();
+            if (!IsAssistantScopeCurrent(scope)) return;
             var enabled = profiles.Where(p => p.IsEnabled).ToList();
             AvailableProviderProfiles.Clear();
             foreach (var p in enabled) AvailableProviderProfiles.Add(p);
@@ -825,6 +872,7 @@ public sealed partial class AiAssistantViewModel : PageViewModel
             if (_routingService is not null)
             {
                 var route = await _routingService.ResolveRouteAsync(AiTaskRole.ResearchAssistant, workspaceId);
+                if (!IsAssistantScopeCurrent(scope)) return;
                 if (route is not null)
                 {
                     preferred = AvailableProviderProfiles.FirstOrDefault(p => p.Id == route.Value.Profile.Id);
@@ -850,6 +898,7 @@ public sealed partial class AiAssistantViewModel : PageViewModel
 
     private async Task RefreshManagedCreditsBadgeAsync()
     {
+        var scope = CaptureAssistantScope();
         if (_cloudConnectionService is null)
         {
             ManagedCreditsBadge = "Skilite Cloud AI";
@@ -859,6 +908,7 @@ public sealed partial class AiAssistantViewModel : PageViewModel
         try
         {
             var status = await _cloudConnectionService.GetStatusAsync(refreshFromServer: false);
+            if (!IsAssistantScopeCurrent(scope)) return;
             if (!status.IsLinked)
             {
                 ManagedCreditsBadge = "Not Linked — Open Plans & Billing";
@@ -916,7 +966,9 @@ public sealed partial class AiAssistantViewModel : PageViewModel
     private async Task LoadSavedDraftsAsync()
     {
         if (!_loadedWorkspaceId.HasValue) return;
+        var scope = CaptureAssistantScope();
         var list = await _draftService.ListAsync(_loadedWorkspaceId.Value);
+        if (!IsAssistantScopeCurrent(scope)) return;
         SavedDrafts.Clear();
         foreach (var d in list) SavedDrafts.Add(d);
         SavedDraftsHeader = $"SAVED RESEARCH DRAFTS ({SavedDrafts.Count})";
@@ -925,7 +977,9 @@ public sealed partial class AiAssistantViewModel : PageViewModel
     private async Task LoadConversationDetailAsync(Guid conversationId)
     {
         if (!_loadedWorkspaceId.HasValue) return;
+        var scope = CaptureAssistantScope();
         var detail = await _conversationService.GetByIdAsync(_loadedWorkspaceId.Value, conversationId);
+        if (!IsAssistantScopeCurrent(scope) || SelectedConversation?.Id != conversationId) return;
         Messages.Clear();
         if (detail is null) return;
 
@@ -940,6 +994,7 @@ public sealed partial class AiAssistantViewModel : PageViewModel
 
     private void ApplyContextPreview(AssembledResearchContext ctx, string? formattedPreview)
     {
+        if (ctx.WorkspaceId != _loadedWorkspaceId || !IsAssistantScopeCurrent(CaptureAssistantScope())) return;
         var providerLabel = !string.IsNullOrWhiteSpace(ctx.ActiveProviderDisplayName)
             ? $"{ctx.ActiveProviderDisplayName} ({ctx.ActiveProviderModeLabel})"
             : ctx.ConfiguredProvider.ToString();
@@ -961,8 +1016,13 @@ public sealed partial class AiAssistantViewModel : PageViewModel
 
     private void OnWorkspaceContextChanged(object? sender, EventArgs e)
     {
-        var dispatcher = System.Windows.Application.Current?.Dispatcher;
-        dispatcher?.BeginInvoke(async () => await LoadForActiveWorkspaceAsync());
+        if (!_assistantDispatcher.CheckAccess())
+        {
+            _assistantDispatcher.BeginInvoke(new Action(() => OnWorkspaceContextChanged(sender, e)));
+            return;
+        }
+        ClearAssistantContext();
+        _ = LoadForActiveWorkspaceAsync();
     }
 
     private static IReadOnlyList<SuggestedResearchAction> BuildSuggestedActions() =>
@@ -970,11 +1030,11 @@ public sealed partial class AiAssistantViewModel : PageViewModel
         new("Develop Problem Statement", ResearchContextMode.SectionAssistance, ResearchRequestType.ProblemStatementAssistance,
             (ws, sec) => $"Develop a clear academic problem statement for \"{ws}\"{(sec is not null ? $" targeting section \"{sec}\"" : string.Empty)}, grounded in the workspace Research Starter and retrieved evidence."),
         new("Refine Objectives", ResearchContextMode.SectionAssistance, ResearchRequestType.ObjectiveRefinement,
-            (ws, _) => $"Review and refine the specific research objectives for \"{ws}\" so each objective is measurable, software-engineering oriented, and aligned with the main aim."),
+            (ws, _) => $"Review and refine the specific research objectives for \"{ws}\" so each objective is appropriate to the discipline and methodology, and aligned with the main aim."),
         new("Generate Research Questions", ResearchContextMode.SectionAssistance, ResearchRequestType.ResearchQuestionSuggestions,
             (ws, _) => $"Propose well-scoped academic research questions for \"{ws}\" that directly map to the workspace's specific objectives."),
         new("Explain Concept", ResearchContextMode.GeneralResearch, ResearchRequestType.TopicExplanation,
-            (ws, _) => $"Explain the core software engineering concepts underlying \"{ws}\" in clear academic prose suitable for a thesis background."),
+            (ws, _) => $"Explain the relevant disciplinary concepts underlying \"{ws}\" in clear academic prose suitable for a thesis background."),
         new("Summarize Sources", ResearchContextMode.SourceGroundedResearch, ResearchRequestType.SourceSummarization,
             (ws, _) => $"Summarize the key findings, methods, and limitations across the retrieved academic sources for \"{ws}\" with inline [EVIDENCE_ID:...] markers."),
         new("Compare Existing Systems", ResearchContextMode.SourceGroundedResearch, ResearchRequestType.LiteratureComparison,
