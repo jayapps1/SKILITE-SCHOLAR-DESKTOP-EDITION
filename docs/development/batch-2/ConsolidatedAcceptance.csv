@@ -1,0 +1,19 @@
+Batch,ScenarioId,TestedApplicationCommit,ExpectedBehavior,ActualObservedBehavior,Fixture,TestDate,ResearcherDecision,RemainingDefects
+Batch 1,A,,Shared research context and impact review preserve approved identities and manuscript,Not Executed,Isolated synthetic workspace,,Pending,Not assessed
+Batch 1,B,,Questionnaire import preserves wording sections types metadata and reviewable matches,Not Executed,Isolated synthetic questionnaire,,Pending,Not assessed
+Batch 1,C,,Whole analysis selects supported methods and saves consolidated results,Not Executed,Isolated synthetic responses,,Pending,Not assessed
+Batch 1,D,,Findings preserve sections denominators provenance and explicit approval,Not Executed,Isolated synthetic analysis,,Pending,Not assessed
+Batch 1,E,,Writer uses current approved genuine findings with explicit exclusion controls,Not Executed,Isolated manuscript and authorized provider,,Pending,Not assessed
+Batch 1,F,,Restart and source changes preserve history and require renewed review,Not Executed,Disposable workspace copy,,Pending,Not assessed
+Batch 1,G,,Non-software and qualitative or documentary research remain valid,Not Executed,Education and documentary fixtures,,Pending,Not assessed
+Batch 1,H,,Ordinary workflow works at laptop width with keyboard and both themes,Not Executed,Isolated acceptance app,,Pending,Not assessed
+Batch 1,Integrity,,Simulation and researcher or workspace boundaries remain intact,Not Executed,Two synthetic researcher profiles,,Pending,Not assessed
+Batch 2,A,,Google connection cancellation restart reconnect and disconnect preserve local identity,Not Executed,Explicitly authorized test Google account,,Pending,Not assessed
+Batch 2,B,,Discipline-aware research drafts preserve custom fields and optional work,Not Executed,New education agriculture and documentary workspaces,,Pending,Not assessed
+Batch 2,C,,Independent instruments align with approved research context and reviewed wording,Not Executed,Two synthetic population instruments,,Pending,Not assessed
+Batch 2,D,,Approved publishing creates one verified Form and its actual respondent link,Not Executed,Explicitly authorized isolated Google test instrument,,Pending,Not assessed
+Batch 2,E,,Repeated synchronization reconciles records without duplicate submissions or lost decisions,Not Executed,Authorized synthetic submissions,,Pending,Not assessed
+Batch 2,F,,Synced dataset revisions and approved findings integrate safely with Writer,Not Executed,Isolated test dataset and manuscript,,Pending,Not assessed
+Batch 2,G,,Existing authorized instruments work without recreation and counts use actual source evidence,Not Executed,Read-only original comparison when separately authorized,,Pending,Not assessed
+Batch 2,H,,Primary workflow has understandable actions optional advanced controls and consistent themes,Not Executed,Isolated app at laptop width,,Pending,Not assessed
+Batch 2,I,,Cache readiness and explicit preference choices survive first run restart and legacy data,Not Executed,Disposable delayed-start and preference stores,,Pending,Not assessed
