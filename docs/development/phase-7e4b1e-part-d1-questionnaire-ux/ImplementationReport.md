@@ -46,9 +46,22 @@ Headless ViewModel/dispatcher tests and successful WPF compilation do not certif
 
 ## Repository checkpoint
 
-The verified implementation checkpoint and authenticated remote observation are recorded in GitVerification.json in a documentation-only follow-up. Its final branch-tip equality, zero-divergence status and remaining working-tree state are also reported in the completion response and local ignored GitVerification.final.json; that follow-up changes no verified source.
+| Field | Verified feature checkpoint |
+| --- | --- |
+| Repository / origin | SKILITE-SCHOLAR-DESKTOP-EDITION / https://github.com/jayapps1/SKILITE-SCHOLAR-DESKTOP-EDITION.git |
+| Branch | `checkpoint/desktop-research-workflows-20261229` |
+| Previous commit | `d84a1f9ddb0bb49140abff9d3c6f9126e08fa349` |
+| Feature commit | `52c6ecd1a8be76c8c507d35f05f7d303e93f780b` |
+| Commit message | feat: simplify questionnaire management and guided research analysis experience |
+| Changed files | 34 (22 verified source/test/WPF files plus sanitized evidence/settings) |
+| Push / remote verification | Succeeded; authenticated ls-remote returned exactly `52c6ecd1a8be76c8c507d35f05f7d303e93f780b` |
+| Divergence / tree at feature observation | 0 ahead / 0 behind; clean |
+| Source / isolated launcher | All 22 source hashes match; existing isolated launcher unchanged |
+| Main / Java | Main unchanged at `12c15a4d364251e6bfea697b48e0c270c8dc9d37`; no Java repository mutations by this work |
 
-Only reviewed source/tests and sanitized documentation belong in the checkpoint. Databases/journals, uploads, profiles, local settings/secrets, credentials, caches, logs, build products and raw TRXs remain ignored. No history rewrite, force push, main merge or deployment is authorized by this phase.
+`GitVerification.json` records this observed feature-push state. This receipt and report are committed in a documentation-only follow-up, which changes no verified source. Its final commit hash, remote-tip equality, aggregate changed-file count and clean working tree are recorded in the completion response and ignored `GitVerification.final.json`. This avoids placing an unknown commit self-hash inside itself.
+
+Only explicitly reviewed source/tests and sanitized evidence/settings were staged. Existing ignore protections exclude databases/journals, profiles, uploads, credentials, local settings, caches/logs, build output and raw test artifacts. The supporting scan found no high-confidence credential signature, tracked ignored file or private generated changed artifact. No history rewrite, force push, main merge or deployment occurred.
 
 ## Remaining boundaries
 
