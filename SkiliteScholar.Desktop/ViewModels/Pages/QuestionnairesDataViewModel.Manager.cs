@@ -73,7 +73,7 @@ public sealed partial class QuestionnairesDataViewModel
     public bool IsManagerFindings => ManagerArea == 3;
     public bool IsManagerAdvanced => ManagerArea == 4;
     public bool IsManagerOverview => IsManagerQuestionnaires && IsDashboardListSubMode && !IsCreationChooserOpen && QuestionnaireCreationMode == "Choose";
-    public string ManagerAreaLabel => ManagerArea switch { 1 => "Responses", 2 => "Analyse", 3 => "Research Findings", 4 => "Advanced Tools", _ => "Questionnaires" };
+    public string ManagerAreaLabel => ManagerArea switch { 1 => "Responses", 2 => "Analysis", 3 => "Research Findings", 4 => "Advanced Tools", _ => "Questionnaires" };
     public bool IsCreationGenerationVisible => IsManagerQuestionnaires && QuestionnaireCreationMode == "AI";
     public bool IsCreationDocumentVisible => IsManagerQuestionnaires && QuestionnaireCreationMode == "Document";
     public bool IsCreationDuplicateVisible => IsManagerQuestionnaires && QuestionnaireCreationMode == "Duplicate";

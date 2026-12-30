@@ -148,7 +148,9 @@ docker compose -f dev-oidc/docker-compose.yml up -d
 dotnet test SkiliteScholar.sln --verbosity minimal
 ```
 
-All 242 automated tests (`208` Desktop + `34` Cloud) run offline using in-memory/isolated SQLite databases, deterministic fake AI providers/adapters, and mock Paystack gateways.
+Automated tests use in-memory or isolated SQLite databases, deterministic fake AI providers/adapters, and mock Paystack gateways. Real Windows DPAPI credential tests require the normal Windows user profile. For current suite counts, Release commands and retained-case verification, see the [Batch 1 completion report](docs/development/batch-1/CompletionReport.md).
+
+The research workflow is Import Questionnaire → Analyse Questionnaire → Review Findings → Use in Research. Analysis saves complete results automatically; findings require researcher review before empirical writing use. See the [research rules and architecture map](docs/development/batch-1/ResearchRulesAndCoverage.md) and [isolated manual acceptance guide](docs/development/batch-1/ManualAcceptance.md). Interactive acceptance remains pending.
 
 ---
 

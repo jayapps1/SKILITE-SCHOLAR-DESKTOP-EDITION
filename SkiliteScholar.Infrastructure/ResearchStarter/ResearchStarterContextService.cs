@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using SkiliteScholar.Application.Abstractions.Caching;
 using SkiliteScholar.Application.Auth;
 using SkiliteScholar.Application.ResearchStarter;
+using SkiliteScholar.Application.Writer;
 using SkiliteScholar.Domain.ResearchStarter;
 
 namespace SkiliteScholar.Infrastructure.ResearchStarter;
@@ -74,7 +75,13 @@ public sealed class ResearchStarterContextService(
                     warnings.Add("Project scope has not been specified yet.");
                 }
 
-                if (string.IsNullOrWhiteSpace(starter.ProposedSolution))
+                var profile = starter.ExtendedProfile;
+                var isSoftwareProject = ResearchDecisionGovernor.IsSoftwareEngineeringProject(starter.ProjectType,
+                    profile?.TechnologyStack, profile?.SystemArchitecture, profile?.SoftwareDevelopmentMethodology,
+                    profile?.FunctionalRequirementsSummary);
+                // A missing software solution is irrelevant to documentary, educational and other
+                // non-software studies. Reuse Writer's discipline decision rather than title heuristics.
+                if (isSoftwareProject && string.IsNullOrWhiteSpace(starter.ProposedSolution))
                 {
                     warnings.Add("Proposed software solution has not been specified yet.");
                 }

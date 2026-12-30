@@ -18,6 +18,7 @@ public sealed partial class QuestionnaireWorkflowFindingItem : ObservableObject
     public required QuestionnaireWorkflowFinding Finding { get; init; }
     public string Title => Finding.Question;
     public string Category => Finding.Category;
+    public string SectionGroup => string.IsNullOrWhiteSpace(Finding.SectionTitle) ? Finding.Category : Finding.SectionTitle;
     public bool CanApprove => Finding.CanApprove && IsSourceCurrent;
     public string Counts => $"Valid: {Finding.Result.ValidCount}   Missing: {Finding.Result.MissingCount}   Excluded: {Finding.Result.ExcludedCount}";
     public string Status => !IsSourceCurrent ? "Historical result — current source or relationship review required"
@@ -166,7 +167,7 @@ public sealed partial class QuestionnairesDataViewModel
             : "Saved calculated values are retained. Refresh the current responses and research relationships before approval.";
         WholeWorkflowFindings.Clear(); foreach (var row in rows) WholeWorkflowFindings.Add(row);
         _wholeWorkflowFindingsView = CollectionViewSource.GetDefaultView(WholeWorkflowFindings);
-        _wholeWorkflowFindingsView.GroupDescriptions.Clear(); _wholeWorkflowFindingsView.GroupDescriptions.Add(new PropertyGroupDescription(nameof(QuestionnaireWorkflowFindingItem.Category)));
+        _wholeWorkflowFindingsView.GroupDescriptions.Clear(); _wholeWorkflowFindingsView.GroupDescriptions.Add(new PropertyGroupDescription(nameof(QuestionnaireWorkflowFindingItem.SectionGroup)));
         OnPropertyChanged(nameof(WholeWorkflowFindingsView)); NotifyWholeWorkflowCommands();
     }
 

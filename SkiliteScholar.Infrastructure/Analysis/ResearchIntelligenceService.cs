@@ -86,16 +86,17 @@ public sealed class ResearchIntelligenceService(
 
                 var proposed = items.Count == 1
                     ? $"What evidence concerning {group.Key.ToLowerInvariant()} is needed to address the documented research purpose of {q.Title}?"
-                    : $"To what extent do {group.Key.ToLowerInvariant()} factors—specifically {SummarizeConstructs(items)}—influence the outcomes examined in {q.Title}?";
+                    : $"What patterns concerning {group.Key.ToLowerInvariant()}—specifically {SummarizeConstructs(items)}—are relevant to the documented research purpose of {q.Title}?";
 
                 if (existingTexts.Contains(proposed.Trim().ToLowerInvariant())) continue;
 
                 suggestions.Add(new QuestionnaireGroundedRqSuggestionDto(
                     ProposedResearchQuestion: proposed,
                     IsExactItemPromotion: false,
-                    Rationale: items.Count == 1
-                        ? (collected ? "Retrospective exploratory proposal after data collection; not a pre-established question. " : "") + "Construct-level proposal from instrument structure, not a copied questionnaire item. Review research intent, evidence and originating objectives."
-                        : $"Synthesized from {items.Count} related questionnaire items in section \"{group.Key}\" so formal research questions remain higher-level than individual survey items.",
+                    Rationale: (collected ? "Retrospective exploratory proposal after data collection; not a pre-established question. " : "")
+                        + (items.Count == 1
+                            ? "Construct-level proposal from instrument structure, not a copied questionnaire item. Review research intent, evidence and originating objectives."
+                            : $"Synthesized from {items.Count} related questionnaire items in section \"{group.Key}\". Review originating objectives, study design and evidence; instrument wording alone does not establish causality."),
                     SourceQuestionnaireTitle: q.Title,
                     SectionTheme: group.Key,
                     SupportingQuestionIds: items.Select(i => i.Id).ToList(),
@@ -454,7 +455,13 @@ public sealed class ResearchIntelligenceService(
         var researcherId = await EnsureAuthorizedWorkspaceAsync(workspaceId, cancellationToken).ConfigureAwait(false);
         await using var db = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
-        var contextQuestionnaires = await db.ResearchQuestionnaires.AsNoTracking().Include(q => q.Questions)
+        // Load the same local graph used by workflow freshness checks. Only aggregate summaries
+        // leave this method; respondent identifiers and raw/cleaned answers are never serialized.
+        var contextQuestionnaires = await db.ResearchQuestionnaires.AsNoTracking()
+            .Include(q => q.Questions).ThenInclude(i => i.Options)
+            .Include(q => q.Questions).ThenInclude(i => i.Mappings)
+            .Include(q => q.Respondents).ThenInclude(r => r.Values)
+            .AsSplitQuery()
             .Where(q => q.WorkspaceId == workspaceId && q.ResearcherId == researcherId && q.Status != QuestionnaireStatus.Archived)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -468,6 +475,14 @@ public sealed class ResearchIntelligenceService(
             .ConfigureAwait(false);
 
         var summaries = new List<StatisticalFindingContextSummaryDto>();
+        var instruments = contextQuestionnaires.ToDictionary(q => q.Id);
+        var currentGroups = new Dictionary<Guid, bool>();
+        foreach (var group in runs.Where(r => QuestionnaireWorkflowRecords.IsAggregate(r.ParametersJson)))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            currentGroups[group.Id] = instruments.TryGetValue(group.QuestionnaireId, out var instrument)
+                && await QuestionnaireWorkflowService.IsCurrentAsync(db, instrument, group, cancellationToken).ConfigureAwait(false);
+        }
         var canonicalRevision = await db.ResearchStarters.AsNoTracking().Where(s => s.WorkspaceId == workspaceId)
             .Select(s => (int?)s.ContextRevision).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         foreach (var r in runs)
@@ -476,10 +491,14 @@ public sealed class ResearchIntelligenceService(
             if (workflow?.Kind == "WholeQuestionnaireRun" || workflow?.IncludedInReport == false) continue;
             StatisticalAnalysisResultDto? parsed = null;
             try { parsed = JsonSerializer.Deserialize<StatisticalAnalysisResultDto>(r.ResultsJson, JsonOpts); } catch { }
-            if (parsed is null || !parsed.Succeeded) continue;
+            if (parsed is null || !parsed.Succeeded || parsed.WorkspaceId != workspaceId
+                || parsed.QuestionnaireId != r.QuestionnaireId) continue;
 
             var meta = qMeta.TryGetValue(r.QuestionnaireId, out var m) ? m : (parsed.QuestionnaireTitle, r.DatasetRevisionAtRun, parsed.IsSimulated);
-            var stale = meta.Item2 != r.DatasetRevisionAtRun || workflow is not null && workflow.CanonicalRevisionAtRun != canonicalRevision;
+            // A child cannot certify its own parent. Missing or changed aggregate provenance
+            // fails closed while the immutable stored calculation remains available for review.
+            var stale = meta.Item2 != r.DatasetRevisionAtRun || workflow is not null
+                && (workflow.CanonicalRevisionAtRun != canonicalRevision || !currentGroups.GetValueOrDefault(workflow.GroupId));
             if (!qMeta.ContainsKey(r.QuestionnaireId)) continue;
             parsed = parsed with { IsSimulated = parsed.IsSimulated || meta.Item3 };
             var metric = !string.IsNullOrWhiteSpace(parsed.PrimaryStatisticLabel) && parsed.PrimaryStatisticValue.HasValue

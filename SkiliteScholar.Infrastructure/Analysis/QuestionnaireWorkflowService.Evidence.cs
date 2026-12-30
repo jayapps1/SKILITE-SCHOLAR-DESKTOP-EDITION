@@ -90,10 +90,7 @@ public sealed partial class QuestionnaireWorkflowService
             var freshness = new Dictionary<Guid, bool>();
             foreach (var group in groups.Values)
             {
-                var metadata = QuestionnaireWorkflowRecords.Read(group.ParametersJson)!;
-                var calculation = CalculationFingerprint(q, metadata.IncludeSimulated, metadata.ExcludePotentialDuplicates);
-                var review = await ReviewFingerprintAsync(db, q, calculation, cancellationToken).ConfigureAwait(false);
-                freshness[group.Id] = group.DatasetRevisionAtRun == q.DatasetRevision && calculation == metadata.CalculationFingerprint && review == metadata.ReviewFingerprint;
+                freshness[group.Id] = await IsCurrentAsync(db, q, group, cancellationToken).ConfigureAwait(false);
                 currentAnalysis |= freshness[group.Id];
             }
             var staleForInstrument = freshness.Values.Any(current => !current);

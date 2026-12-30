@@ -16,6 +16,8 @@ public sealed record QuestionnaireWorkflowFinding(Guid Id, Guid QuestionId, stri
     StatisticalAnalysisResultDto Result, string Interpretation, AnalysisFindingStatus Status, bool IncludedInReport,
     IReadOnlyList<Guid> ObjectiveIds, IReadOnlyList<Guid> ResearchQuestionIds)
 {
+    /// <summary>Original instrument section for consolidated review; independent of the analytical category.</summary>
+    public string? SectionTitle { get; init; }
     public bool CanApprove => Result.Succeeded && Result.ValidCount > 0;
     public bool IsApproved => Status == AnalysisFindingStatus.ApprovedFinding && IncludedInReport;
 }

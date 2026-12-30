@@ -52,12 +52,14 @@
                         <WrapPanel KeyboardNavigation.TabNavigation="Continue">
                             <Button Content="_Questionnaires" Command="{Binding SelectManagerAreaCommand}" CommandParameter="0" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" AutomationProperties.Name="Questionnaires area" />
                             <Button Content="_Responses" Command="{Binding SelectManagerAreaCommand}" CommandParameter="1" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" AutomationProperties.Name="Responses area" />
+                            <Button Content="_Analysis" Command="{Binding SelectManagerAreaCommand}" CommandParameter="2" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" AutomationProperties.Name="Analysis area" />
                             <Button Content="Research _Findings" Command="{Binding SelectManagerAreaCommand}" CommandParameter="3" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" AutomationProperties.Name="Research Findings area" />
                             <Button Content="Advanced Research Tools" Command="{Binding SelectManagerAreaCommand}" CommandParameter="4" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8" AutomationProperties.Name="Advanced Research Tools" />
                             <Button Content="_Create Questionnaire" Command="{Binding ShowCreateQuestionnaireCommand}" Style="{StaticResource Button.Primary}" Margin="0,0,8,8" IsEnabled="{Binding IsEditable}" />
                             <Button Content="Google connection" Command="{Binding OpenGoogleSettingsCommand}" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8" />
                         </WrapPanel>
                         <TextBlock Text="{Binding ManagerAreaLabel}" Style="{StaticResource Text.CardTitle}" Margin="0,4,0,0" />
+                        <TextBlock Text="Import Questionnaire → Analyse Questionnaire → Review Findings → Use in Research" TextWrapping="Wrap" Style="{StaticResource Text.Caption}" Margin="0,6,0,0" />
                     </StackPanel>
                 </Border>
 

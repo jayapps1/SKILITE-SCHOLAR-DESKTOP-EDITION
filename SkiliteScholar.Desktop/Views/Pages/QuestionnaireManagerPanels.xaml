@@ -132,8 +132,18 @@
         <Border Style="{StaticResource Card}" Margin="0,0,0,16" Visibility="{Binding IsManagerAnalyse, Converter={StaticResource BoolToVisibility}}">
             <StackPanel>
                 <TextBlock Text="Analyse Questionnaire" Style="{StaticResource Text.CardTitle}" />
-                <TextBlock Text="Start with Intelligent Automatic Analysis. It uses the existing deterministic engine to summarize eligible items independently. Basic summaries do not require objective mapping." TextWrapping="Wrap" Margin="0,8" />
+                <TextBlock Text="Analyse all eligible questions with one action. Results are saved automatically and opened for review. No objective, variable or statistical-method selection is required." TextWrapping="Wrap" Margin="0,8" />
                 <TextBlock Text="{Binding SelectedManagerCard.Item.Responses.Description}" TextWrapping="Wrap" Margin="0,0,0,10" />
+                <TextBlock Text="{Binding ActiveQuestionnaire.Title}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,8" />
+                <WrapPanel>
+                    <Button Content="Analyse Questionnaire" Command="{Binding AnalyseWholeActiveQuestionnaireCommand}" Style="{StaticResource Button.Primary}" Margin="0,0,8,8" AutomationProperties.Name="Analyse entire questionnaire and save findings" />
+                    <Button Content="Analyse Simulated Test Data" Command="{Binding AnalyseSimulatedQuestionnaireCommand}" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" Visibility="{Binding IsManagerSimulation, Converter={StaticResource BoolToVisibility}}" />
+                    <Button Content="Review Findings" Command="{Binding SelectManagerAreaCommand}" CommandParameter="3" Style="{StaticResource Button.Secondary}" Margin="0,0,8,8" />
+                    <Button Content="Cancel analysis" Command="{Binding CancelWholeQuestionnaireAnalysisCommand}" Style="{StaticResource Button.Ghost}" Margin="0,0,8,8" Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
+                </WrapPanel>
+                <TextBlock Text="{Binding WholeWorkflowStatus}" TextWrapping="Wrap" Margin="0,0,0,10" AutomationProperties.LiveSetting="Polite" />
+                <Expander Header="Advanced analysis options" IsExpanded="False" Margin="0,8,0,0">
+                <StackPanel Margin="0,8,0,0">
                 <TextBlock Text="{Binding ManagerAnalysisAvailabilityMessage}" TextWrapping="Wrap" Margin="0,0,0,10" />
                 <TextBlock Text="SIMULATED TEST DATA — NOT FOR EMPIRICAL SUBMISSION" FontWeight="Bold" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="{Binding IsManagerSimulation, Converter={StaticResource BoolToVisibility}}" />
                 <TextBlock Text="Analysis scope" Style="{StaticResource Text.FieldLabel}" />
@@ -154,7 +164,7 @@
                         <Button Content="Advanced analysis and comparisons" Command="{Binding OpenManagerAdvancedAnalysisCommand}" Style="{StaticResource Button.Secondary}" Margin="0,10,0,0" HorizontalAlignment="Left" />
                     </StackPanel>
                 </Expander>
-                <Button Content="Analyse Questionnaire" Command="{Binding AnalyseManagedQuestionnaireCommand}" Style="{StaticResource Button.Primary}" HorizontalAlignment="Left" />
+                <Button Content="Run selected advanced analysis" Command="{Binding AnalyseManagedQuestionnaireCommand}" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" />
                 <TextBlock Text="{Binding ManagerAnalysisStatus}" TextWrapping="Wrap" Margin="0,10" />
                 <ItemsControl ItemsSource="{Binding ManagerAnalysisResults}">
                     <ItemsControl.ItemTemplate><DataTemplate>
@@ -167,6 +177,8 @@
                         </StackPanel></Border>
                     </DataTemplate></ItemsControl.ItemTemplate>
                 </ItemsControl>
+                </StackPanel>
+                </Expander>
             </StackPanel>
         </Border>
 

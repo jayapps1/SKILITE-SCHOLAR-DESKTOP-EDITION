@@ -23,10 +23,7 @@ public sealed partial class QuestionnaireWorkflowService
         // produce identical timestamps. Older immutable runs remain available as historical evidence.
         foreach (var candidate in candidates)
         {
-            var metadata = QuestionnaireWorkflowRecords.Read(candidate.ParametersJson)!;
-            var calculation = CalculationFingerprint(q, metadata.IncludeSimulated, metadata.ExcludePotentialDuplicates);
-            if (candidate.DatasetRevisionAtRun == q.DatasetRevision && metadata.CalculationFingerprint == calculation
-                && metadata.ReviewFingerprint == await ReviewFingerprintAsync(db, q, calculation, cancellationToken).ConfigureAwait(false))
+            if (await IsCurrentAsync(db, q, candidate, cancellationToken).ConfigureAwait(false))
             { aggregate = candidate; break; }
         }
         aggregate ??= candidates.FirstOrDefault();
@@ -56,7 +53,8 @@ public sealed partial class QuestionnaireWorkflowService
                 : result.Method == AnalysisMethodKind.QualitativeThematicSummary ? "Written-response review" : "Question-by-question results";
             findings.Add(new(run.Id, itemId, child.QuestionTextAtRun ?? run.Title, category, result,
                 run.AcademicInterpretation ?? Describe(result), run.Status, child.IncludedInReport,
-                ReadIds(run.LinkedObjectiveIdsJson), ReadIds(run.LinkedResearchQuestionIdsJson)));
+                ReadIds(run.LinkedObjectiveIdsJson), ReadIds(run.LinkedResearchQuestionIdsJson))
+            { SectionTitle = child.SectionTitleAtRun ?? item?.SectionTitle });
         }
         var order = q.Questions.ToDictionary(i => i.Id, i => i.DisplayOrder);
         var warnings = dataset.Results.SelectMany(r => r.AssumptionsAndLimitations).Distinct().ToList();

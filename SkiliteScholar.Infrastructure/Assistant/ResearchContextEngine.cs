@@ -51,6 +51,8 @@ public sealed class ResearchContextEngine(
             throw new UnauthorizedAccessException("An authenticated, unlocked researcher session is required.");
         }
 
+        var researcherId = currentUser.ResearcherId.Value;
+        var sessionId = currentUser.ActiveSessionId;
         await workspaceService.EnsureAuthorizedOwnerAsync(request.WorkspaceId, cancellationToken).ConfigureAwait(false);
         var wsDto = await workspaceService.GetByIdAsync(request.WorkspaceId, cancellationToken).ConfigureAwait(false)
             ?? throw new UnauthorizedAccessException("Workspace not found or unauthorized.");
@@ -217,6 +219,10 @@ public sealed class ResearchContextEngine(
             {
                 missingWarnings.Add($"{staleCount} saved statistical analysis run(s) may be outdated because the source dataset was updated.");
             }
+            if (statisticalSummaries.Any(s => s.IsSimulated))
+                excludedNotes.Add("Simulated findings remain labelled local summaries; their values are excluded from AI writing prompts and Writer empirical readiness.");
+            // Retain explicitly labelled simulation summaries for existing local review/export callers.
+            // Both provider prompt formatters exclude their values; Writer readiness also rejects them.
             statisticalSummaries = statisticalSummaries.Where(s => !s.IsPotentiallyStale
                 && s.Status == SkiliteScholar.Domain.Analysis.AnalysisFindingStatus.ApprovedFinding).ToArray();
         }
@@ -261,6 +267,13 @@ public sealed class ResearchContextEngine(
             request.MaxInputTokenBudget, coreTokens + supplementalTokens, academicEvidence, projectEvidence, history);
         wasTrimmed |= customFieldsTrimmed || supplementalTrimmed;
         excludedNotes.AddRange(budgetExcluded);
+
+        // Context retrieval crosses several asynchronous services. Never release an earlier
+        // researcher's context after a lock, sign-out, account switch or replacement session.
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!currentUser.IsAuthenticated || currentUser.IsLocked || currentUser.ResearcherId != researcherId
+            || currentUser.ActiveSessionId != sessionId)
+            throw new UnauthorizedAccessException("The researcher session changed while research context was loading. Unlock the current profile and retry.");
 
         return new AssembledResearchContext(
             WorkspaceId: request.WorkspaceId,

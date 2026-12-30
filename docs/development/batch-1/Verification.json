@@ -1,0 +1,269 @@
+﻿{
+    "VerifiedUtc":  "2026-12-30T18:29:21.8499063+00:00",
+    "InitialCommit":  "9d122b0bb02f48ff51a96d9031ca1e25d3d00fa1",
+    "PreImplementationBackupCommit":  "6c0c0ff4cd71340ac019771326857d616188e3a6",
+    "Readiness":  "Automated verification passed - manual acceptance pending",
+    "Baseline":  {
+                     "Passed":  907,
+                     "Failed":  0,
+                     "Skipped":  0,
+                     "Total":  907,
+                     "Suites":  [
+                                    {
+                                        "Suite":  "desktop",
+                                        "Total":  83,
+                                        "Passed":  83,
+                                        "Failed":  0,
+                                        "Skipped":  0,
+                                        "TrxSha256":  "B6684F1C79DB1766244CC00924B3875481F55C350DC5EF3EEB24EA59F0A422FC",
+                                        "Start":  "2026-12-30T17:30:15.5493799+00:00",
+                                        "Finish":  "2026-12-30T17:30:25.8731029+00:00"
+                                    },
+                                    {
+                                        "Suite":  "application",
+                                        "Total":  790,
+                                        "Passed":  790,
+                                        "Failed":  0,
+                                        "Skipped":  0,
+                                        "TrxSha256":  "D2C03A4A7C44840CDACD29C9289E66E59CEE141EF889BFDB05B453C9B69773DB",
+                                        "Start":  "2026-12-30T17:30:15.1914586+00:00",
+                                        "Finish":  "2026-12-30T17:39:58.9572248+00:00"
+                                    },
+                                    {
+                                        "Suite":  "cloud",
+                                        "Total":  34,
+                                        "Passed":  34,
+                                        "Failed":  0,
+                                        "Skipped":  0,
+                                        "TrxSha256":  "7BA16AB321BA4B2901A24AE2373836E7D167C8A955D0064BBE97B47D7384D383",
+                                        "Start":  "2026-12-30T17:30:14.9151687+00:00",
+                                        "Finish":  "2026-12-30T17:30:37.3913377+00:00"
+                                    }
+                                ]
+                 },
+    "Final":  {
+                  "Passed":  928,
+                  "Failed":  0,
+                  "Skipped":  0,
+                  "Total":  928,
+                  "Unfiltered":  true,
+                  "Suites":  [
+                                 {
+                                     "Suite":  "cloud",
+                                     "Total":  34,
+                                     "Passed":  34,
+                                     "Failed":  0,
+                                     "Skipped":  0,
+                                     "TrxSha256":  "64C33AE8519057A4938415BF6EC7E8309A06B38931500D0739DDDBCCAE4A1D77",
+                                     "Start":  "2026-12-30T18:10:13.7304039+00:00",
+                                     "Finish":  "2026-12-30T18:10:31.3581181+00:00"
+                                 },
+                                 {
+                                     "Suite":  "desktop",
+                                     "Total":  84,
+                                     "Passed":  84,
+                                     "Failed":  0,
+                                     "Skipped":  0,
+                                     "TrxSha256":  "4789BB47D3989D7737E9AD29D84E5F19BBF919AC92ED282631889FB1F9712A8D",
+                                     "Start":  "2026-12-30T18:10:14.6214061+00:00",
+                                     "Finish":  "2026-12-30T18:10:23.6297186+00:00"
+                                 },
+                                 {
+                                     "Suite":  "application",
+                                     "Total":  810,
+                                     "Passed":  810,
+                                     "Failed":  0,
+                                     "Skipped":  0,
+                                     "TrxSha256":  "740E802A4BDBEED358BEF3C4FF6DFDE6E7D4AA6C763D92ABF7BFB64811014CCF",
+                                     "Start":  "2026-12-30T18:10:13.8851003+00:00",
+                                     "Finish":  "2026-12-30T18:19:51.8081812+00:00"
+                                 }
+                             ]
+              },
+    "BaselineCasesRetained":  907,
+    "RemovedBaselineCases":  [
+
+                             ],
+    "AdditionalExecutedCases":  [
+                                    "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.Batch1_PrimaryAnalysisNavigationUsesSavedWholeWorkflowWithoutSpecialistConfiguration",
+                                    "SkiliteScholar.Tests.Assistant.ResearchContextEngineTests.Batch1_ContextCannotReturnAfterItsResearcherSessionChanges(change: \"lock\")",
+                                    "SkiliteScholar.Tests.Assistant.ResearchContextEngineTests.Batch1_ContextCannotReturnAfterItsResearcherSessionChanges(change: \"renew\")",
+                                    "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.Batch1_InstrumentDerivedQuestionsDiscloseCollectionStageWithoutAssumingCausality(itemCount: 1, collected: True)",
+                                    "SkiliteScholar.Tests.Assistant.ResearchContextEngineTests.Batch1_GeneralAssistantRetainsLabelledLocalSimulationButExcludesItsValuesFromGeneration",
+                                    "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.Batch1_GeneralEvidenceSummaryHonoursWholeAnalysisFingerprintsAndParentProvenance(change: \"missing-parent\")",
+                                    "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.Batch1_GeneralEvidenceSummaryHonoursWholeAnalysisFingerprintsAndParentProvenance(change: \"classification\")",
+                                    "SkiliteScholar.Tests.Assistant.ResearchContextEngineTests.Batch1_UnspecifiedDisciplineDoesNotAcquireSoftwareImplementationRequirements(documentType: ResearchProposal)",
+                                    "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.Batch1_GeneralEvidenceSummaryHonoursWholeAnalysisFingerprintsAndParentProvenance(change: \"relationship\")",
+                                    "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.Batch1_InstrumentDerivedQuestionsDiscloseCollectionStageWithoutAssumingCausality(itemCount: 2, collected: True)",
+                                    "SkiliteScholar.Tests.Assistant.ResearchContextEngineTests.Batch1_UnspecifiedDisciplineDoesNotAcquireSoftwareImplementationRequirements(documentType: FinalYearProjectReport)",
+                                    "SkiliteScholar.Tests.Assistant.ResearchContextEngineTests.Batch1_StarterOnlyRequestsSoftwareSolutionContextForASoftwareStudy(discipline: \"Education\", expectedWarning: False)",
+                                    "SkiliteScholar.Tests.Assistant.ResearchContextEngineTests.Batch1_StarterOnlyRequestsSoftwareSolutionContextForASoftwareStudy(discipline: \"Software engineering\", expectedWarning: True)",
+                                    "SkiliteScholar.Tests.Assistant.ResearchContextEngineTests.Batch1_ImportedQuestionnaireInterpretationsAreDataAndNeverSystemInstructions",
+                                    "SkiliteScholar.Tests.Assistant.ResearchContextEngineTests.Batch1_ContextCannotReturnAfterItsResearcherSessionChanges(change: \"signout\")",
+                                    "SkiliteScholar.Tests.Assistant.ResearchContextEngineTests.Batch1_PromptAndWriterPreviewExcludeSimulatedApprovedFindingsAtTheirBoundaries",
+                                    "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.Batch1_InstrumentDerivedQuestionsDiscloseCollectionStageWithoutAssumingCausality(itemCount: 1, collected: False)",
+                                    "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.Batch1_InstrumentDerivedQuestionsDiscloseCollectionStageWithoutAssumingCausality(itemCount: 2, collected: False)",
+                                    "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.Batch1_GeneralEvidenceSummaryHonoursWholeAnalysisFingerprintsAndParentProvenance(change: \"response\")",
+                                    "SkiliteScholar.Tests.Assistant.ResearchContextEngineTests.Batch1_ContextCannotReturnAfterItsResearcherSessionChanges(change: \"switch\")",
+                                    "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.Batch1_WholeAnalysisRetainsOriginalInstrumentSectionsAcrossDatabaseReload"
+                                ],
+    "Targeted":  {
+                     "NewCases":  21,
+                     "ExistingSimulationExportCase":  1,
+                     "Application":  21,
+                     "Desktop":  1,
+                     "Total":  22,
+                     "Failed":  0,
+                     "Skipped":  0,
+                     "Suites":  [
+                                    {
+                                        "Suite":  "desktop",
+                                        "Total":  1,
+                                        "Passed":  1,
+                                        "Failed":  0,
+                                        "Skipped":  0,
+                                        "TrxSha256":  "A14618899FF75AA0175F6AB7E0ED192D0C58A0C0F24A7479714006F72BAB0F0F",
+                                        "Start":  "2026-12-30T18:06:59.2437835+00:00",
+                                        "Finish":  "2026-12-30T18:07:05.1259646+00:00"
+                                    },
+                                    {
+                                        "Suite":  "application",
+                                        "Total":  21,
+                                        "Passed":  21,
+                                        "Failed":  0,
+                                        "Skipped":  0,
+                                        "TrxSha256":  "00E0CBEBB4A3FDF3E6B8DAE4BDE5AA0444B21667E297E9E5440596D8FAC15974",
+                                        "Start":  "2026-12-30T18:06:58.6378517+00:00",
+                                        "Finish":  "2026-12-30T18:08:07.0469853+00:00"
+                                    }
+                                ]
+                 },
+    "IntermediateRuns":  [
+                             "Sandbox baseline: known DPAPI profile restriction; not a successful baseline.",
+                             "Interrupted pre-resumption attempts: no complete application receipt; not counted.",
+                             "Original-source targeted reproduction: 15 failed, 2 passed.",
+                             "First corrected targeted run: 16 passed, 1 failed; classification fixture then changed to confirm the effective field role.",
+                             "First candidate passed 18 new cases; full regression completed with 924 passed, 1 failed, zero skipped. The existing labelled local simulation review/export test was preserved. Simulation statistical values are now excluded at provider prompt boundaries while labelled local summaries remain available. Two further cases cover discipline-appropriate Starter warnings. No existing assertion or threshold was weakened."
+                         ],
+    "Build":  {
+                  "Passed":  true,
+                  "ExitCode":  0,
+                  "Warnings":  0,
+                  "Errors":  0,
+                  "Command":  "dotnet build SkiliteScholar.sln -c Release --no-restore",
+                  "LogSha256":  "4EB3C0F36809900F216E9335BD523B1FCF93B4FECDAED94376CD078EBBC3F7F1"
+              },
+    "TestsCommand":  "dotnet test SkiliteScholar.sln -c Release --no-build --no-restore --settings docs/development/phase-7e4b1e-part-d2a-universal-questionnaire-workflow/Verification.runsettings --logger trx --results-directory TestOutputs/Batch1/FinalVerified",
+    "TestsLogSha256":  "7B85E7F58A3D7341A4A645E6B2BBB04D8E24F6CFB8951627E08F3096598B36F1",
+    "NoPendingEfModelChanges":  true,
+    "EfExitCode":  0,
+    "EfLogSha256":  "388F8374F65A0FA9ED7C6CB381E8A97BD712A5DB8219857E3C70CE4434EF5B88",
+    "NewMigrations":  0,
+    "SourceFilesVerified":  16,
+    "SourceHashes":  {
+                         "value":  [
+                                       {
+                                           "Path":  "SkiliteScholar.Application/Analysis/QuestionnaireWorkflowContracts.cs",
+                                           "Sha256":  "20059092AEACB9ED2928D5EC48009C807D2F2228980C6A93DB108A0438C094D9"
+                                       },
+                                       {
+                                           "Path":  "SkiliteScholar.Desktop.Tests/Batch1QuestionnaireNavigationTests.cs",
+                                           "Sha256":  "38D23136CB45042BA71CDAC393F920ED7725AD8B6413569B52CF9212D6E523AF"
+                                       },
+                                       {
+                                           "Path":  "SkiliteScholar.Desktop/ViewModels/Pages/QuestionnairesDataViewModel.Manager.cs",
+                                           "Sha256":  "787C7B1F6BB5DF46F445371D231AFAC1F7284E5B608BD9ABC78362ABDD7CDEF6"
+                                       },
+                                       {
+                                           "Path":  "SkiliteScholar.Desktop/ViewModels/Pages/QuestionnairesDataViewModel.WholeWorkflow.cs",
+                                           "Sha256":  "B8092B54131357CDFDBCE93F469F23CA18EA95752F674FA364E794CF86F6EB31"
+                                       },
+                                       {
+                                           "Path":  "SkiliteScholar.Desktop/Views/Pages/QuestionnaireManagerPanels.xaml",
+                                           "Sha256":  "6D1D5AEDBA59C670608A95DAD80513971942234A699EC516659C5F24B928D247"
+                                       },
+                                       {
+                                           "Path":  "SkiliteScholar.Desktop/Views/Pages/QuestionnairesDataView.xaml",
+                                           "Sha256":  "CBAC5955AC883E4F014F594C0CD867070122FDFE90533DBB28DDF9326F116C50"
+                                       },
+                                       {
+                                           "Path":  "SkiliteScholar.Infrastructure/Analysis/QuestionnaireWorkflowService.cs",
+                                           "Sha256":  "6F601729A73CE7AC87EBA728E27FF76DC78904819C11BABDAFEDC635C4BEC26E"
+                                       },
+                                       {
+                                           "Path":  "SkiliteScholar.Infrastructure/Analysis/QuestionnaireWorkflowService.Evidence.cs",
+                                           "Sha256":  "5E4D9E3290BC5B4D51A1DBFA1038AAB9EE8AEE170EA10427A0D8444C2FB7B2B0"
+                                       },
+                                       {
+                                           "Path":  "SkiliteScholar.Infrastructure/Analysis/QuestionnaireWorkflowService.Persistence.cs",
+                                           "Sha256":  "A91034EECDBE0093F4D562CBDAADD7C16811FEC050AF21F739EFA969F7C5C01C"
+                                       },
+                                       {
+                                           "Path":  "SkiliteScholar.Infrastructure/Analysis/ResearchIntelligenceService.cs",
+                                           "Sha256":  "70A2CF3BF4FBCA7DDAADF01AA585E010DC5B7BE4BC093EE29A52C9F2A3BDDD53"
+                                       },
+                                       {
+                                           "Path":  "SkiliteScholar.Infrastructure/Assistant/ContextBudgetAndCitationServices.cs",
+                                           "Sha256":  "4418866BEC7A1ECEA2F3A440E1EA0F84FFA23D77E1BF5B742322832A0793A3CC"
+                                       },
+                                       {
+                                           "Path":  "SkiliteScholar.Infrastructure/Assistant/ResearchContextAndDraftServices.cs",
+                                           "Sha256":  "CBF87C351F8E6569BDDA7E57F9CE0F35AB93CBF098FC0F7847E29E5C9A2C27B2"
+                                       },
+                                       {
+                                           "Path":  "SkiliteScholar.Infrastructure/Assistant/ResearchContextEngine.cs",
+                                           "Sha256":  "51FE25707BF16101F68052CE0D40B55D079D8A8389E9B6C330947E45F8D7CEA5"
+                                       },
+                                       {
+                                           "Path":  "SkiliteScholar.Infrastructure/ResearchStarter/ResearchStarterContextService.cs",
+                                           "Sha256":  "1D926293362AFA70B9771D13308B21331AABDB5CEAE853B63BECFFD63642F1CA"
+                                       },
+                                       {
+                                           "Path":  "SkiliteScholar.Tests/Analysis/Batch1EvidenceFreshnessTests.cs",
+                                           "Sha256":  "CF47576952FD6FCC015681A8DD71CABD9A30F100DAAC2C63675B9EFEB4035E53"
+                                       },
+                                       {
+                                           "Path":  "SkiliteScholar.Tests/Assistant/Batch1ResearchContextIntegrityTests.cs",
+                                           "Sha256":  "06716AC99AC8A56A699D9ED4A9DC66692A292F01435A282927EA2016EB214C5F"
+                                       }
+                                   ],
+                         "Count":  16
+                     },
+    "ReviewedImplementationFiles":  [
+                                        "docs/development/batch-1/CompletionReport.md",
+                                        "docs/development/batch-1/ImplementationAudit.md",
+                                        "docs/development/batch-1/ManualAcceptance.md",
+                                        "docs/development/batch-1/ResearchRulesAndCoverage.md",
+                                        "docs/development/batch-1/Verification.json",
+                                        "README.md",
+                                        "SkiliteScholar.Application/Analysis/QuestionnaireWorkflowContracts.cs",
+                                        "SkiliteScholar.Desktop.Tests/Batch1QuestionnaireNavigationTests.cs",
+                                        "SkiliteScholar.Desktop/ViewModels/Pages/QuestionnairesDataViewModel.Manager.cs",
+                                        "SkiliteScholar.Desktop/ViewModels/Pages/QuestionnairesDataViewModel.WholeWorkflow.cs",
+                                        "SkiliteScholar.Desktop/Views/Pages/QuestionnaireManagerPanels.xaml",
+                                        "SkiliteScholar.Desktop/Views/Pages/QuestionnairesDataView.xaml",
+                                        "SkiliteScholar.Infrastructure/Analysis/QuestionnaireWorkflowService.cs",
+                                        "SkiliteScholar.Infrastructure/Analysis/QuestionnaireWorkflowService.Evidence.cs",
+                                        "SkiliteScholar.Infrastructure/Analysis/QuestionnaireWorkflowService.Persistence.cs",
+                                        "SkiliteScholar.Infrastructure/Analysis/ResearchIntelligenceService.cs",
+                                        "SkiliteScholar.Infrastructure/Assistant/ContextBudgetAndCitationServices.cs",
+                                        "SkiliteScholar.Infrastructure/Assistant/ResearchContextAndDraftServices.cs",
+                                        "SkiliteScholar.Infrastructure/Assistant/ResearchContextEngine.cs",
+                                        "SkiliteScholar.Infrastructure/ResearchStarter/ResearchStarterContextService.cs",
+                                        "SkiliteScholar.Tests/Analysis/Batch1EvidenceFreshnessTests.cs",
+                                        "SkiliteScholar.Tests/Assistant/Batch1ResearchContextIntegrityTests.cs"
+                                    ],
+    "NormalWindowsProfileForDpapi":  true,
+    "ManualAcceptance":  "PENDING",
+    "InteractiveApplicationLaunched":  false,
+    "LiveGoogleActions":  0,
+    "PaidAiRequests":  0,
+    "OriginalResearchDatabasesModified":  false,
+    "JavaRepositoryModified":  false,
+    "RemainingInvestigations":  [
+                                    "QA-33",
+                                    "QA-34",
+                                    "Historical 133/150 source reconciliation",
+                                    "Manual/live/visual acceptance"
+                                ]
+}

@@ -17,7 +17,7 @@ internal sealed record QuestionnaireWorkflowMetadata(string Kind, string Calcula
     string ReviewFingerprint, Guid GroupId, Guid? QuestionId, Guid? ReusedFromRunId,
     bool IncludedInReport, QuestionnaireDatasetAnalysisDto? Dataset = null,
     bool IncludeSimulated = false, bool ExcludePotentialDuplicates = false, int? CanonicalRevisionAtRun = null,
-    string? QuestionTextAtRun = null);
+    string? QuestionTextAtRun = null, string? SectionTitleAtRun = null);
 
 internal static class QuestionnaireWorkflowRecords
 {
@@ -90,6 +90,23 @@ public sealed partial class QuestionnaireWorkflowService(IDbContextFactory<Schol
         return Hash(new { q.Id, q.DatasetRevision, q.Title, q.TargetPopulation, q.ResearchPurpose, calculation, revision,
             Relationships = q.Questions.OrderBy(i => i.Id).Select(i => new { i.Id, i.MappingStatus,
                 Links = i.Mappings.OrderBy(m => m.Id).Select(m => new { m.ResearchObjectiveId, m.ResearchQuestionId, m.TemplateSectionId }) }) });
+    }
+
+    /// <summary>
+    /// Revalidates a complete run against the fully loaded local instrument graph. Revision numbers
+    /// alone cannot establish freshness for restored/legacy data or changed review relationships.
+    /// Raw responses contribute only to local fingerprints and never enter provider summaries.
+    /// </summary>
+    internal static async Task<bool> IsCurrentAsync(ScholarDbContext db, ResearchQuestionnaire q,
+        ResearchAnalysisRun aggregate, CancellationToken ct)
+    {
+        var metadata = QuestionnaireWorkflowRecords.Read(aggregate.ParametersJson);
+        if (metadata is not { Kind: "WholeQuestionnaireRun" } || metadata.GroupId != aggregate.Id || aggregate.QuestionnaireId != q.Id
+            || aggregate.WorkspaceId != q.WorkspaceId || aggregate.ResearcherId != q.ResearcherId
+            || aggregate.DatasetRevisionAtRun != q.DatasetRevision) return false;
+        var calculation = CalculationFingerprint(q, metadata.IncludeSimulated, metadata.ExcludePotentialDuplicates);
+        return metadata.CalculationFingerprint == calculation
+            && metadata.ReviewFingerprint == await ReviewFingerprintAsync(db, q, calculation, ct).ConfigureAwait(false);
     }
 
     public async Task<QuestionnaireWorkflowSnapshot> AnalyseEntireQuestionnaireAsync(QuestionnaireWorkflowRequest request,
@@ -169,7 +186,7 @@ public sealed partial class QuestionnaireWorkflowService(IDbContextFactory<Schol
                 var childId = Identity($"finding|{id:N}|{questionId:N}");
                 var child = CreateRun(q, actor, childId, item.QuestionText, result,
                     metadata with { Kind = "WholeQuestionnaireFinding", QuestionId = questionId, IncludedInReport = true, Dataset = null,
-                        QuestionTextAtRun = item.QuestionText }, now);
+                        QuestionTextAtRun = item.QuestionText, SectionTitleAtRun = item.SectionTitle ?? string.Empty }, now);
                 child.AcademicInterpretation = Describe(result);
                 var links = item.MappingStatus is QuestionnaireMappingStatus.Approved or QuestionnaireMappingStatus.Manual ? item.Mappings : [];
                 child.LinkedObjectiveIdsJson = JsonSerializer.Serialize(links.Where(m => m.ResearchObjectiveId.HasValue).Select(m => m.ResearchObjectiveId!.Value).Distinct(), Json);

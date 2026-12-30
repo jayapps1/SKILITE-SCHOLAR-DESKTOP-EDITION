@@ -5,6 +5,7 @@ using SkiliteScholar.Application.Assistant;
 using SkiliteScholar.Application.Auth;
 using SkiliteScholar.Application.Sources;
 using SkiliteScholar.Application.Workspaces;
+using SkiliteScholar.Application.Writer;
 using SkiliteScholar.Domain.Assistant;
 using SkiliteScholar.Domain.Workspaces;
 using SkiliteScholar.Infrastructure.Persistence;
@@ -51,11 +52,16 @@ public sealed class ResearchContextService(
     public string FormatReadablePreview(ResearchContextSnapshot snapshot)
     {
         var c = snapshot.Context;
+        var starter = c.StarterContext;
+        var profile = starter?.ExtendedProfile;
+        var isSoftwareProject = ResearchDecisionGovernor.IsSoftwareEngineeringProject(starter?.ProjectType,
+            profile?.TechnologyStack, profile?.SystemArchitecture, profile?.SoftwareDevelopmentMethodology,
+            profile?.FunctionalRequirementsSummary);
         var sb = new StringBuilder();
         sb.AppendLine($"SKILITE SCHOLAR — RESEARCH CONTEXT PREVIEW (Rev {snapshot.ContextRevisionHash})");
         sb.AppendLine($"Workspace: {c.WorkspaceTitle}");
         sb.AppendLine($"Document Type: {ResearchDocumentTypeMetadata.GetDisplayName(c.DocumentType)} ({(ResearchDocumentTypeMetadata.IsProposal(c.DocumentType) ? "Planned Research / Proposal" : "Evidence-Based Report")})");
-        sb.AppendLine($"Document Purpose Guidance: {ResearchDocumentTypeMetadata.GetAiWritingDirective(c.DocumentType)}");
+        sb.AppendLine($"Document Purpose Guidance: {ResearchDocumentTypeMetadata.GetAiWritingDirective(c.DocumentType, isSoftwareProject)}");
         sb.AppendLine($"Mode: {c.Mode} | Operation: {c.RequestType}");
         sb.AppendLine($"AI Provider: {c.ActiveProviderDisplayName ?? c.ConfiguredProvider.ToString()} ({c.ConfiguredModelId})");
         sb.AppendLine($"Estimated Input Size: ~{c.EstimatedInputTokens:N0} / {c.MaxInputTokenBudget:N0} tokens" + (c.WasTrimmedForBudget ? " [budget trimmed]" : string.Empty));
@@ -180,17 +186,17 @@ public sealed class ResearchContextService(
             sb.AppendLine(c.ApprovedAlignmentContext);
         }
 
-        if (c.StatisticalFindingSummaries is { Count: > 0 } statSummaries)
+        var statSummaries = c.StatisticalFindingSummaries?.Where(s => !s.IsPotentiallyStale && !s.IsSimulated
+            && s.Status == SkiliteScholar.Domain.Analysis.AnalysisFindingStatus.ApprovedFinding).ToArray() ?? [];
+        if (statSummaries.Length > 0)
         {
             sb.AppendLine();
-            sb.AppendLine($"[Validated Deterministic Statistical Findings · {statSummaries.Count} run(s) · Preserve Exact Values & Never Emit Internal Status Strings]");
+            sb.AppendLine($"[Validated Deterministic Statistical Findings · {statSummaries.Length} run(s) · Preserve Exact Values & Never Emit Internal Status Strings]");
             foreach (var s in statSummaries)
             {
-                if (s.IsPotentiallyStale || s.Status != SkiliteScholar.Domain.Analysis.AnalysisFindingStatus.ApprovedFinding) continue;
-                var staleNote = s.IsPotentiallyStale ? " [Outdated — dataset updated]" : string.Empty;
-                sb.AppendLine($"  • {s.Title} ({s.QuestionnaireTitle}, valid n={s.ValidSampleSize}, missing={s.MissingCount}): {s.KeyMetricSummary}{staleNote}");
+                // This preview supplies Writer's provider prompt as well as local diagnostics.
+                sb.AppendLine($"  • {s.Title} ({s.QuestionnaireTitle}, valid n={s.ValidSampleSize}, missing={s.MissingCount}): {s.KeyMetricSummary}");
                 sb.AppendLine($"    Questionnaire {s.QuestionnaireId}; population: {s.Population}; purpose: {s.Purpose}; {s.EvidenceSummary}");
-                if (s.IsSimulated) sb.AppendLine("    SIMULATED TEST DATA - NOT FOR EMPIRICAL SUBMISSION. Keep separate from genuine empirical evidence; never describe as actual participation or successful evaluation.");
                 if (!string.IsNullOrWhiteSpace(s.ApprovedInterpretationExcerpt))
                 {
                     sb.AppendLine($"    Reviewed note: {s.ApprovedInterpretationExcerpt}");
