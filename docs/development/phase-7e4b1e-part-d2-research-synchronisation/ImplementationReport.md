@@ -53,7 +53,22 @@ Manual acceptance is **PAUSED / PENDING**. No desktop window, screenshot, live G
 
 ## F. Repository checkpoint
 
-Final automated verification is complete. The reviewed source and sanitized evidence are ready for the mandatory checkpoint on the existing authorized branch. Actual committed/pushed hashes and remote equality will replace this paragraph in the documentation-only receipt after the feature push. No self-referential unknown commit hash is asserted here.
+| Field | Verified feature checkpoint |
+| --- | --- |
+| Repository / origin | SKILITE-SCHOLAR-DESKTOP-EDITION / https://github.com/jayapps1/SKILITE-SCHOLAR-DESKTOP-EDITION.git |
+| Branch | `checkpoint/desktop-research-workflows-20261229` |
+| Previous commit | `201b3839814a5ad963e769c23dc0bca1074493e1` |
+| Feature commit | `c77a48c15c0c6ab6c406f194f3f0b42805c72e90` |
+| Commit message | feat: establish authoritative bidirectional research context synchronisation |
+| Changed files | 72 (53 verified source/test/migration/WPF files plus sanitized evidence/settings) |
+| Push / remote verification | Succeeded; authenticated ls-remote returned exactly `c77a48c15c0c6ab6c406f194f3f0b42805c72e90` |
+| Divergence / tree at feature observation | 0 ahead / 0 behind; clean |
+| Source / isolated launcher | All 53 source hashes match; existing isolated launcher unchanged |
+| Main / Java | Main unchanged at `12c15a4d364251e6bfea697b48e0c270c8dc9d37`; no Java repository mutations by this work |
+
+GitVerification.json records the observed feature-push state. This receipt and report are committed in a documentation-only follow-up with no verified source changes. Its final hash, aggregate changed-file count, clean tree and remote-tip equality are recorded in the completion response and ignored GitVerification.final.json, avoiding an unknown self-hash inside the commit itself.
+
+Only explicitly reviewed source/tests and sanitized evidence/settings were staged. The supporting scan found no high-confidence credential signature, tracked ignored file or private generated changed artifact. Existing ignore rules cover databases/journals, researcher profiles/uploads, credentials/local settings, caches/logs, build output and raw test artifacts. No force push, history rewrite, main merge or deployment occurred.
 
 ## G. Remaining issues and boundaries
 
