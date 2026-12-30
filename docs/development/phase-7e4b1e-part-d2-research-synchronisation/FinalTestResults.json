@@ -1,0 +1,90 @@
+{
+  "verifiedUtc": "2026-12-30T07:30:07.803547+00:00",
+  "startingHead": "201b3839814a5ad963e769c23dc0bca1074493e1",
+  "configuration": "Release",
+  "build": {
+    "passed": true,
+    "warnings": 0,
+    "errors": 0,
+    "logSha256": "878af84cc30c6b56d660c504e2fb7a76010d974400a1c8a8644f686f3e616cc6"
+  },
+  "unfiltered": true,
+  "tests": {
+    "passed": 864,
+    "failed": 0,
+    "skipped": 0,
+    "total": 864
+  },
+  "suites": [
+    {
+      "suite": "desktop",
+      "passed": 70,
+      "failed": 0,
+      "skipped": 0,
+      "total": 70,
+      "times": {
+        "creation": "2026-12-30T07:18:27.7865391+00:00",
+        "queuing": "2026-12-30T07:18:27.7865397+00:00",
+        "start": "2026-12-30T07:18:22.9374997+00:00",
+        "finish": "2026-12-30T07:18:36.9608918+00:00"
+      },
+      "trxSha256": "6ee4eb351fc1e52ab34151288c8b52f5cebadd66add544c502571a7f0f928882"
+    },
+    {
+      "suite": "application",
+      "passed": 760,
+      "failed": 0,
+      "skipped": 0,
+      "total": 760,
+      "times": {
+        "creation": "2026-12-30T07:18:29.8037479+00:00",
+        "queuing": "2026-12-30T07:18:29.8037487+00:00",
+        "start": "2026-12-30T07:18:22.6882552+00:00",
+        "finish": "2026-12-30T07:30:01.3064653+00:00"
+      },
+      "trxSha256": "6af21d7bc68e29a5a15f3930c7421afc052382915ff2c1023125ae4b70b96ce3"
+    },
+    {
+      "suite": "cloud",
+      "passed": 34,
+      "failed": 0,
+      "skipped": 0,
+      "total": 34,
+      "times": {
+        "creation": "2026-12-30T07:18:30.1002323+00:00",
+        "queuing": "2026-12-30T07:18:30.1002328+00:00",
+        "start": "2026-12-30T07:18:20.8954637+00:00",
+        "finish": "2026-12-30T07:18:45.4268343+00:00"
+      },
+      "trxSha256": "173841da8c80cd1c5767ff852692deeaf0358860adc453a7bdc16cb6fb0e7633"
+    }
+  ],
+  "baselineCasesRetained": 809,
+  "removedBaselineCases": [],
+  "netAdditionalExecutedCases": 55,
+  "sourceFilesVerified": 53,
+  "settings": {
+    "MaxCpuCount": 1,
+    "MaxParallelThreads": 2,
+    "ParallelizeTestCollections": true,
+    "sha256": "1c0e3a58139e7bca877119d01a73f4da4b7f062b087c789a1af21f302cb5ba2f"
+  },
+  "noPendingEfModelChanges": true,
+  "newMigrations": 1,
+  "efLogSha256": "388f8374f65a0fa9ed7c6cb381e8a97bd712a5db8219857e3c70ce4434ef5b88",
+  "normalWindowsProfileForRealDpapi": true,
+  "headlessStaDispatcherForWpfCommandTests": true,
+  "interactiveApplicationLaunched": false,
+  "paidAiRequests": 0,
+  "liveGoogleActions": 0,
+  "originalResearcherDatabasesModified": false,
+  "manualAcceptance": "PAUSED / PENDING",
+  "performanceMeasurements": [
+    {
+      "test": "D2_WriterFirstTypedObjectivesAndQuestionsSynchronizeThroughRealAcceptanceAndOriginatingObjectiveIds",
+      "milliseconds": 423.1266,
+      "scope": "Actual coordinated manuscript/canonical SQLite acceptance, excluding setup; mocked AI; one synthetic sample"
+    }
+  ],
+  "timingLimits": "One mocked-provider synthetic SQLite acceptance sample and test-case/suite durations; no live network, representative scale, visual responsiveness or production throughput certification."
+}

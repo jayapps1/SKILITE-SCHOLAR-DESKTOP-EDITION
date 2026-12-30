@@ -1,5 +1,6 @@
 ﻿using SkiliteScholar.Application.Assistant;
 using SkiliteScholar.Application.Retrieval;
+using SkiliteScholar.Application.ResearchStarter;
 using SkiliteScholar.Domain.Retrieval;
 using SkiliteScholar.Domain.Templates;
 using SkiliteScholar.Domain.Writer;
@@ -105,7 +106,10 @@ public sealed record SectionAiDraftRequest(
     int MaxAutoContinuationAttempts = 2,
     AcademicVisualPreference VisualPreference = AcademicVisualPreference.Automatic,
     IReadOnlyList<AcademicArtefactKind>? CustomArtefacts = null,
-    AcademicSectionPurpose? PurposeOverride = null);
+    AcademicSectionPurpose? PurposeOverride = null,
+    ResearchComponentGenerationIntent ResearchComponentIntent = ResearchComponentGenerationIntent.UseApproved,
+    ResearchComponentScope? ResearchComponentPurpose = null,
+    Guid? ResearchGenerationOperationId = null);
 
 public sealed record SectionAiDraftPreviewDto(
     Guid PreviewId,
@@ -147,6 +151,9 @@ public sealed record SectionAiDraftPreviewDto(
     IReadOnlyList<DecisionConflictFindingDto>? DecisionConflicts = null,
     bool SkippedDueToDisabledChapterHeading = false)
 {
+    public IReadOnlyList<ResearchComponentProposal>? ResearchComponents { get; init; }
+    public string? ResearchStructureFingerprint { get; init; }
+    public bool ReusedGenerationReceipt { get; init; }
     public bool IsIncompleteOrTruncated =>
         CompletionStatus is SkiliteScholar.Application.AI.AiCompletionStatus.OutputLimitReached
             or SkiliteScholar.Application.AI.AiCompletionStatus.Interrupted
@@ -343,7 +350,8 @@ public sealed record ApplyDraftPreviewRequest(
     IReadOnlyList<Guid>? ApprovedDiagramProposalIds = null,
     IReadOnlyList<Guid>? ApprovedFigureAttachmentIds = null,
     bool AllowDanglingRejectedArtefactReferences = false,
-    Guid? IdempotencyKey = null);
+    Guid? IdempotencyKey = null,
+    ApproveResearchComponentsRequest? ResearchComponentApproval = null);
 
 public sealed record BulkGenerationSectionPlanItemDto(
     Guid SectionId,

@@ -886,6 +886,7 @@ public sealed class LiteratureMatrixService(
             .FirstOrDefaultAsync(s => s.WorkspaceId == workspaceId, ct)
             .ConfigureAwait(false);
 
+        await SkiliteScholar.Infrastructure.ResearchStarter.CanonicalResearchLifecycle.FilterDetachedGraphAsync(db, starter, workspaceId, ct).ConfigureAwait(false);
         if (starter is null || starter.Objectives.Count == 0)
         {
             return [];

@@ -1,0 +1,52 @@
+<UserControl x:Class="SkiliteScholar.Desktop.Views.Pages.WriterResearchComponentsPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Border Style="{StaticResource Card.Compact}" Margin="0,0,0,12">
+        <StackPanel>
+            <TextBlock Text="Shared research components" FontWeight="SemiBold" FontSize="14" />
+            <TextBlock Text="{Binding ResearchSynchronizationStatus}" TextWrapping="Wrap" Margin="0,8" />
+            <WrapPanel>
+                <Button Content="Use approved wording" Command="{Binding UseApprovedResearchComponentsCommand}" Style="{StaticResource Button.Secondary}" Margin="0,0,6,6" />
+                <Button Content="Synchronise Research Components" Command="{Binding SynchroniseResearchComponentsCommand}" Style="{StaticResource Button.Secondary}" Margin="0,0,6,6" />
+                <Button Content="Review generated components" Command="{Binding ReviewGeneratedResearchComponentsCommand}" Style="{StaticResource Button.Secondary}" Margin="0,0,6,6" Visibility="{Binding HasCurrentAiPreview, Converter={StaticResource BoolToVisibility}}" />
+                <Button Content="Recover last component draft" Command="{Binding RecoverResearchComponentDraftCommand}" Style="{StaticResource Button.Secondary}" Margin="0,0,6,6" />
+            </WrapPanel>
+            <TextBlock Text="For generated components, use the existing Generate action below after selecting the intended operation." TextWrapping="Wrap" Style="{StaticResource Text.Caption}" Margin="0,4,0,6" />
+            <ComboBox ItemsSource="{Binding ResearchComponentIntentChoices}" SelectedItem="{Binding SelectedResearchComponentIntent}" DisplayMemberPath="Label" AutomationProperties.Name="Research component generation intent" />
+            <Expander Header="Approved research and section purpose" Margin="0,8">
+                <StackPanel>
+                    <TextBlock Text="{Binding SharedResearchSummary}" TextWrapping="Wrap" />
+                    <TextBlock Text="If the template purpose is unclear, confirm what this section contains before review." TextWrapping="Wrap" Margin="0,8,0,4" />
+                    <ComboBox ItemsSource="{Binding ResearchComponentPurposeChoices}" SelectedItem="{Binding SelectedResearchComponentPurpose}" DisplayMemberPath="Label" AutomationProperties.Name="Confirm research component section purpose" />
+                </StackPanel>
+            </Expander>
+            <StackPanel Visibility="{Binding HasResearchComponentReview, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock Text="Review the selected proposals. Existing approved wording remains authoritative until an explicit revision is approved. Manual manuscript wording is edited in the main editor, then reviewed again." TextWrapping="Wrap" Margin="0,6" />
+                <ItemsControl ItemsSource="{Binding ResearchComponentReviewItems}">
+                    <ItemsControl.ItemTemplate><DataTemplate>
+                        <Border Style="{StaticResource Panel.Inset}" Margin="0,6">
+                            <StackPanel>
+                                <CheckBox Content="{Binding KindLabel}" IsChecked="{Binding IsSelected}" FontWeight="SemiBold" />
+                                <TextBlock Text="{Binding Candidate.ApprovedWording}" TextWrapping="Wrap" Margin="0,6" />
+                                <TextBox Text="{Binding Wording, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" IsReadOnly="{Binding IsWordingReadOnly}" AutomationProperties.Name="Proposed research component wording" />
+                                <TextBlock Text="{Binding Candidate.ReviewMessage}" TextWrapping="Wrap" Margin="0,6" />
+                                <ComboBox ItemsSource="{Binding DataContext.ResearchComponentDecisionChoices, RelativeSource={RelativeSource AncestorType=UserControl}}" SelectedItem="{Binding Decision}" DisplayMemberPath="Label" AutomationProperties.Name="Research component approval decision" />
+                                <Expander Header="Revision target and known impact" Margin="0,6">
+                                    <StackPanel><TextBlock Text="Choose an existing component only when approving a revision." TextWrapping="Wrap" /><ComboBox ItemsSource="{Binding RevisionTargets}" SelectedItem="{Binding RevisionTarget}" DisplayMemberPath="Text" AutomationProperties.Name="Approved research component revision target" /><TextBlock Text="{Binding ImpactSummary}" TextWrapping="Wrap" Margin="0,6" /></StackPanel>
+                                </Expander>
+                                <Expander Header="Related approved objectives" Visibility="{Binding IsResearchQuestion, Converter={StaticResource BoolToVisibility}}">
+                                    <ItemsControl ItemsSource="{Binding RelatedObjectives}"><ItemsControl.ItemTemplate><DataTemplate><CheckBox IsChecked="{Binding IsSelected}"><TextBlock Text="{Binding Label}" TextWrapping="Wrap" /></CheckBox></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                                </Expander>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate></ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <CheckBox Content="I reviewed affected research relationships and evidence" IsChecked="{Binding ResearchComponentImpactReviewed}" Margin="0,8" />
+                <TextBlock Text="For collected-data amendments, explain whether the change is prospective, corrective or exploratory." TextWrapping="Wrap" />
+                <TextBox Text="{Binding ResearchComponentAmendmentReason, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" AutomationProperties.Name="Research component amendment reason" Margin="0,6" />
+                <Button Content="Accept and Synchronise" Command="{Binding AcceptAndSynchroniseResearchCommand}" Style="{StaticResource Button.Primary}" HorizontalAlignment="Left" />
+            </StackPanel>
+            <Button Content="Cancel synchronization" Command="{Binding CancelResearchSynchronizationCommand}" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,8,0,0" Visibility="{Binding IsResearchSynchronizationBusy, Converter={StaticResource BoolToVisibility}}" />
+        </StackPanel>
+    </Border>
+</UserControl>

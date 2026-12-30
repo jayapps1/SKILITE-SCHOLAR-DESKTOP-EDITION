@@ -539,6 +539,7 @@ public sealed partial class ResearchWriterViewModel
                 CuratedBlocks: curated,
                 AllowDanglingRejectedArtefactReferences: true,
                 IdempotencyKey: CurrentAiPreview.PreviewId));
+            await RecordWriterResearchAcceptanceAsync(CurrentAiPreview, null);
 
             _loadedSection = updated;
             SectionWordCount = updated.WordCount;

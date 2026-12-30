@@ -22,6 +22,22 @@
                 </StackPanel>
             </controls:PageHeader>
 
+            <Border Style="{StaticResource Card.Compact}" Margin="0,0,0,14" Visibility="{Binding HasActiveWorkspace, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel>
+                    <TextBlock Text="{Binding ResearchContextStatus}" TextWrapping="Wrap" />
+                    <Button Content="Review Shared Research" Command="{Binding ReviewSharedResearchCommand}" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" Margin="0,8,0,0" />
+                    <Expander Header="Archived research components" Margin="0,8,0,0">
+                        <StackPanel>
+                            <TextBlock Text="Historical identities and relationships are retained. Explain a restoration before approving it." TextWrapping="Wrap" />
+                            <TextBox Text="{Binding ResearchRestorationReason, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Research component restoration reason" Margin="0,6" />
+                            <ItemsControl ItemsSource="{Binding ArchivedResearchComponents}"><ItemsControl.ItemTemplate><DataTemplate>
+                                <StackPanel Margin="0,6"><TextBlock Text="{Binding Text}" TextWrapping="Wrap" /><Button Content="Review restoration" Command="{Binding DataContext.RestoreResearchComponentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{StaticResource Button.Secondary}" HorizontalAlignment="Left" /></StackPanel>
+                            </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                        </StackPanel>
+                    </Expander>
+                </StackPanel>
+            </Border>
+
             <!-- No workspace selected -->
             <Border Style="{StaticResource Card}" Padding="32"
                     Visibility="{Binding IsWorkspaceMissing, Converter={StaticResource BoolToVisibility}}">

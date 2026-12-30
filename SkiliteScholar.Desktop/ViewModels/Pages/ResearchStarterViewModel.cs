@@ -139,10 +139,16 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
         IResearchTemplateService? templateService = null,
         IResearchAlignmentService? alignmentService = null,
         SkiliteScholar.Application.AI.IAiProviderConfigurationService? alignmentProviderConfiguration = null,
-        SkiliteScholar.Application.AI.IAiModelRoutingService? alignmentRouting = null)
+        SkiliteScholar.Application.AI.IAiModelRoutingService? alignmentRouting = null,
+        IResearchContextChanges? researchContextChanges = null,
+        IResearchComponentSynchronizationService? researchSynchronization = null)
         : base(AppRoutes.ResearchStarter)
     {
         _starterService = starterService;
+        _researchSynchronization = researchSynchronization ?? alignmentService as IResearchComponentSynchronizationService;
+        _sharedResearchSubscription = new(researchContextChanges, workspaceContext, RefreshStarterSharedResearchAsync,
+            _ => ResearchContextStatus = "Shared research could not be refreshed. Your local edits are preserved; retry Review Shared Research.");
+        PropertyChanged += OnSharedResearchIdle;
         _contextService = contextService;
         _workspaceContext = workspaceContext;
         _profileService = profileService;
@@ -344,6 +350,7 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
     {
         _workspaceContext.Changed += OnWorkspaceContextChanged;
         await LoadForActiveWorkspaceAsync();
+        if (_researchSynchronization is not null) await RefreshStarterSharedResearchAsync();
     }
 
     public override void OnNavigatedFrom()
@@ -974,6 +981,7 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
     {
         if (_disposed) return;
         _disposed = true;
+        _sharedResearchSubscription?.Dispose(); PropertyChanged -= OnSharedResearchIdle;
         _autosaveTimer.Stop();
         _autosaveTimer.Tick -= OnAutosaveTick;
         _workspaceContext.Changed -= OnWorkspaceContextChanged;
@@ -1288,6 +1296,7 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
 
     private void OnWorkspaceContextChanged(object? sender, EventArgs e)
     {
+        ArchivedResearchComponents.Clear(); ResearchRestorationReason = ""; ResearchContextStatus = "";
         var dispatcher = System.Windows.Application.Current?.Dispatcher;
         dispatcher?.BeginInvoke(async () =>
         {
@@ -1297,6 +1306,7 @@ public sealed partial class ResearchStarterViewModel : PageViewModel, IDisposabl
             }
 
             await LoadForActiveWorkspaceAsync();
+            if (_researchSynchronization is not null) await RefreshStarterSharedResearchAsync();
         });
     }
 

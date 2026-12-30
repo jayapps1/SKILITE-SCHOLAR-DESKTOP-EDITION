@@ -1,0 +1,64 @@
+{
+  "status": "Verified by final current-source automated regression",
+  "testMethods": [
+    "D2_ManyToManyQuestionsAndInverseObjectivesRetainOriginatingIdentitiesWithUnequalCounts",
+    "D2_UnequalFiveObjectivesAndFourQuestionsAreAllowedButUnsupportedOneToOneManuscriptClaimsNeedReview",
+    "D2_LegacyQuestionnaireFirstApprovalUsesCanonicalRevisionsNotificationsAndNoDestructiveReplacement",
+    "D2_AnalysisFirstAndIndependentInstrumentsPreserveResponsesStatisticsAndSimulationSafeguards",
+    "D2_CombinedAimApprovalAndDisplayReorderingPreserveCanonicalIdsAndDocumentStage",
+    "D2_ActualForeignWorkspaceIdsAndAnotherResearcherCannotApproveOrReadAnOwnedSynchronization",
+    "D2_ArchiveAndReviewedRestorationRetainRowsAndExcludeArchivedComponentsFromStarterContext",
+    "D2_ArchivedComponentsAreExcludedFromAutomaticMappingSynthesisAndActiveWriterContextWithoutDeletingHistory"
+  ],
+  "executedCases": [
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2_CombinedAimApprovalAndDisplayReorderingPreserveCanonicalIdsAndDocumentStage",
+      "outcome": "Passed",
+      "duration": "00:00:03.6429707"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2_ArchiveAndReviewedRestorationRetainRowsAndExcludeArchivedComponentsFromStarterContext",
+      "outcome": "Passed",
+      "duration": "00:00:04.4416528"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2_ArchivedComponentsAreExcludedFromAutomaticMappingSynthesisAndActiveWriterContextWithoutDeletingHistory",
+      "outcome": "Passed",
+      "duration": "00:00:05.0163406"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2_UnequalFiveObjectivesAndFourQuestionsAreAllowedButUnsupportedOneToOneManuscriptClaimsNeedReview",
+      "outcome": "Passed",
+      "duration": "00:00:03.3312176"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2_ManyToManyQuestionsAndInverseObjectivesRetainOriginatingIdentitiesWithUnequalCounts",
+      "outcome": "Passed",
+      "duration": "00:00:04.6839503"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2_AnalysisFirstAndIndependentInstrumentsPreserveResponsesStatisticsAndSimulationSafeguards",
+      "outcome": "Passed",
+      "duration": "00:00:04.4765468"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2_LegacyQuestionnaireFirstApprovalUsesCanonicalRevisionsNotificationsAndNoDestructiveReplacement",
+      "outcome": "Passed",
+      "duration": "00:00:03.9816331"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2_ActualForeignWorkspaceIdsAndAnotherResearcherCannotApproveOrReadAnOwnedSynchronization",
+      "outcome": "Passed",
+      "duration": "00:00:05.4825684"
+    }
+  ],
+  "observations": [
+    "Stable canonical GUIDs reuse existing Starter/alignment engine; explicit approvals only.",
+    "One-to-many, many-to-many, inverse origins and legitimately unequal counts retained.",
+    "Post-collection revisions require impact/reason; technical objective existence is not objective achievement.",
+    "Archived identities retained historically and excluded from active planning."
+  ],
+  "limits": "D.3 semantic linking and D.4 statistical intelligence are not implemented by this phase; existing local heuristics remain conservative.",
+  "paidAiRequests": 0,
+  "manualAcceptance": "PAUSED / PENDING"
+}

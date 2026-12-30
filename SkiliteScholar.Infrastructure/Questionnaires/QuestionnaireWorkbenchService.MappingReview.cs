@@ -71,6 +71,9 @@ public sealed partial class QuestionnaireWorkbenchService
         var q = await LoadGraphAsync(db, workspaceId, actor, questionnaireId, false, cancellationToken).ConfigureAwait(false) ?? throw new UnauthorizedAccessException();
         var objectives = await db.ResearchObjectives.AsNoTracking().Where(o => db.ResearchStarters.Any(s => s.Id == o.ResearchStarterId && s.WorkspaceId == workspaceId)).ToListAsync(cancellationToken).ConfigureAwait(false);
         var questions = await db.ResearchQuestions.AsNoTracking().Where(o => db.ResearchStarters.Any(s => s.Id == o.ResearchStarterId && s.WorkspaceId == workspaceId)).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var archived = await SkiliteScholar.Infrastructure.ResearchStarter.CanonicalResearchLifecycle.ArchivedAsync(db, workspaceId, cancellationToken).ConfigureAwait(false);
+        objectives.RemoveAll(o => archived.Contains((SkiliteScholar.Domain.ResearchStarter.AlignmentComponentKind.Objective, o.Id)));
+        questions.RemoveAll(qn => archived.Contains((SkiliteScholar.Domain.ResearchStarter.AlignmentComponentKind.Question, qn.Id)));
         var sections = await db.ResearchTemplateSections.AsNoTracking().Where(s => db.ResearchTemplates.Any(t => t.Id == s.ResearchTemplateId && t.WorkspaceId == workspaceId && t.Status == TemplateStatus.Active)).ToListAsync(cancellationToken).ConfigureAwait(false);
         var result = new List<QuestionnaireMappingSuggestionDto>();
         foreach (var item in q.Questions.OrderBy(i => i.DisplayOrder))
@@ -143,6 +146,10 @@ public sealed partial class QuestionnaireWorkbenchService
     }
     private static async Task ValidateMappingTargetsAsync(ScholarDbContext db, Guid workspaceId, IReadOnlyList<Guid> objectives, IReadOnlyList<Guid> questions, Guid? section, CancellationToken ct)
     {
+        var archived = await SkiliteScholar.Infrastructure.ResearchStarter.CanonicalResearchLifecycle.ArchivedAsync(db, workspaceId, ct).ConfigureAwait(false);
+        if (objectives.Any(id => archived.Contains((SkiliteScholar.Domain.ResearchStarter.AlignmentComponentKind.Objective, id)))
+            || questions.Any(id => archived.Contains((SkiliteScholar.Domain.ResearchStarter.AlignmentComponentKind.Question, id))))
+            throw new InvalidOperationException("Archived research components cannot receive new active mappings. Restore or revise the shared research structure first.");
         if (await db.ResearchObjectives.CountAsync(o => objectives.Contains(o.Id) && db.ResearchStarters.Any(s => s.Id == o.ResearchStarterId && s.WorkspaceId == workspaceId), ct).ConfigureAwait(false) != objectives.Distinct().Count()
             || await db.ResearchQuestions.CountAsync(o => questions.Contains(o.Id) && db.ResearchStarters.Any(s => s.Id == o.ResearchStarterId && s.WorkspaceId == workspaceId), ct).ConfigureAwait(false) != questions.Distinct().Count()
             || (section.HasValue && !await db.ResearchTemplateSections.AnyAsync(s => s.Id == section && db.ResearchTemplates.Any(t => t.Id == s.ResearchTemplateId && t.WorkspaceId == workspaceId), ct).ConfigureAwait(false)))

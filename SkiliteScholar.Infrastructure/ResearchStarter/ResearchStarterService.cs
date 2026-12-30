@@ -22,14 +22,20 @@ public sealed class ResearchStarterService(
     IWorkspaceService workspaceService,
     IMemoryCacheService memoryCache,
     TimeProvider timeProvider,
-    ILogger<ResearchStarterService> logger) : IResearchStarterService
+    ILogger<ResearchStarterService> logger,
+    IResearchContextChanges? contextChanges = null) : IResearchStarterService
 {
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _workspaceSaveLocks = new();
 
     public async Task<ResearchStarterDto?> GetForWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)
     {
         var researcherId = await EnsureAuthorizedWorkspaceAsync(workspaceId, cancellationToken).ConfigureAwait(false);
-        var cacheKey = BuildStarterCacheKey(workspaceId);
+        // The revision belongs in this DTO cache key too: an in-flight old reader must
+        // never repopulate the unversioned key after another entry point commits a change.
+        await using var revisionContext = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var revision = await revisionContext.ResearchStarters.AsNoTracking().Where(s => s.WorkspaceId == workspaceId)
+            .Select(s => (int?)s.ConcurrencyVersion).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        var cacheKey = BuildStarterCacheKey(workspaceId) + $":v{revision ?? 0}";
 
         var cached = await memoryCache.GetOrCreateAsync(
             cacheKey,
@@ -47,7 +53,8 @@ public sealed class ResearchStarterService(
                 }
 
                 var starter = await LoadGraphAsync(context, workspaceId, asNoTracking: true, ct).ConfigureAwait(false);
-                return starter is null ? null : ToDto(starter, workspace.Status == WorkspaceStatus.Archived);
+                return starter is null ? null : await CanonicalResearchLifecycle.ActiveDtoAsync(context,
+                    ToDto(starter, workspace.Status == WorkspaceStatus.Archived), ct).ConfigureAwait(false);
             },
             new MemoryCacheEntryOptions
             {
@@ -80,7 +87,7 @@ public sealed class ResearchStarterService(
             var existing = await LoadGraphAsync(context, workspaceId, asNoTracking: true, cancellationToken).ConfigureAwait(false);
             if (existing is not null)
             {
-                return ToDto(existing, workspace.Status == WorkspaceStatus.Archived);
+                return await CanonicalResearchLifecycle.ActiveDtoAsync(context, ToDto(existing, workspace.Status == WorkspaceStatus.Archived), cancellationToken).ConfigureAwait(false);
             }
 
             if (workspace.Status == WorkspaceStatus.Archived)
@@ -144,7 +151,7 @@ public sealed class ResearchStarterService(
 
             EnsureStillSameResearcher(researcherId);
             InvalidateStarterCaches(researcherId, workspaceId);
-            return ToDto(starter, isWorkspaceArchived: false);
+            return await CanonicalResearchLifecycle.ActiveDtoAsync(context, ToDto(starter, isWorkspaceArchived: false), cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -211,6 +218,8 @@ public sealed class ResearchStarterService(
             }
 
             var validatedTitle = Workspace.ValidateTitle(request.ProjectTitle);
+            await context.ResearchAlignmentEntries.Where(e => e.WorkspaceId == workspaceId && e.Method == CanonicalResearchLifecycle.Method)
+                .LoadAsync(cancellationToken).ConfigureAwait(false);
             await AlignmentPlanChangeTracker.BeforeSaveAsync(context, starter, request, researcherId, utcNow, cancellationToken).ConfigureAwait(false);
             var titleChanged = !string.Equals(workspace.Title, validatedTitle, StringComparison.Ordinal);
 
@@ -227,7 +236,15 @@ public sealed class ResearchStarterService(
             starter.ProposedImprovement = Clean(request.ProposedImprovement, 3000);
             starter.Significance = Clean(request.Significance, 3000);
 
-            starter.ResearchAim = Clean(request.ResearchAim, 2000);
+            if (!string.IsNullOrWhiteSpace(starter.ResearchAim) && string.IsNullOrWhiteSpace(request.ResearchAim))
+                CanonicalResearchLifecycle.SetTracked(context, workspaceId, researcherId, AlignmentComponentKind.Aim, starter.Id,
+                    starter.ResearchAim, true, utcNow, "Researcher removed this aim from the active plan; historical wording retained.");
+            else if (!string.IsNullOrWhiteSpace(request.ResearchAim))
+            {
+                if (CanonicalResearchLifecycle.IsArchivedTracked(context, AlignmentComponentKind.Aim, starter.Id))
+                    throw new InvalidOperationException("The research aim is archived. Restore it through reviewed history before changing active wording.");
+                starter.ResearchAim = Clean(request.ResearchAim, 2000);
+            }
             starter.Scope = Clean(request.Scope, 3000);
             starter.Limitations = Clean(request.Limitations, 3000);
             starter.Assumptions = Clean(request.Assumptions, 3000);
@@ -273,17 +290,18 @@ public sealed class ResearchStarterService(
             starter.WritingPreferences.AdditionalInstructions = Clean(wp.AdditionalInstructions, ResearchWritingPreferences.MaxInstructionsLength);
 
             // Replace child collections inside the transaction while preserving stable GUIDs.
-            SyncObjectives(context, starter, request.Objectives, utcNow);
-            SyncQuestions(context, starter, request.Questions, utcNow);
+            SyncObjectives(context, starter, request.Objectives, utcNow, researcherId);
+            SyncQuestions(context, starter, request.Questions, utcNow, researcherId);
             SyncCustomFields(context, starter, request.CustomFields, utcNow);
             if (request.ExtendedProfile?.GovernedDecisions is not null)
             {
                 UpsertGovernedDecisionsField(context, starter, request.ExtendedProfile.GovernedDecisions, utcNow);
             }
 
+            var activeReadiness = (await CanonicalResearchLifecycle.ActiveDtoAsync(context, ToDto(starter, false), cancellationToken).ConfigureAwait(false)).Readiness;
             if (markReady)
             {
-                var readiness = starter.EvaluateReadiness();
+                var readiness = activeReadiness;
                 if (!readiness.IsReady)
                 {
                     throw new InvalidOperationException(
@@ -292,7 +310,7 @@ public sealed class ResearchStarterService(
 
                 starter.Status = ResearchStarterStatus.Ready;
             }
-            else if (starter.Status == ResearchStarterStatus.Ready && !starter.EvaluateReadiness().IsReady)
+            else if (starter.Status == ResearchStarterStatus.Ready && !activeReadiness.IsReady)
             {
                 // Keep status honest if a previously Ready starter drops a required core item.
                 starter.Status = ResearchStarterStatus.Draft;
@@ -313,6 +331,7 @@ public sealed class ResearchStarterService(
 
             EnsureStillSameResearcher(researcherId);
             InvalidateStarterCaches(researcherId, workspaceId);
+            contextChanges?.Publish(new(workspaceId, researcherId, starter.ContextRevision));
 
             if (titleChanged)
             {
@@ -324,7 +343,7 @@ public sealed class ResearchStarterService(
                 "Saved Research Starter for workspace {WorkspaceId} (status: {Status}, revision: {Revision})",
                 workspaceId, starter.Status, starter.ContextRevision);
 
-            return ToDto(starter, isWorkspaceArchived: false);
+            return await CanonicalResearchLifecycle.ActiveDtoAsync(context, ToDto(starter, isWorkspaceArchived: false), cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -336,7 +355,7 @@ public sealed class ResearchStarterService(
         ScholarDbContext context,
         Domain.ResearchStarter.ResearchStarter starter,
         IReadOnlyList<ResearchObjectiveDto> incoming,
-        DateTime utcNow)
+        DateTime utcNow, Guid actor)
     {
         var existingById = starter.Objectives.ToDictionary(o => o.Id);
         var incomingClean = incoming
@@ -347,8 +366,8 @@ public sealed class ResearchStarterService(
         var keepIds = incomingClean.Select(x => x.Dto.Id).Where(id => id != Guid.Empty).ToHashSet();
         foreach (var toRemove in starter.Objectives.Where(o => !keepIds.Contains(o.Id)).ToList())
         {
-            starter.Objectives.Remove(toRemove);
-            context.ResearchObjectives.Remove(toRemove);
+            CanonicalResearchLifecycle.SetTracked(context, starter.WorkspaceId, actor, AlignmentComponentKind.Objective,
+                toRemove.Id, toRemove.Statement, true, utcNow, "Researcher removed this objective from the active plan; historical identity retained.");
         }
 
         foreach (var item in incomingClean)
@@ -358,6 +377,8 @@ public sealed class ResearchStarterService(
 
             if (item.Dto.Id != Guid.Empty && existingById.TryGetValue(item.Dto.Id, out var existing))
             {
+                if (CanonicalResearchLifecycle.IsArchivedTracked(context, AlignmentComponentKind.Objective, existing.Id))
+                    throw new InvalidOperationException("This objective is archived. Use reviewed restoration before making it active again.");
                 existing.Statement = statement;
                 existing.Category = category;
                 existing.DisplayOrder = item.Order;
@@ -385,9 +406,9 @@ public sealed class ResearchStarterService(
         ScholarDbContext context,
         Domain.ResearchStarter.ResearchStarter starter,
         IReadOnlyList<ResearchQuestionDto> incoming,
-        DateTime utcNow)
+        DateTime utcNow, Guid actor)
     {
-        var validObjectiveIds = starter.Objectives.Select(o => o.Id).ToHashSet();
+        var validObjectiveIds = starter.Objectives.Where(o => !CanonicalResearchLifecycle.IsArchivedTracked(context, AlignmentComponentKind.Objective, o.Id)).Select(o => o.Id).ToHashSet();
         var existingById = starter.Questions.ToDictionary(q => q.Id);
         var incomingClean = incoming
             .Where(q => !string.IsNullOrWhiteSpace(q.QuestionText))
@@ -397,8 +418,8 @@ public sealed class ResearchStarterService(
         var keepIds = incomingClean.Select(x => x.Dto.Id).Where(id => id != Guid.Empty).ToHashSet();
         foreach (var toRemove in starter.Questions.Where(q => !keepIds.Contains(q.Id)).ToList())
         {
-            starter.Questions.Remove(toRemove);
-            context.ResearchQuestions.Remove(toRemove);
+            CanonicalResearchLifecycle.SetTracked(context, starter.WorkspaceId, actor, AlignmentComponentKind.Question,
+                toRemove.Id, toRemove.QuestionText, true, utcNow, "Researcher removed this question from the active plan; historical identity retained.");
         }
 
         foreach (var item in incomingClean)
@@ -408,6 +429,8 @@ public sealed class ResearchStarterService(
 
             if (item.Dto.Id != Guid.Empty && existingById.TryGetValue(item.Dto.Id, out var existing))
             {
+                if (CanonicalResearchLifecycle.IsArchivedTracked(context, AlignmentComponentKind.Question, existing.Id))
+                    throw new InvalidOperationException("This research question is archived. Use reviewed restoration before making it active again.");
                 existing.QuestionText = text;
                 existing.DisplayOrder = item.Order;
                 existing.SetRelatedObjectiveIds(linked);
@@ -596,7 +619,7 @@ public sealed class ResearchStarterService(
     private void InvalidateStarterCaches(Guid researcherId, Guid workspaceId)
     {
         memoryCache.Remove(BuildStarterCacheKey(workspaceId), workspaceId: workspaceId, researcherId: researcherId);
-        memoryCache.InvalidateWorkspace(workspaceId);
+        // Other contexts use canonical revision keys. Do not expire unrelated workspace caches.
     }
 
     private static string BuildStarterCacheKey(Guid workspaceId) => $"research-starter:{workspaceId:N}";
@@ -729,8 +752,11 @@ public sealed class ResearchStarterService(
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(decisions);
+        var actor = await EnsureAuthorizedWorkspaceAsync(workspaceId, cancellationToken).ConfigureAwait(false);
         var starterDto = await CreateOrGetDraftAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+        EnsureStillSameResearcher(actor);
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         var starter = await context.ResearchStarters
             .Include(s => s.CustomFields)
             .FirstOrDefaultAsync(s => s.WorkspaceId == workspaceId, cancellationToken)
@@ -744,7 +770,12 @@ public sealed class ResearchStarterService(
         starter.ContextRevision++;
         starter.ConcurrencyVersion++;
         starter.UpdatedUtc = utcNow;
+        EnsureStillSameResearcher(actor);
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        EnsureStillSameResearcher(actor);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        InvalidateStarterCaches(actor, workspaceId);
+        contextChanges?.Publish(new(workspaceId, actor, starter.ContextRevision));
 
         var refreshed = await GetForWorkspaceAsync(workspaceId, cancellationToken).ConfigureAwait(false);
         return SkiliteScholar.Application.Writer.ResearchDecisionGovernor.ExtractEffectiveDecisions(workspaceId, refreshed?.ExtendedProfile);

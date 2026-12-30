@@ -5,6 +5,7 @@ using SkiliteScholar.Application.Questionnaires;
 using SkiliteScholar.Application.Workspaces;
 using SkiliteScholar.Domain.Analysis;
 using SkiliteScholar.Domain.Questionnaires;
+using SkiliteScholar.Domain.ResearchStarter;
 using SkiliteScholar.Domain.Templates;
 using SkiliteScholar.Infrastructure.Persistence;
 
@@ -34,6 +35,9 @@ public sealed class QuestionnaireManagerService(IDbContextFactory<ScholarDbConte
             .ToDictionaryAsync(o => o.Id, o => o.Statement, cancellationToken).ConfigureAwait(false);
         var researchQuestions = await db.ResearchQuestions.AsNoTracking().Where(o => db.ResearchStarters.Any(s => s.Id == o.ResearchStarterId && s.WorkspaceId == workspaceId))
             .ToDictionaryAsync(o => o.Id, o => o.QuestionText, cancellationToken).ConfigureAwait(false);
+        var archived = await SkiliteScholar.Infrastructure.ResearchStarter.CanonicalResearchLifecycle.ArchivedAsync(db, workspaceId, cancellationToken).ConfigureAwait(false);
+        foreach (var entry in archived)
+        { if (entry.Kind == AlignmentComponentKind.Objective) objectives.Remove(entry.Id); else if (entry.Kind == AlignmentComponentKind.Question) researchQuestions.Remove(entry.Id); }
         var sections = await db.ResearchTemplateSections.AsNoTracking().Where(s => db.ResearchTemplates.Any(t => t.Id == s.ResearchTemplateId && t.WorkspaceId == workspaceId && t.Status == TemplateStatus.Active))
             .ToDictionaryAsync(s => s.Id, s => s.Title, cancellationToken).ConfigureAwait(false);
         var publications = await db.GoogleQuestionnairePublications.AsNoTracking().Where(p => p.WorkspaceId == workspaceId && p.ResearcherId == actor)

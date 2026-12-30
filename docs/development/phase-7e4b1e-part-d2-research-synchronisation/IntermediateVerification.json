@@ -1,0 +1,122 @@
+{
+  "runs": [
+    {
+      "stage": "CoreCandidate2",
+      "passed": 7,
+      "failed": 0,
+      "skipped": 0,
+      "trxSha256": "0750579c809579f89685994ae7e4388d660db7ed415406f0e57cfe1dd07b3577",
+      "failedTests": []
+    },
+    {
+      "stage": "DesktopFinalFocused",
+      "passed": 13,
+      "failed": 0,
+      "skipped": 0,
+      "trxSha256": "26d722c66a05e6cf86c42d1e887ab62e28f72ea0586192f405784e709fe25044",
+      "failedTests": []
+    },
+    {
+      "stage": "DesktopRefreshCandidate",
+      "passed": 6,
+      "failed": 0,
+      "skipped": 0,
+      "trxSha256": "dd42336378f9468a7fcee5b81b710d38926a56587690a005b802c9fd30eca77e",
+      "failedTests": []
+    },
+    {
+      "stage": "DesktopWriterCandidate",
+      "passed": 6,
+      "failed": 4,
+      "skipped": 0,
+      "trxSha256": "61062d4937664232aafb82d31975900bfcc37ecfb0200814a9d7e1feb7742c4c",
+      "failedTests": [
+        "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2_WriterResearchAcceptanceFailureRetainsPreviewAndReviewForAnExplicitRetry",
+        "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2_WriterCommandReviewsTypedCandidatesAndIncludesApprovalInTheExistingAcceptanceRequest",
+        "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2_ApprovedWordingActionWithNoMatchingCanonicalComponentCannotTriggerPaidGeneration",
+        "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2_WriterManualSynchronizationUsesSavedSectionAndPreservesManuscriptInsteadOfReacceptingProse"
+      ]
+    },
+    {
+      "stage": "FinalFocused",
+      "passed": 43,
+      "failed": 0,
+      "skipped": 0,
+      "trxSha256": "19e581057d3dea5baa6c55e716fcf51b914459ee13511ecc4141d3586e0ce3bf",
+      "failedTests": []
+    },
+    {
+      "stage": "FullCandidate",
+      "passed": 34,
+      "failed": 0,
+      "skipped": 0,
+      "trxSha256": "660c41f714a31ca451d1cf551e1ecb9900c19b4011875d8a0c98a396abaecd67",
+      "failedTests": []
+    },
+    {
+      "stage": "FullCandidate",
+      "passed": 69,
+      "failed": 0,
+      "skipped": 0,
+      "trxSha256": "39bc2cb391e5af1ffb8bce29a6f16d0e2c728898a22b202ccb2b980348885b1c",
+      "failedTests": []
+    },
+    {
+      "stage": "FullCandidate",
+      "passed": 756,
+      "failed": 1,
+      "skipped": 0,
+      "trxSha256": "d2ed6640f53ed78a204a547dcd8693fb66678a8d58764daff3e1ae1adae0b252",
+      "failedTests": [
+        "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2_ArchivedComponentsAreExcludedFromAutomaticMappingSynthesisAndActiveWriterContextWithoutDeletingHistory"
+      ]
+    },
+    {
+      "stage": "IntegrityCandidate2",
+      "passed": 32,
+      "failed": 0,
+      "skipped": 0,
+      "trxSha256": "3244bb8295f5704f3d57a94c71a45ccd866b9f2b3ec52fe5d30e3d04a109c952",
+      "failedTests": []
+    },
+    {
+      "stage": "RecognitionAndWriter",
+      "passed": 28,
+      "failed": 0,
+      "skipped": 0,
+      "trxSha256": "a8b003071d9dbebab5a220a907345a6f80818c2b310d5e138bc4714eb97a1e88",
+      "failedTests": []
+    },
+    {
+      "stage": "RelevantApplication",
+      "passed": 64,
+      "failed": 0,
+      "skipped": 0,
+      "trxSha256": "20395c9fdd63d6dcdb4c9b7a308382786d087af074711ef1ab4c431f2446130c",
+      "failedTests": []
+    },
+    {
+      "stage": "RelevantDesktop",
+      "passed": 69,
+      "failed": 0,
+      "skipped": 0,
+      "trxSha256": "352c4e645c2335c5b7bc12f5772315722016a6f1a43ef7f4a48991b6273f4da6",
+      "failedTests": []
+    },
+    {
+      "stage": "WriterCandidate",
+      "passed": 11,
+      "failed": 0,
+      "skipped": 0,
+      "trxSha256": "626a1b38b40bb128a17c30bea7d063da0320f33ed0c66e8ef032379524ad9e5c",
+      "failedTests": []
+    }
+  ],
+  "observations": [
+    "Initial compile candidates found test-constructor/syntax and detached ICollection API errors; corrected without excluding tests.",
+    "Desktop command candidate used a null quick-command registry in its harness; actual AcademicQuickCommandRegistry fixed the harness, retaining assertions.",
+    "FullCandidate incorrectly expected a historical protected mapping to disappear after archive. Revised test preserves that GUID as RequiresReview and separately verifies an unmapped item cannot receive the archived target. Production mapping behavior was preserved.",
+    "Final test additions cover Starter-first approval/reuse, typed Writer aim approval and uncertain provider outcomes. Earlier full candidate cannot certify those later bytes."
+  ],
+  "provenance": "Only FinalVerified plus the matching pre/post source manifest certifies final source. Intermediate failures and raw logs remain in ignored TestOutputs; no failed run is represented as final success."
+}

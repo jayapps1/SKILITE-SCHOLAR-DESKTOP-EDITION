@@ -19,9 +19,10 @@ using SkiliteScholar.Infrastructure.Persistence;
 
 namespace SkiliteScholar.Infrastructure.ResearchStarter;
 
-public sealed class ResearchAlignmentService(
+public sealed partial class ResearchAlignmentService(
     IDbContextFactory<ScholarDbContext> factory, ICurrentUserContext user, IWorkspaceService workspaces,
-    IMemoryCacheService cache, TimeProvider clock, IAiGenerationService? generation = null) : IResearchAlignmentService
+    IMemoryCacheService cache, TimeProvider clock, IAiGenerationService? generation = null,
+    IResearchContextChanges? contextChanges = null) : IResearchAlignmentService, IResearchComponentSynchronizationService
 {
     internal static readonly JsonSerializerOptions Json = new() { Converters = { new JsonStringEnumConverter() }, PropertyNameCaseInsensitive = true };
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> gates = new();
@@ -53,12 +54,13 @@ public sealed class ResearchAlignmentService(
         var sections = await db.ResearchTemplateSections.AsNoTracking().Where(s => db.ResearchTemplates.Any(t => t.Id == s.ResearchTemplateId && t.WorkspaceId == workspace && t.Status == TemplateStatus.Active)).ToListAsync(ct).ConfigureAwait(false);
         var findings = await db.ResearchAnalysisRuns.AsNoTracking().Where(r => r.WorkspaceId == workspace && r.ResearcherId == actor && r.Status == AnalysisFindingStatus.ApprovedFinding).ToListAsync(ct).ConfigureAwait(false);
         var components = new List<AlignmentComponent>();
+        var archived = await CanonicalResearchLifecycle.ArchivedAsync(db, workspace, ct).ConfigureAwait(false);
         if (starter is not null)
         {
             foreach (var (kind, text) in new[] { (AlignmentComponentKind.Aim, starter.ResearchAim), (AlignmentComponentKind.Problem, starter.ProblemDescription), (AlignmentComponentKind.Methodology, starter.ResearchMethodology), (AlignmentComponentKind.Population, starter.TargetPopulation) })
-                if (!string.IsNullOrWhiteSpace(text)) components.Add(new(starter.Id, kind, text));
-            components.AddRange(starter.Objectives.Select(o => new AlignmentComponent(o.Id, AlignmentComponentKind.Objective, o.Statement, starter.Id)));
-            components.AddRange(starter.Questions.Select(q => new AlignmentComponent(q.Id, AlignmentComponentKind.Question, q.QuestionText, RelatedIds: q.GetRelatedObjectiveIds().Order().ToArray())));
+                if (!string.IsNullOrWhiteSpace(text) && !archived.Contains((kind, starter.Id))) components.Add(new(starter.Id, kind, text));
+            components.AddRange(starter.Objectives.Where(o => !archived.Contains((AlignmentComponentKind.Objective, o.Id))).Select(o => new AlignmentComponent(o.Id, AlignmentComponentKind.Objective, o.Statement, starter.Id) { DisplayOrder = o.DisplayOrder }));
+            components.AddRange(starter.Questions.Where(q => !archived.Contains((AlignmentComponentKind.Question, q.Id))).Select(q => new AlignmentComponent(q.Id, AlignmentComponentKind.Question, q.QuestionText, RelatedIds: q.GetRelatedObjectiveIds().Order().ToArray()) { DisplayOrder = q.DisplayOrder }));
         }
         foreach (var q in questionnaires)
         {
@@ -74,8 +76,9 @@ public sealed class ResearchAlignmentService(
             .Select(f => new AlignmentComponent(f.Id, AlignmentComponentKind.Finding, f.Title, f.QuestionnaireId, IsSimulated: QuestionnaireClassification.IsSimulated(questionnaires.Single(q => q.Id == f.QuestionnaireId)),
                 RelatedIds: ReadIds(f.LinkedObjectiveIdsJson).Concat(ReadIds(f.LinkedResearchQuestionIdsJson)).Distinct().Order().ToArray())));
         var ordered = components.OrderBy(c => c.Kind).ThenBy(c => c.Id).ToArray();
-        var fingerprint = Hash(new { workspace, actor, ws.Title, ws.Status, ws.DocumentType, starter?.ImplementationStatus, starter?.ProjectDescription, starter?.Scope, starter?.ProjectType, ordered, hasResponses });
-        return new(workspace, actor, fingerprint, starter?.ConcurrencyVersion ?? 0, starter?.ProjectTitle ?? ws.Title, starter?.ProjectDescription, starter?.Scope, starter?.ProjectType, hasResponses, ordered, ws.DocumentType.ToString(), starter?.ImplementationStatus.ToString());
+        var fingerprint = Hash(new { workspace, actor, ws.Title, ws.Status, ws.DocumentType, starter?.ContextRevision, starter?.ImplementationStatus, starter?.ProjectDescription, starter?.Scope, starter?.ProjectType, ordered, hasResponses });
+        return new(workspace, actor, fingerprint, starter?.ConcurrencyVersion ?? 0, starter?.ProjectTitle ?? ws.Title, starter?.ProjectDescription, starter?.Scope, starter?.ProjectType,
+            hasResponses, ordered.OrderBy(c => c.Kind).ThenBy(c => c.DisplayOrder).ThenBy(c => c.Id).ToArray(), ws.DocumentType.ToString(), starter?.ImplementationStatus.ToString());
     }
     private static Guid[] ReadIds(string json) { try { return JsonSerializer.Deserialize<Guid[]>(json) ?? []; } catch (JsonException) { return []; } }
     private static AlignmentSuggestion Suggestion(ResearchAlignmentEntry e) => JsonSerializer.Deserialize<AlignmentSuggestion>(e.DetailsJson, Json)! with { Text = e.Text, TargetId = e.TargetId };
@@ -100,7 +103,8 @@ public sealed class ResearchAlignmentService(
         return new(e.Id, Suggestion(e), status, e.Version, input.Fingerprint, e.Method);
     }
     private static async Task<List<ResearchAlignmentEntry>> EntriesAsync(ScholarDbContext db, Guid workspace, Guid actor, CancellationToken ct) =>
-        await db.ResearchAlignmentEntries.Where(e => e.WorkspaceId == workspace && e.ResearcherId == actor && e.Kind != AlignmentComponentKind.ObjectiveSupport).OrderBy(e => e.CreatedUtc).ToListAsync(ct).ConfigureAwait(false);
+        await db.ResearchAlignmentEntries.Where(e => e.WorkspaceId == workspace && e.ResearcherId == actor && e.Kind != AlignmentComponentKind.ObjectiveSupport
+            && e.Method != CanonicalResearchLifecycle.Method).OrderBy(e => e.CreatedUtc).ToListAsync(ct).ConfigureAwait(false);
 
     public async Task<AlignmentReview> ReviewAsync(Guid workspaceId, CancellationToken cancellationToken = default)
     {
@@ -215,7 +219,9 @@ public sealed class ResearchAlignmentService(
         var actor = await AuthorizeAsync(workspaceId, false, cancellationToken).ConfigureAwait(false);
         await using var db = await factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var input = await InputAsync(db, workspaceId, actor, cancellationToken).ConfigureAwait(false);
-        if (!input.Components.Any(c => c.Id == componentId)) throw new UnauthorizedAccessException("Component does not belong to this research plan.");
+        if (!input.Components.Any(c => c.Id == componentId)
+            && !(await CanonicalResearchLifecycle.ArchivedAsync(db, workspaceId, cancellationToken).ConfigureAwait(false)).Any(c => c.Id == componentId))
+            throw new UnauthorizedAccessException("Component does not belong to this research plan.");
         var questions = input.Components.Where(c => c.Kind == AlignmentComponentKind.Question && c.RelatedIds?.Contains(componentId) == true).Select(c => c.Id).ToHashSet();
         var related = questions.Append(componentId).ToHashSet();
         var mappings = await db.QuestionnaireQuestionMappings.AsNoTracking().Where(m => db.QuestionnaireQuestions.Any(i => i.Id == m.QuestionId && db.ResearchQuestionnaires.Any(q => q.Id == i.QuestionnaireId && q.WorkspaceId == workspaceId && q.ResearcherId == actor))).ToListAsync(cancellationToken).ConfigureAwait(false);
@@ -228,10 +234,13 @@ public sealed class ResearchAlignmentService(
         var affectedQuestionnaires = await db.QuestionnaireQuestions.AsNoTracking().Where(i => affectedItemIds.Contains(i.Id))
             .Select(i => i.QuestionnaireId).Distinct().ToArrayAsync(cancellationToken).ConfigureAwait(false);
         var entries = await EntriesAsync(db, workspaceId, actor, cancellationToken).ConfigureAwait(false);
+        var manuscriptLinks = await db.ResearchSynchronizationReceipts.AsNoTracking().Where(r => r.WorkspaceId == workspaceId && r.ResearcherId == actor && r.OperationPurpose == "ComponentReview")
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var manuscriptSections = manuscriptLinks.Where(r => related.Any(id => r.PayloadJson.Contains(id.ToString(), StringComparison.OrdinalIgnoreCase))).Select(r => r.SectionId);
         CheckActor(actor);
         return new(input.Fingerprint, componentId, questions.ToArray(), affectedQuestionnaires,
             affected.Select(m => m.Id).ToArray(), input.Components.Where(c => c.Kind == AlignmentComponentKind.Finding && (c.ParentId == componentId || c.RelatedIds?.Any(related.Contains) == true)).Select(c => c.Id).ToArray(),
-            affected.Where(m => m.TemplateSectionId.HasValue).Select(m => m.TemplateSectionId!.Value).Distinct().ToArray(),
+            affected.Where(m => m.TemplateSectionId.HasValue).Select(m => m.TemplateSectionId!.Value).Concat(manuscriptSections).Distinct().ToArray(),
             entries.Where(e => e.Kind == AlignmentComponentKind.Instrument && Dependencies(e).Any(related.Contains)).Select(e => e.Id).ToArray(), input.DataCollectionStarted);
     }
 
@@ -275,7 +284,7 @@ public sealed class ResearchAlignmentService(
         entry.DependencyFingerprint = DependencyHash(entry, updated); entry.InputFingerprint = updated.Fingerprint;
         History(db, entry, "Researcher decision committed");
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false); CheckActor(actor); await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
-        cache.InvalidateWorkspace(request.WorkspaceId);
+        InvalidateCanonicalContext(request.WorkspaceId, actor, updated.StarterVersion);
         return Dto(entry, updated);
     }
 
@@ -290,7 +299,12 @@ public sealed class ResearchAlignmentService(
         }
         var now = clock.GetUtcNow().UtcDateTime;
         if (s.TargetId.HasValue && s.Kind is AlignmentComponentKind.Objective or AlignmentComponentKind.Question)
-            await AlignmentPlanChangeTracker.InvalidateAsync(db, input.WorkspaceId, input.ResearcherId, [s.TargetId.Value], now, ct).ConfigureAwait(false);
+        {
+            var prior = input.Components.Single(c => c.Id == s.TargetId && c.Kind == s.Kind);
+            var material = ResearchComponentRecognition.Normalize(prior.Text) != ResearchComponentRecognition.Normalize(s.Text)
+                || s.Kind == AlignmentComponentKind.Question && s.RelatedIds is not null && !(prior.RelatedIds ?? []).Order().SequenceEqual(s.RelatedIds.Order());
+            if (material) await AlignmentPlanChangeTracker.InvalidateAsync(db, input.WorkspaceId, input.ResearcherId, [s.TargetId.Value], now, ct).ConfigureAwait(false);
+        }
         db.ResearchAlignmentRevisions.Add(new() { Id = Guid.NewGuid(), WorkspaceId = input.WorkspaceId, ResearcherId = input.ResearcherId, Reason = "Canonical plan before approved change", SnapshotJson = JsonSerializer.Serialize(input, Json), CreatedUtc = now });
         if (s.Kind == AlignmentComponentKind.Objective)
         {

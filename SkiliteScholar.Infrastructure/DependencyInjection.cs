@@ -110,7 +110,10 @@ public static class DependencyInjection
 
         // Phase 3: Research Starter, dynamic custom fields & local context snapshot
         services.AddSingleton<IResearchStarterService, ResearchStarterService>();
-        services.AddSingleton<IResearchAlignmentService, ResearchAlignmentService>();
+        services.AddSingleton<IResearchContextChanges, ResearchContextChanges>();
+        services.AddSingleton<ResearchAlignmentService>();
+        services.AddSingleton<IResearchAlignmentService>(sp => sp.GetRequiredService<ResearchAlignmentService>());
+        services.AddSingleton<IResearchComponentSynchronizationService>(sp => sp.GetRequiredService<ResearchAlignmentService>());
         services.AddSingleton<IResearchEvidenceLifecycleService, ResearchEvidenceLifecycleService>();
         services.AddSingleton<IResearchStarterContextService, ResearchStarterContextService>();
 

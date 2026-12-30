@@ -48,6 +48,7 @@ public sealed class ScholarDbContext(DbContextOptions<ScholarDbContext> options)
 
     public DbSet<ResearchAlignmentEntry> ResearchAlignmentEntries => Set<ResearchAlignmentEntry>();
     public DbSet<ResearchAlignmentRevision> ResearchAlignmentRevisions => Set<ResearchAlignmentRevision>();
+    public DbSet<ResearchSynchronizationReceipt> ResearchSynchronizationReceipts => Set<ResearchSynchronizationReceipt>();
 
     public DbSet<ResearchQuestion> ResearchQuestions => Set<ResearchQuestion>();
 

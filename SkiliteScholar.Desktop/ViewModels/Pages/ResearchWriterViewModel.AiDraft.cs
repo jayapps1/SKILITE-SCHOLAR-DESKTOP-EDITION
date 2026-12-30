@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using SkiliteScholar.Application.AI;
 using SkiliteScholar.Application.Navigation;
 using SkiliteScholar.Application.Retrieval;
+using SkiliteScholar.Application.ResearchStarter;
 using SkiliteScholar.Application.Writer;
 using SkiliteScholar.Domain.Retrieval;
 using SkiliteScholar.Domain.Writer;
@@ -440,11 +441,15 @@ public sealed partial class ResearchWriterViewModel
             VisualAttachments: BuildVisualAttachmentDtos(),
             AutoContinueOnOutputLimit: AutoContinueOnOutputLimit,
             MaxAutoContinuationAttempts: 2,
-            VisualPreference: SelectedVisualPreference);
+            VisualPreference: SelectedVisualPreference,
+            ResearchComponentIntent: SelectedResearchComponentIntent.Value,
+            ResearchComponentPurpose: SelectedResearchComponentPurpose.Value == ResearchComponentScope.Unconfirmed ? null : SelectedResearchComponentPurpose.Value,
+            ResearchGenerationOperationId: Guid.NewGuid());
     }
 
     private void DisplayPreview(SectionAiDraftPreviewDto preview)
     {
+        ClearWriterResearchReview();
         CurrentAiPreview = preview;
         HasCurrentAiPreview = preview.Succeeded;
         ShowCreditTopUpCta = preview.RequiresCreditTopUp;
@@ -498,8 +503,9 @@ public sealed partial class ResearchWriterViewModel
 
     private bool _isApplyingPreview;
 
-    private async Task ApplyPreviewCoreAsync(SectionAiDraftPreviewDto preview, DraftInsertionMode mode)
+    private async Task ApplyPreviewCoreAsync(SectionAiDraftPreviewDto preview, DraftInsertionMode mode, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (IsReadOnly || _workspaceContext.Current is null || _isApplyingPreview) return;
         _isApplyingPreview = true;
         try
@@ -544,6 +550,7 @@ public sealed partial class ResearchWriterViewModel
         try
         {
             // Consumes ZERO additional AI generation credits!
+            cancellationToken.ThrowIfCancellationRequested();
             var updated = await _sectionAiDraftService.ApplyPreviewToSectionAsync(new ApplyDraftPreviewRequest(
                 preview.WorkspaceId,
                 preview.SectionId,
@@ -552,7 +559,10 @@ public sealed partial class ResearchWriterViewModel
                 ConfirmedReplaceOverwrite: confirmedReplace,
                 AlsoSaveToSavedDrafts: true,
                 ExplicitAcceptIncompleteDraft: explicitAcceptIncomplete,
-                IdempotencyKey: preview.PreviewId));
+                CuratedBlocks: _pendingResearchApproval is null ? null : preview.StructuredContent.Blocks,
+                IdempotencyKey: preview.PreviewId,
+                ResearchComponentApproval: _pendingResearchApproval), cancellationToken);
+            await RecordWriterResearchAcceptanceAsync(preview, _pendingResearchApproval);
 
             if (SelectedSectionId == updated.Id)
             {

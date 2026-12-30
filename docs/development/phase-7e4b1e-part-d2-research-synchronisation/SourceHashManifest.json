@@ -1,0 +1,221 @@
+{
+  "algorithm": "SHA-256",
+  "startingHead": "201b3839814a5ad963e769c23dc0bca1074493e1",
+  "scope": "All changed/new source, tests, migration and WPF files; sanitized evidence excluded to avoid self-reference",
+  "frozenUtc": "2026-12-30T07:17:40.213326+00:00",
+  "matchedBeforeAndAfterFinalVerification": true,
+  "files": [
+    {
+      "path": "SkiliteScholar.Application/ResearchStarter/LocalResearchAlignmentPlanner.cs",
+      "sha256": "adb4ca924c5694dcee5e3b4e26cda4e4b3c1098e84e1572101325950cf0ce1ab"
+    },
+    {
+      "path": "SkiliteScholar.Application/ResearchStarter/ResearchAlignmentContracts.cs",
+      "sha256": "fdb120908efac84072b7dc36f557185abb6326bf81bdfb71b2e740e193a36164"
+    },
+    {
+      "path": "SkiliteScholar.Application/ResearchStarter/ResearchComponentRecognition.cs",
+      "sha256": "1cf3f1c4c24c19c031dc09befa54b240d9847431f493cc63002ed316ca6713b9"
+    },
+    {
+      "path": "SkiliteScholar.Application/ResearchStarter/ResearchComponentTextEditor.cs",
+      "sha256": "3a02dfba2c9e50f35688df4b8a8cfc1b156b89b252e72fa67bfcaad7ff2669be"
+    },
+    {
+      "path": "SkiliteScholar.Application/ResearchStarter/ResearchSynchronizationContracts.cs",
+      "sha256": "7d5115b05ae68640a4deffcd2a0fbbae49f528d5fcffd555f76e1831faf0b08e"
+    },
+    {
+      "path": "SkiliteScholar.Application/Writer/WriterAiDraftContracts.cs",
+      "sha256": "c09603d7c768275f6abd190010e2f3f6e8eff83a44eb9e6c0495a323efca0d91"
+    },
+    {
+      "path": "SkiliteScholar.Desktop.Tests/QuestionnaireManagerWorkflowTests.cs",
+      "sha256": "0f85fa45df037f628032064e53045d4dddb9f137a38cd8d4f5f6eaea6b24d6bd"
+    },
+    {
+      "path": "SkiliteScholar.Desktop.Tests/ResearchSynchronizationRefreshTests.cs",
+      "sha256": "69a1504416cad575a4160c2b04a9643278aa07c6f4e74e97e9fc819ed14c9bc1"
+    },
+    {
+      "path": "SkiliteScholar.Desktop.Tests/ResearchSynchronizationStarterCommandTests.cs",
+      "sha256": "0e160790370b91c9c766384241f81985b3f6893b38d9149fd57499e8d3987b2b"
+    },
+    {
+      "path": "SkiliteScholar.Desktop.Tests/ResearchSynchronizationWriterCommandTests.cs",
+      "sha256": "963945f892b042fe60c4b7fae9e14ccebdd50e0dc69de6057dbf5813a02c56cd"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/Services/ResearchContextSubscription.cs",
+      "sha256": "b1049ad5925dee36aa6625436a7785fceecd8c893d283673b3de13a2814f151f"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/ViewModels/Pages/QuestionnairesDataViewModel.ResearchContext.cs",
+      "sha256": "97a7b6c26088d89006c8ef237c819e5943da5bed8b13faafbb8dfbade7f4ad10"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/ViewModels/Pages/QuestionnairesDataViewModel.SimplifiedWorkflow.cs",
+      "sha256": "f3f5e842d0d00647440ce74fd10c538b4a66accfbd991a1a8630066b2894fe36"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/ViewModels/Pages/QuestionnairesDataViewModel.cs",
+      "sha256": "d66120dffad8b6ed4f50416812cb7552184a2ca3c17dbdc2885f44efda8c2ab3"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/ViewModels/Pages/ResearchAnalysisViewModel.ResearchContext.cs",
+      "sha256": "ba818449b0627310b226208fa1ce38911ddeec60d1e5aedd69cc9ac8e7ad1853"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/ViewModels/Pages/ResearchAnalysisViewModel.cs",
+      "sha256": "31d9762345cef7b54fb2f0425814229efc35a9245684c4bfa7a8b4d94803d450"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/ViewModels/Pages/ResearchStarterViewModel.ResearchContext.cs",
+      "sha256": "b7affefd91373ef06f42ae6a2cb8c18c6e301d34dc83bb38325276d3ee00837d"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/ViewModels/Pages/ResearchStarterViewModel.cs",
+      "sha256": "cbd20c457e2c28f37e2f8bf0058dbabbebb47d0878968df83c1744ab36117fa7"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/ViewModels/Pages/ResearchWriterViewModel.AiDraft.cs",
+      "sha256": "4ed030127352a0a501a2f557a9f44987649ceaa9212e8dc53202680fe6b1e46c"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/ViewModels/Pages/ResearchWriterViewModel.Phase7B7.cs",
+      "sha256": "47d982bed0173419d8320827cbb8f6a82d8af60b6725d7484947badd5c45322e"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/ViewModels/Pages/ResearchWriterViewModel.ResearchComponents.cs",
+      "sha256": "c261b91db70201e415bad061f3fa0460a8ea02c2298976932b12b4ebf32183fe"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/ViewModels/Pages/ResearchWriterViewModel.cs",
+      "sha256": "214f3b99b9610f5f0323123fd6907dee1b844f4b3307f2f0aa137bd9f3bc1edf"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/Views/Pages/ResearchStarterView.xaml",
+      "sha256": "24187cd0fd7c759975204546da8d9d8e93bbbbd9199d66ad9ea2278739caebb0"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/Views/Pages/ResearchWriterView.xaml",
+      "sha256": "247b6558bd80c29d67e5120bf5ce41527259f798b4ad7c31807f069c80bd1384"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/Views/Pages/WriterResearchComponentsPanel.xaml",
+      "sha256": "654b769ea9f0a7234786ef018e87af817e30e3c080693aa290d5dd2d313e9f88"
+    },
+    {
+      "path": "SkiliteScholar.Desktop/Views/Pages/WriterResearchComponentsPanel.xaml.cs",
+      "sha256": "7e5917973669274fb9ebcb298d465400e63b5371bbe6aaa1c417928494188e24"
+    },
+    {
+      "path": "SkiliteScholar.Domain/ResearchStarter/ResearchSynchronizationReceipt.cs",
+      "sha256": "f4fe4533c67691f4629a9743dfb9aa5ce613910d2244faed689269db411c0d15"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Analysis/ResearchIntelligenceService.cs",
+      "sha256": "1b61e37b1d420a9b1a3ea7d2a025fce99a072f429f34b4f079479b11f5eac693"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Analysis/StatisticalAnalysisService.cs",
+      "sha256": "5476a9e6a72ab0a77f3595744f74d3e62fd7d26a093acb495a07f3fead014d3a"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/DependencyInjection.cs",
+      "sha256": "53416ec79bf704451dec129f3435b48f667127fbe3b2ffa09fc07de62dadc8f9"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Literature/LiteratureMatrixService.cs",
+      "sha256": "f4f624b1123ef0a66ce3155ff377c0a250825a69fa9cf775bb19254dc5715776"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Persistence/Configurations/ResearchSynchronizationConfiguration.cs",
+      "sha256": "0a142c567f874dfc72ccb1ed1fe662ea369019d73aac60327c20f702351c9356"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Persistence/Migrations/20261230055622_ResearchComponentSynchronization.Designer.cs",
+      "sha256": "09dacd30fbaca89681057fc1a1cfecffba399c8241ac47610bbc2ddedf7f6652"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Persistence/Migrations/20261230055622_ResearchComponentSynchronization.cs",
+      "sha256": "dbbafe84aff87d3a981f31acee090ae05d4b064c7587306f5606253e5ee4f703"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Persistence/Migrations/ScholarDbContextModelSnapshot.cs",
+      "sha256": "7c1c1ef558001076d0c7e2868889ae6bc37b514d3a63004893be9ac9bd3665b2"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Persistence/ScholarDbContext.cs",
+      "sha256": "c3b06d178278dd86d16658238a4b04fe3161e64d3b955532bd63dac3f8afc2fe"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Questionnaires/QuestionnaireManagerService.cs",
+      "sha256": "25990fc3ff8015011a99ed85b9200d3b5f6428da5da4d38fad5230f7db123f30"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Questionnaires/QuestionnaireWorkbenchService.MappingReview.cs",
+      "sha256": "fb3c446e0cb38d294e7763e260e21ee4d11c573d8e6c22e4242fb1e591b8b11d"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/ResearchStarter/AlignmentPlanChangeTracker.cs",
+      "sha256": "209a83289e07d983ab037dc71b2394ce6ef4c8d2d8a945c56316302129dd445f"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/ResearchStarter/CanonicalResearchLifecycle.cs",
+      "sha256": "04f9103a0e23c0e45371ffae7653a18197bf28b4b7786e10af3bf94e7111eff1"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/ResearchStarter/ResearchAlignmentService.Synchronization.cs",
+      "sha256": "d55c970d62067cea92e3ac5f3e17bff925d1573ba394cf4078867ff65a145058"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/ResearchStarter/ResearchAlignmentService.cs",
+      "sha256": "0ee63a0f39113aa39b9ec598278652412f80c5c5986ba1649d412bc5f286ad3f"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/ResearchStarter/ResearchStarterService.cs",
+      "sha256": "6bde1d7bf6cebc659cacee8a6d1c6342f1392e9579959bcf519d1973986e5ae6"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Writer/ManuscriptReviewService.cs",
+      "sha256": "7c9ee4279975a49fa77f97185b854660ac9e05475e09b5fa265afae0fe736513"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Writer/ResearchTraceabilityService.cs",
+      "sha256": "965d8b3f2d32729c9202ed027835e94205a5afdd74bc8f51d922693aa9f42092"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Writer/SectionAiDraftService.ResearchComponents.cs",
+      "sha256": "79cd55e0c9b1c8a70a633b8c52b19d4221cec59db1242282b9fea7ef2dd70599"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Writer/SectionAiDraftService.ResearchGenerationReceipts.cs",
+      "sha256": "115157679ce7bc17d1b31fbbcb9cfc4b46a8f8e1f3b84f72804e71ddd30e0ba5"
+    },
+    {
+      "path": "SkiliteScholar.Infrastructure/Writer/SectionAiDraftService.cs",
+      "sha256": "fa516b583dccccf9221b9585bb5acaf32c30ab48e9c50cb7a64a37d1ecf096b3"
+    },
+    {
+      "path": "SkiliteScholar.Tests/Analysis/ResearchSynchronizationIntegrityTests.cs",
+      "sha256": "31c5b4727a3c83f60f888cb4e9ca13f6834e79beca30ff9944197aa41c304dc0"
+    },
+    {
+      "path": "SkiliteScholar.Tests/Analysis/ResearchSynchronizationPersistenceTests.cs",
+      "sha256": "ab1f4f11b539bbe94218496aed5c22cb37f9db49f2653a92a3ae58d2dd5eb8c0"
+    },
+    {
+      "path": "SkiliteScholar.Tests/ResearchStarter/ResearchComponentRecognitionTests.cs",
+      "sha256": "06a23802ed030c5dd68b40b04e274c1696c5f872a3d49424992774d5a88c5572"
+    },
+    {
+      "path": "SkiliteScholar.Tests/ResearchStarter/ResearchSynchronizationMigrationTests.cs",
+      "sha256": "1b21728c5a419ed6c7b70007fceabe1cc6616a658630d536673447017a66d164"
+    },
+    {
+      "path": "SkiliteScholar.Tests/Writer/ResearchSynchronizationWriterTests.cs",
+      "sha256": "416bad83cb6d1d87280cadd9123fcdb6c5668b36c426cc757beddb11767fbb11"
+    }
+  ]
+}

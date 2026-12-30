@@ -80,6 +80,7 @@ public sealed partial class ManuscriptReviewService(
             .FirstOrDefaultAsync(s => s.WorkspaceId == workspaceId, cancellationToken)
             .ConfigureAwait(false);
 
+        await SkiliteScholar.Infrastructure.ResearchStarter.CanonicalResearchLifecycle.FilterDetachedGraphAsync(db, starter, workspaceId, cancellationToken).ConfigureAwait(false);
         var bibReport = await citationService.BuildBibliographyReportAsync(workspaceId, cancellationToken).ConfigureAwait(false);
         var traceabilityLinks = await db.ResearchTraceabilityLinks.AsNoTracking()
             .Where(l => l.WorkspaceId == workspaceId).ToListAsync(cancellationToken).ConfigureAwait(false);

@@ -38,6 +38,12 @@ public sealed class ResearchTraceabilityService(
         var objMap = starter?.Objectives.ToDictionary(o => o.Id, o => o.Statement) ?? [];
         var qMap = starter?.Questions.ToDictionary(q => q.Id, q => q.QuestionText) ?? [];
 
+        var archived = await SkiliteScholar.Infrastructure.ResearchStarter.CanonicalResearchLifecycle.ArchivedAsync(db, workspaceId, cancellationToken).ConfigureAwait(false);
+        foreach (var item in archived)
+        {
+            if (item.Kind == SkiliteScholar.Domain.ResearchStarter.AlignmentComponentKind.Objective && objMap.TryGetValue(item.Id, out var objective)) objMap[item.Id] = "[Archived] " + objective;
+            if (item.Kind == SkiliteScholar.Domain.ResearchStarter.AlignmentComponentKind.Question && qMap.TryGetValue(item.Id, out var question)) qMap[item.Id] = "[Archived] " + question;
+        }
         var secMap = await db.ResearchDocumentSections.AsNoTracking()
             .Where(s => s.ResearchDocument != null && s.ResearchDocument.WorkspaceId == workspaceId)
             .ToDictionaryAsync(s => s.Id, s => string.IsNullOrWhiteSpace(s.DisplayNumber) ? s.Title : $"{s.DisplayNumber} {s.Title}", cancellationToken)
@@ -170,11 +176,13 @@ public sealed class ResearchTraceabilityService(
             .Include(s => s.Objectives)
             .FirstOrDefaultAsync(s => s.WorkspaceId == workspaceId, cancellationToken)
             .ConfigureAwait(false);
-        var totalObjectives = starter?.Objectives.Count ?? 0;
+        await SkiliteScholar.Infrastructure.ResearchStarter.CanonicalResearchLifecycle.FilterDetachedGraphAsync(db, starter, workspaceId, cancellationToken).ConfigureAwait(false);
+        var activeObjectiveIds = starter?.Objectives.Select(o => o.Id).ToArray() ?? [];
+        var totalObjectives = activeObjectiveIds.Length;
         var coveredObjectives = totalObjectives == 0
             ? 0
             : await db.ResearchTraceabilityLinks.AsNoTracking()
-                .Where(l => l.WorkspaceId == workspaceId && l.SectionId.HasValue)
+                .Where(l => l.WorkspaceId == workspaceId && l.SectionId.HasValue && activeObjectiveIds.Contains(l.ObjectiveId))
                 .Select(l => l.ObjectiveId)
                 .Distinct()
                 .CountAsync(cancellationToken)

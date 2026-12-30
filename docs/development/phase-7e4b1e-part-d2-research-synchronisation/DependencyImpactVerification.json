@@ -1,0 +1,45 @@
+{
+  "status": "Verified by final current-source automated regression",
+  "testMethods": [
+    "D2_ExplicitConflictRevisionRequiresImpactAndPreservesTheOriginalObjectiveIdentity",
+    "D2_ConflictingResearchQuestionRevisionRequiresExplicitTargetAndRetainsOriginalIdentityAndHistory",
+    "D2_AnalysisFirstAndIndependentInstrumentsPreserveResponsesStatisticsAndSimulationSafeguards",
+    "D2_ArchivedComponentsAreExcludedFromAutomaticMappingSynthesisAndActiveWriterContextWithoutDeletingHistory",
+    "D2_ArchiveAndReviewedRestorationRetainRowsAndExcludeArchivedComponentsFromStarterContext"
+  ],
+  "executedCases": [
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2_ConflictingResearchQuestionRevisionRequiresExplicitTargetAndRetainsOriginalIdentityAndHistory",
+      "outcome": "Passed",
+      "duration": "00:00:04.7154870"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2_ArchiveAndReviewedRestorationRetainRowsAndExcludeArchivedComponentsFromStarterContext",
+      "outcome": "Passed",
+      "duration": "00:00:04.4416528"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2_ExplicitConflictRevisionRequiresImpactAndPreservesTheOriginalObjectiveIdentity",
+      "outcome": "Passed",
+      "duration": "00:00:04.2165378"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2_ArchivedComponentsAreExcludedFromAutomaticMappingSynthesisAndActiveWriterContextWithoutDeletingHistory",
+      "outcome": "Passed",
+      "duration": "00:00:05.0163406"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2_AnalysisFirstAndIndependentInstrumentsPreserveResponsesStatisticsAndSimulationSafeguards",
+      "outcome": "Passed",
+      "duration": "00:00:04.4765468"
+    }
+  ],
+  "observations": [
+    "Known mappings, manuscript receipt provenance and linked saved results contribute impact.",
+    "Material changes flag mapping/finding interpretation while raw rows and saved statistics remain unchanged.",
+    "Presentation order and numbering do not create a new identity; historical archive links remain reviewable."
+  ],
+  "limits": "Legacy prose without recorded relationship provenance cannot acquire retrospectively invented dependencies; D.5 automatic report/evidence readiness remains deferred.",
+  "paidAiRequests": 0,
+  "manualAcceptance": "PAUSED / PENDING"
+}

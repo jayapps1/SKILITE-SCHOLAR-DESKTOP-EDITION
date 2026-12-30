@@ -13,9 +13,13 @@ internal static class AlignmentPlanChangeTracker
     public static async Task BeforeSaveAsync(ScholarDbContext db, Domain.ResearchStarter.ResearchStarter starter,
         SaveResearchStarterRequest request, Guid actor, DateTime now, CancellationToken ct)
     {
-        var changed = starter.Objectives.Where(o => request.Objectives.All(n => n.Id != o.Id || n.Statement.Trim() != o.Statement.Trim())).Select(o => o.Id)
-            .Concat(starter.Questions.Where(q => request.Questions.All(n => n.Id != q.Id || n.QuestionText.Trim() != q.QuestionText.Trim() || !n.RelatedObjectiveIds.Order().SequenceEqual(q.GetRelatedObjectiveIds().Order()))).Select(q => q.Id)).ToHashSet();
-        var scalarChanged = starter.ResearchAim != request.ResearchAim || starter.ProblemDescription != request.ProblemDescription || request.ExtendedProfile is { } ext && starter.ResearchMethodology != ext.ResearchMethodology;
+        var archived = await CanonicalResearchLifecycle.ArchivedAsync(db, starter.WorkspaceId, ct).ConfigureAwait(false);
+        var changed = starter.Objectives.Where(o => !archived.Contains((AlignmentComponentKind.Objective, o.Id))
+                && request.Objectives.All(n => n.Id != o.Id || n.Statement.Trim() != o.Statement.Trim())).Select(o => o.Id)
+            .Concat(starter.Questions.Where(q => !archived.Contains((AlignmentComponentKind.Question, q.Id))
+                && request.Questions.All(n => n.Id != q.Id || n.QuestionText.Trim() != q.QuestionText.Trim() || !n.RelatedObjectiveIds.Order().SequenceEqual(q.GetRelatedObjectiveIds().Order()))).Select(q => q.Id)).ToHashSet();
+        var scalarChanged = !archived.Contains((AlignmentComponentKind.Aim, starter.Id)) && starter.ResearchAim != request.ResearchAim
+            || starter.ProblemDescription != request.ProblemDescription || request.ExtendedProfile is { } ext && starter.ResearchMethodology != ext.ResearchMethodology;
         if (changed.Count == 0 && !scalarChanged) return;
         if (scalarChanged) changed.Add(starter.Id);
         var managedApproval = await db.ResearchAlignmentEntries.AnyAsync(e => e.WorkspaceId == starter.WorkspaceId && e.ResearcherId == actor
@@ -38,7 +42,8 @@ internal static class AlignmentPlanChangeTracker
 
     internal static async Task InvalidateAsync(ScholarDbContext db, Guid workspaceId, Guid actor, HashSet<Guid> changed, DateTime now, CancellationToken ct)
     {
-        var entries = await db.ResearchAlignmentEntries.Where(e => e.WorkspaceId == workspaceId && e.ResearcherId == actor && (e.Status == AlignmentReviewStatus.Approved || e.Status == AlignmentReviewStatus.Manual)).ToListAsync(ct).ConfigureAwait(false);
+        var entries = await db.ResearchAlignmentEntries.Where(e => e.WorkspaceId == workspaceId && e.ResearcherId == actor && e.Method != CanonicalResearchLifecycle.Method
+            && (e.Status == AlignmentReviewStatus.Approved || e.Status == AlignmentReviewStatus.Manual)).ToListAsync(ct).ConfigureAwait(false);
         foreach (var entry in entries.Where(e => changed.Any(id => e.DetailsJson.Contains(id.ToString(), StringComparison.OrdinalIgnoreCase))))
         {
             db.ResearchAlignmentRevisions.Add(new() { Id = Guid.NewGuid(), WorkspaceId = entry.WorkspaceId, ResearcherId = actor, EntryId = entry.Id, Reason = "Dependency changed: prior approved relationship", SnapshotJson = JsonSerializer.Serialize(entry), CreatedUtc = now });

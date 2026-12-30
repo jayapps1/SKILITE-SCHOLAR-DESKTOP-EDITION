@@ -148,7 +148,8 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
         IResearchEvidenceLifecycleService? evidenceLifecycle = null,
         IGoogleQuestionnaireCollectionService? googleCollection = null,
         IQuestionnaireManagerService? managerService = null,
-        IStatisticalAnalysisService? managerAnalysis = null)
+        IStatisticalAnalysisService? managerAnalysis = null,
+        IResearchContextChanges? researchContextChanges = null)
         : base(AppRoutes.QuestionnairesData)
     {
         _analysisNavContext = analysisNavContext;
@@ -161,6 +162,8 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
         _googleCollection = googleCollection;
         _managerService = managerService;
         _managerAnalysis = managerAnalysis;
+        _sharedResearchSubscription = new(researchContextChanges, workspaceContext, RefreshSharedResearchContextAsync,
+            _ => ManagerContextMessage = "Research context changed. Refresh to retry loading shared relationships; saved research is preserved.");
         _workbenchService = workbenchService;
         _importService = importService;
         _documentExtractor = documentExtractor;
@@ -1375,6 +1378,7 @@ public sealed partial class QuestionnairesDataViewModel : PageViewModel, IDispos
         _googleCollectionCancellation?.Cancel();
         _googleCollectionCancellation?.Dispose();
         _managerLoadCancellation?.Cancel(); _managerAnalysisCancellation?.Cancel();
+        _sharedResearchSubscription?.Dispose();
         _workspaceContext.Changed -= OnWorkspaceContextChanged;
     }
 }

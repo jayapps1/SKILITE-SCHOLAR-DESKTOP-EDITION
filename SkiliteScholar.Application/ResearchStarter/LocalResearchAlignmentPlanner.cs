@@ -168,6 +168,9 @@ public static class LocalResearchAlignmentPlanner
             issues.Add(new("Review required", "Duplicate objectives: review whether these express different research purposes.", group.First().Id));
         foreach (var q in input.Components.Where(c => c.Kind == AlignmentComponentKind.Question && c.RelatedIds?.Count == 0))
             issues.Add(new("Review required", "This academic question has no approved objective relationship.", q.Id));
+        foreach (var q in input.Components.Where(c => c.Kind == AlignmentComponentKind.Question
+            && c.RelatedIds?.Any(id => !objectives.Any(o => o.Id == id)) == true))
+            issues.Add(new("Review required", "This research question retains a historical relationship to an unavailable or archived objective. Review its current applicability; the historical identity was preserved.", q.Id));
         foreach (var instrument in input.Components.Where(c => c.Kind == AlignmentComponentKind.Questionnaire))
         {
             var items = input.Components.Where(c => c.ParentId == instrument.Id && c.Kind == AlignmentComponentKind.Item).ToArray();

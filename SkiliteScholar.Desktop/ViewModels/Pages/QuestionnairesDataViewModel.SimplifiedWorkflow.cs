@@ -50,6 +50,8 @@ public sealed partial class QuestionnairesDataViewModel
     protected override void OnPropertyChanged(System.ComponentModel.PropertyChangedEventArgs e)
     {
         base.OnPropertyChanged(e);
+        if (e.PropertyName == nameof(IsBusy) && !IsBusy && _sharedResearchRefreshPending)
+        { _sharedResearchRefreshPending = false; _sharedResearchSubscription?.RequestRefresh(); }
         if (e.PropertyName is nameof(IsBusy) or nameof(IsWorkspaceArchived)
             or nameof(PendingGoogleFormPreview) or nameof(SelectedGoogleQuestionCount))
             OnPropertyChanged(nameof(CanConfirmGoogleFormImport));

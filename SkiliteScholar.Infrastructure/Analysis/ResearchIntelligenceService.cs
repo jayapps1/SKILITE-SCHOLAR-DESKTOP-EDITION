@@ -2,12 +2,14 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using SkiliteScholar.Application.Analysis;
 using SkiliteScholar.Application.Questionnaires;
+using SkiliteScholar.Application.ResearchStarter;
 using SkiliteScholar.Application.Auth;
 using SkiliteScholar.Application.Workspaces;
 using SkiliteScholar.Domain.Analysis;
 using SkiliteScholar.Domain.Questionnaires;
 using SkiliteScholar.Domain.ResearchStarter;
 using SkiliteScholar.Infrastructure.Persistence;
+using SkiliteScholar.Infrastructure.ResearchStarter;
 
 namespace SkiliteScholar.Infrastructure.Analysis;
 
@@ -22,7 +24,7 @@ public sealed class ResearchIntelligenceService(
     IDbContextFactory<ScholarDbContext> contextFactory,
     ICurrentUserContext currentUser,
     IWorkspaceService workspaceService,
-    TimeProvider timeProvider) : IResearchIntelligenceService
+    TimeProvider timeProvider, IResearchContextChanges? contextChanges = null) : IResearchIntelligenceService
 {
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
 
@@ -45,6 +47,8 @@ public sealed class ResearchIntelligenceService(
             .FirstOrDefaultAsync(s => s.WorkspaceId == workspaceId, cancellationToken)
             .ConfigureAwait(false);
 
+        await CanonicalResearchLifecycle.FilterDetachedGraphAsync(db, starter, workspaceId, cancellationToken).ConfigureAwait(false);
+        var collected = await db.QuestionnaireRespondents.AnyAsync(r => db.ResearchQuestionnaires.Any(q => q.Id == r.QuestionnaireId && q.WorkspaceId == workspaceId && q.ResearcherId == researcherId), cancellationToken).ConfigureAwait(false);
         var questionnaires = await db.ResearchQuestionnaires.AsNoTracking()
             .Include(q => q.Questions).ThenInclude(qn => qn.Mappings)
             .AsSplitQuery()
@@ -62,7 +66,7 @@ public sealed class ResearchIntelligenceService(
             // Group analytical (non-demographic/non-PII) questionnaire items by section theme rather than
             // blindly turning every single survey item into a separate formal research question.
             var groupedBySection = q.Questions
-                .Where(item => !IsLikelyPiiOrMeta(item.QuestionText))
+                .Where(item => QuestionnaireClassification.Role(item) == QuestionnaireFieldRole.ResearchItem && !item.IsPotentialPiiField && !IsLikelyPiiOrMeta(item.QuestionText))
                 .GroupBy(item => string.IsNullOrWhiteSpace(item.SectionTitle) ? "Core Survey Constructs" : item.SectionTitle.Trim())
                 .ToList();
 
@@ -72,7 +76,7 @@ public sealed class ResearchIntelligenceService(
                 if (items.Count == 0) continue;
 
                 // Find if items in this section already map to a Research Starter objective
-                var linkedObjId = items
+                var linkedObjId = items.Where(i => i.MappingStatus is QuestionnaireMappingStatus.Approved or QuestionnaireMappingStatus.Manual)
                     .SelectMany(i => i.Mappings)
                     .Select(m => m.ResearchObjectiveId)
                     .FirstOrDefault(id => id.HasValue);
@@ -81,16 +85,16 @@ public sealed class ResearchIntelligenceService(
                     : FindBestMatchingObjective(group.Key, items, starter?.Objectives);
 
                 var proposed = items.Count == 1
-                    ? FormatFormalResearchQuestion(items[0].QuestionText)
+                    ? $"What evidence concerning {group.Key.ToLowerInvariant()} is needed to address the documented research purpose of {q.Title}?"
                     : $"To what extent do {group.Key.ToLowerInvariant()} factors—specifically {SummarizeConstructs(items)}—influence the outcomes examined in {q.Title}?";
 
                 if (existingTexts.Contains(proposed.Trim().ToLowerInvariant())) continue;
 
                 suggestions.Add(new QuestionnaireGroundedRqSuggestionDto(
                     ProposedResearchQuestion: proposed,
-                    IsExactItemPromotion: items.Count == 1,
+                    IsExactItemPromotion: false,
                     Rationale: items.Count == 1
-                        ? "Single focused questionnaire item suitable for direct promotion or refinement as a formal research question."
+                        ? (collected ? "Retrospective exploratory proposal after data collection; not a pre-established question. " : "") + "Construct-level proposal from instrument structure, not a copied questionnaire item. Review research intent, evidence and originating objectives."
                         : $"Synthesized from {items.Count} related questionnaire items in section \"{group.Key}\" so formal research questions remain higher-level than individual survey items.",
                     SourceQuestionnaireTitle: q.Title,
                     SectionTheme: group.Key,
@@ -110,51 +114,92 @@ public sealed class ResearchIntelligenceService(
         bool replaceExisting = false,
         CancellationToken cancellationToken = default)
     {
-        await EnsureAuthorizedWorkspaceAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+        var actor = await EnsureAuthorizedWorkspaceAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+        var grounded = await SuggestQuestionnaireGroundedResearchQuestionsAsync(workspaceId, cancellationToken).ConfigureAwait(false);
         var clean = approvedQuestions
             .Where(q => !string.IsNullOrWhiteSpace(q))
             .Select(q => q.Trim())
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
         if (clean.Count == 0) return 0;
+        if (clean.Any(q => q.Length > ResearchQuestion.MaxQuestionLength)) throw new ArgumentException("Edit research questions to the supported length before approval; no wording was truncated.");
 
         await using var db = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        var workspace = await db.Workspaces.SingleOrDefaultAsync(w => w.Id == workspaceId && w.OwnerResearcherId == actor, cancellationToken).ConfigureAwait(false)
+            ?? throw new UnauthorizedAccessException();
+        if (workspace.Status != SkiliteScholar.Domain.Workspaces.WorkspaceStatus.Active) throw new InvalidOperationException("Restore this workspace before approving research questions.");
         var starter = await db.ResearchStarters
+            .Include(s => s.Objectives)
             .Include(s => s.Questions)
             .FirstOrDefaultAsync(s => s.WorkspaceId == workspaceId, cancellationToken)
-            .ConfigureAwait(false)
-            ?? throw new InvalidOperationException("Initialize the Research Starter before approving research questions.");
+            .ConfigureAwait(false);
+        if (starter is null) { starter = Domain.ResearchStarter.ResearchStarter.SeedFromWorkspace(workspace, timeProvider.GetUtcNow().UtcDateTime); db.ResearchStarters.Add(starter); }
 
         var utcNow = timeProvider.GetUtcNow().UtcDateTime;
         if (replaceExisting && starter.Questions.Count > 0)
-        {
-            db.ResearchQuestions.RemoveRange(starter.Questions);
-            starter.Questions.Clear();
-        }
+            throw new InvalidOperationException("Use shared research-component review to revise or archive existing research questions after assessing their relationships. Existing identities were preserved.");
 
-        var existingLower = starter.Questions.Select(q => q.QuestionText.Trim().ToLowerInvariant()).ToHashSet();
+        var archived = await CanonicalResearchLifecycle.ArchivedAsync(db, workspaceId, cancellationToken).ConfigureAwait(false);
+        var existingLower = starter.Questions.Where(q => !archived.Contains((AlignmentComponentKind.Question, q.Id))).Select(q => ResearchComponentRecognition.Normalize(q.QuestionText)).ToHashSet();
+        var activeObjectives = starter.Objectives.Where(o => !archived.Contains((AlignmentComponentKind.Objective, o.Id))).Select(o => o.Id).ToHashSet();
+        var collected = await db.QuestionnaireRespondents.AnyAsync(r => db.ResearchQuestionnaires.Any(q => q.Id == r.QuestionnaireId && q.WorkspaceId == workspaceId && q.ResearcherId == actor), cancellationToken).ConfigureAwait(false);
+        db.ResearchAlignmentRevisions.Add(new() { Id = Guid.NewGuid(), WorkspaceId = workspaceId, ResearcherId = actor,
+            Reason = "Prior canonical questions before explicitly approved analysis proposals", SnapshotJson = JsonSerializer.Serialize(starter.Questions.Select(q => new { q.Id, q.QuestionText, q.RelatedObjectiveIdsCsv, q.DisplayOrder }), JsonOpts), CreatedUtc = utcNow });
         var nextOrder = starter.Questions.Count;
         var added = 0;
+        var approvedEntries = new List<ResearchAlignmentEntry>();
 
         foreach (var text in clean)
         {
-            if (!existingLower.Add(text.ToLowerInvariant())) continue;
+            if (starter.Questions.Any(q => archived.Contains((AlignmentComponentKind.Question, q.Id)) && ResearchComponentRecognition.Normalize(q.QuestionText) == ResearchComponentRecognition.Normalize(text)))
+                throw new InvalidOperationException("This question is archived. Restore its existing identity through shared research history rather than creating a duplicate.");
+            if (!existingLower.Add(ResearchComponentRecognition.Normalize(text))) continue;
             var rq = new ResearchQuestion
             {
                 Id = Guid.NewGuid(),
                 ResearchStarterId = starter.Id,
-                QuestionText = text.Length > 1000 ? text[..1000] : text,
+                QuestionText = text,
                 DisplayOrder = nextOrder++,
                 CreatedUtc = utcNow,
                 UpdatedUtc = utcNow
             };
+            var origin = grounded.FirstOrDefault(g => ResearchComponentRecognition.Normalize(g.ProposedResearchQuestion) == ResearchComponentRecognition.Normalize(text));
+            Guid? sourceQuestionnaire = null;
+            if (origin is not null)
+            {
+                var supporting = await db.QuestionnaireQuestions.AsNoTracking().Include(i => i.Mappings)
+                    .Where(i => origin.SupportingQuestionIds.Contains(i.Id) && db.ResearchQuestionnaires.Any(q => q.Id == i.QuestionnaireId && q.WorkspaceId == workspaceId && q.ResearcherId == actor))
+                    .ToListAsync(cancellationToken).ConfigureAwait(false);
+                sourceQuestionnaire = supporting.FirstOrDefault()?.QuestionnaireId;
+                if (origin.RelatedObjectiveId is { } related && activeObjectives.Contains(related)
+                    && supporting.Any(i => i.MappingStatus is QuestionnaireMappingStatus.Approved or QuestionnaireMappingStatus.Manual && i.Mappings.Any(m => m.ResearchObjectiveId == related)))
+                    rq.SetRelatedObjectiveIds([related]);
+            }
             starter.Questions.Add(rq);
             db.ResearchQuestions.Add(rq);
+            var reason = collected ? "Researcher approved a retrospective/exploratory question after collection; this is not an original pre-established question."
+                : "Researcher explicitly approved an analysis-workspace research-question proposal; relationships require review against shared objectives.";
+            var suggestion = new AlignmentSuggestion(AlignmentComponentKind.Question, text, reason, SourceId: sourceQuestionnaire, TargetId: rq.Id, RelatedIds: rq.GetRelatedObjectiveIds());
+            var approvedEntry = new ResearchAlignmentEntry { Id = Guid.NewGuid(), WorkspaceId = workspaceId, ResearcherId = actor,
+                Kind = AlignmentComponentKind.Question, SourceId = sourceQuestionnaire, TargetId = rq.Id, Text = text, Method = "Reviewed analysis question suggestion", Explanation = reason,
+                Status = AlignmentReviewStatus.Approved, DecisionKey = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("analysis-question:" + rq.Id))),
+                DetailsJson = JsonSerializer.Serialize(suggestion, ResearchAlignmentService.Json), CreatedUtc = utcNow, UpdatedUtc = utcNow };
+            db.ResearchAlignmentEntries.Add(approvedEntry); approvedEntries.Add(approvedEntry);
             added++;
         }
 
+        if (added == 0) return 0; // Repeated approval must not churn canonical revisions or dependency refreshes.
         starter.UpdatedUtc = utcNow;
+        starter.ConcurrencyVersion++; starter.ContextRevision++;
+        if (!currentUser.IsAuthenticated || currentUser.IsLocked || currentUser.ResearcherId != actor) throw new UnauthorizedAccessException("The researcher changed before question approval.");
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        var currentInput = await ResearchAlignmentService.InputAsync(db, workspaceId, actor, cancellationToken).ConfigureAwait(false);
+        foreach (var entry in approvedEntries) ResearchAlignmentService.PinApprovedEntry(entry, currentInput);
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        if (currentUser.ResearcherId != actor || currentUser.IsLocked) throw new UnauthorizedAccessException("The researcher changed before question approval committed.");
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        contextChanges?.Publish(new(workspaceId, actor, starter.ContextRevision));
         return added;
     }
 
@@ -170,6 +215,7 @@ public sealed class ResearchIntelligenceService(
             .Include(s => s.Questions)
             .FirstOrDefaultAsync(s => s.WorkspaceId == workspaceId, cancellationToken)
             .ConfigureAwait(false);
+        await CanonicalResearchLifecycle.FilterDetachedGraphAsync(db, starter, workspaceId, cancellationToken).ConfigureAwait(false);
         if (starter is null || starter.Objectives.Count == 0) return [];
 
         var questionnaires = await db.ResearchQuestionnaires.AsNoTracking()

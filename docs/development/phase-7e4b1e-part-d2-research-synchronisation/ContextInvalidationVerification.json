@@ -1,0 +1,80 @@
+{
+  "status": "Verified by final current-source automated regression",
+  "testMethods": [
+    "D2_CommittedResearchRefreshesManagerTargetsRelationshipsAndSavedPlanningWithoutPaidCalls",
+    "D2_AnalysisSelectorRefreshPreservesTheActualCalculatedResultWithoutRerunningStatistics",
+    "D2_LateResearchContextRefreshCannotPopulateAnotherWorkspaceOrResearcher",
+    "D2_ForeignOwnerAndWorkspaceNotificationsCannotRefreshPrivateManagerContext",
+    "D2_ResearchRefreshWaitsForCurrentAnalysisAndRetainsItsCompletedResult",
+    "D2_StarterRefreshesApprovedSharedComponentsAndPreservesAnUnsavedLocalDraft",
+    "D2_ConcurrentManualApprovalHasOneCanonicalResultAndCommitNotificationPreservesUnrelatedCache",
+    "D2_LegacyQuestionnaireFirstApprovalUsesCanonicalRevisionsNotificationsAndNoDestructiveReplacement",
+    "D2_CommittedContextRefreshesWriterSummaryAndFlagsAnOlderPreviewWithoutRewritingIt"
+  ],
+  "executedCases": [
+    {
+      "name": "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2_AnalysisSelectorRefreshPreservesTheActualCalculatedResultWithoutRerunningStatistics",
+      "outcome": "Passed",
+      "duration": "00:00:00.0405604"
+    },
+    {
+      "name": "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2_StarterRefreshesApprovedSharedComponentsAndPreservesAnUnsavedLocalDraft(dirty: True)",
+      "outcome": "Passed",
+      "duration": "00:00:00.2488263"
+    },
+    {
+      "name": "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2_LateResearchContextRefreshCannotPopulateAnotherWorkspaceOrResearcher(switchProfile: True)",
+      "outcome": "Passed",
+      "duration": "00:00:00.1468992"
+    },
+    {
+      "name": "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2_StarterRefreshesApprovedSharedComponentsAndPreservesAnUnsavedLocalDraft(dirty: False)",
+      "outcome": "Passed",
+      "duration": "00:00:00.5830398"
+    },
+    {
+      "name": "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2_ForeignOwnerAndWorkspaceNotificationsCannotRefreshPrivateManagerContext",
+      "outcome": "Passed",
+      "duration": "00:00:00.1087616"
+    },
+    {
+      "name": "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2_CommittedResearchRefreshesManagerTargetsRelationshipsAndSavedPlanningWithoutPaidCalls",
+      "outcome": "Passed",
+      "duration": "00:00:00.0671658"
+    },
+    {
+      "name": "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2_CommittedContextRefreshesWriterSummaryAndFlagsAnOlderPreviewWithoutRewritingIt",
+      "outcome": "Passed",
+      "duration": "00:00:00.7205968"
+    },
+    {
+      "name": "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2_ResearchRefreshWaitsForCurrentAnalysisAndRetainsItsCompletedResult",
+      "outcome": "Passed",
+      "duration": "00:00:00.1101933"
+    },
+    {
+      "name": "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2_LateResearchContextRefreshCannotPopulateAnotherWorkspaceOrResearcher(switchProfile: False)",
+      "outcome": "Passed",
+      "duration": "00:00:00.0672909"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2_ConcurrentManualApprovalHasOneCanonicalResultAndCommitNotificationPreservesUnrelatedCache",
+      "outcome": "Passed",
+      "duration": "00:00:04.0773113"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Analysis.ResearchAnalysisAndChartsTests.D2_LegacyQuestionnaireFirstApprovalUsesCanonicalRevisionsNotificationsAndNoDestructiveReplacement",
+      "outcome": "Passed",
+      "duration": "00:00:03.9816331"
+    }
+  ],
+  "observations": [
+    "Post-commit owner/workspace/revision events refresh existing dependent ViewModels.",
+    "Versioned Starter cache keys prevent late old factories repopulating current context; unrelated cache preserved.",
+    "Dispatcher handoff, busy deferral, dirty Starter preservation and late owner/workspace guards verified.",
+    "Refresh does not recalculate statistics, generate AI, approve mappings or rewrite chapters."
+  ],
+  "limits": "Headless STA command/collection tests do not certify theme rendering, clipping, focus or representative visual latency.",
+  "paidAiRequests": 0,
+  "manualAcceptance": "PAUSED / PENDING"
+}

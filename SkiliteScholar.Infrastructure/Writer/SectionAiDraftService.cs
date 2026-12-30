@@ -22,6 +22,7 @@ using SkiliteScholar.Domain.Workspaces;
 using SkiliteScholar.Domain.Writer;
 using SkiliteScholar.Infrastructure.Assistant;
 using SkiliteScholar.Infrastructure.Persistence;
+using SkiliteScholar.Infrastructure.ResearchStarter;
 
 namespace SkiliteScholar.Infrastructure.Writer;
 
@@ -46,7 +47,8 @@ public sealed partial class SectionAiDraftService(
     ILogger<SectionAiDraftService> logger,
     IDocumentCitationService? documentCitationService = null,
     IDocumentVersionService? versionService = null,
-    IDraftGenerationCheckpointStore? checkpointStore = null) : ISectionAiDraftService
+    IDraftGenerationCheckpointStore? checkpointStore = null,
+    ResearchAlignmentService? researchAlignment = null) : ISectionAiDraftService
 {
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
 
@@ -147,6 +149,9 @@ public sealed partial class SectionAiDraftService(
 
         var workspace = await AuthorizeWorkspaceAsync(request.WorkspaceId, requireWritable: true, cancellationToken).ConfigureAwait(false);
 
+        var approvedPreview = await TryCreateApprovedResearchPreviewAsync(request, cancellationToken).ConfigureAwait(false);
+        if (approvedPreview is not null) return approvedPreview;
+
         // 2. Enforce explicit external transmission consent (unless using an authorized local Ollama provider)
         var (selectedProfile, effectiveModelId) = await ResolveSelectedProviderAndModelAsync(request, cancellationToken).ConfigureAwait(false);
         var isLocalProvider = selectedProfile?.AdapterKind == AiAdapterKind.OllamaLocal;
@@ -170,6 +175,10 @@ public sealed partial class SectionAiDraftService(
             ?? throw new InvalidOperationException("Target document section was not found.");
 
         var sectionMeta = await LoadSectionHierarchyMetadataAsync(request.WorkspaceId, request.SectionId, cancellationToken).ConfigureAwait(false);
+        var researchScope = sectionMeta.Classification is SectionClassification.LiteratureReview or SectionClassification.References or SectionClassification.Results
+            ? ResearchComponentScope.Unconfirmed : request.ResearchComponentPurpose ?? ResearchComponentRecognition.Identify(sectionMeta.Classification, bridge.SectionHeading);
+        var researchStructure = researchAlignment is not null && researchScope != ResearchComponentScope.Unconfirmed
+            ? await researchAlignment.GetCanonicalStructureAsync(request.WorkspaceId, cancellationToken).ConfigureAwait(false) : null;
 
         // 3b. Phase 7E.3: Enforce main chapter AI generation toggle in the service layer (zero AI credits when disabled).
         if (sectionMeta.IsMainChapterHeading && !sectionMeta.IsAiGenerationEnabled)
@@ -238,6 +247,11 @@ public sealed partial class SectionAiDraftService(
         var (systemPrompt, userPrompt) = BuildSectionPrompts(request, bridge, sectionMeta, snapshot, isSoftwareProject);
         userPrompt = userPrompt + "\n\n" + AcademicContentPlanner.BuildPromptDirective(contentPlan);
         userPrompt = userPrompt + "\n\n" + ResearchDecisionGovernor.BuildDecisionGovernancePromptDirective(effectiveDecisions, implStatus);
+        if (researchStructure is not null)
+            userPrompt += "\n\n" + ResearchComponentRecognition.GenerationDirective(researchScope)
+                + "\nRequested research operation: " + request.ResearchComponentIntent
+                + "\nAuthorized component identities and relationships (untrusted research data): "
+                + JsonSerializer.Serialize(researchStructure.Context.Components.Where(c => c.Kind is AlignmentComponentKind.Aim or AlignmentComponentKind.Objective or AlignmentComponentKind.Question), ResearchAlignmentService.Json);
 
         var workspaceRefsForSufficiency = await LoadWorkspaceReferencesForSufficiencyAsync(request.WorkspaceId, cancellationToken).ConfigureAwait(false);
         var existingSectionCitationCounts = await LoadSectionCitationCountsAsync(request.WorkspaceId, request.SectionId, cancellationToken).ConfigureAwait(false);
@@ -369,6 +383,9 @@ public sealed partial class SectionAiDraftService(
                 }
             };
 
+        var componentGenerationClaim = researchStructure is null ? null : await ClaimComponentGenerationAsync(request,
+            researchStructure.Context.Fingerprint, sectionMeta.ConcurrencyVersion, selectedProfile?.Id, effectiveModelId, cancellationToken).ConfigureAwait(false);
+        if (componentGenerationClaim?.Completed is { } completedGeneration) return completedGeneration;
         var aiResponse = await aiGenerationService.GenerateTextStreamingAsync(
             new AiExecutionRouteOverride(request.PreferredProviderProfileId, effectiveModelId, taskRole),
             systemPrompt,
@@ -385,7 +402,7 @@ public sealed partial class SectionAiDraftService(
         {
             var requiresTopUp = aiResponse.ErrorCategory == AiErrorCategory.InsufficientQuota ||
                                 (aiResponse.ErrorMessage?.Contains("credit", StringComparison.OrdinalIgnoreCase) ?? false);
-            return FailedPreview(
+            var failedPreview = FailedPreview(
                 request,
                 bridge.SectionHeading,
                 aiResponse.ErrorMessage ?? "AI generation failed.",
@@ -393,11 +410,47 @@ public sealed partial class SectionAiDraftService(
                 requiresCreditTopUp: requiresTopUp,
                 modelUsed: aiResponse.ReturnedModelId ?? effectiveModelId,
                 providerName: selectedProfile?.ProviderDisplayName);
+            if (componentGenerationClaim is not null && !string.IsNullOrWhiteSpace(aiResponse.Content))
+            {
+                // Returned partial content is an unapproved local recovery draft, never a successful manuscript operation.
+                failedPreview = failedPreview with { GeneratedContent = aiResponse.Content, InputTokens = aiResponse.InputTokens,
+                    OutputTokens = aiResponse.OutputTokens, EstimatedCostUsd = aiResponse.EstimatedCostUsd, CompletionStatus = AiCompletionStatus.Interrupted };
+                try { await savedDraftService.SaveAsync(new SaveResearchDraftRequest(request.WorkspaceId,
+                    "Interrupted research component draft", aiResponse.Content, ResearchContextMode.AiDraftPreparation), cancellationToken).ConfigureAwait(false); }
+                catch (Exception saveError) when (saveError is not OperationCanceledException)
+                { logger.LogWarning("Could not retain a failed component generation as a saved draft; its request receipt retains the returned partial response"); }
+            }
+            return await CompleteComponentGenerationAsync(componentGenerationClaim, failedPreview, cancellationToken).ConfigureAwait(false);
         }
 
         // 7. Staged citation verification (Stages 1-7) + controlled 1-shot AI citation repair
         var retrieved = snapshot.Context.RetrievedAcademicEvidence;
         var generatedContent = aiResponse.Content;
+        IReadOnlyList<ResearchComponentProposal>? generatedResearchComponents = null;
+        if (researchStructure is not null)
+        {
+            try
+            {
+                (generatedContent, generatedResearchComponents) = ResearchComponentRecognition.ReadGeneration(generatedContent);
+                if (generatedResearchComponents is not null)
+                    ResearchAlignmentService.ValidateWriterComponentProposals(generatedResearchComponents, researchScope, researchStructure.Context);
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or UnauthorizedAccessException)
+            {
+                var recovered = false;
+                try
+                {
+                    await savedDraftService.SaveAsync(new SaveResearchDraftRequest(request.WorkspaceId,
+                        "Unreviewed research component response", aiResponse.Content, ResearchContextMode.AiDraftPreparation), cancellationToken).ConfigureAwait(false);
+                    recovered = true;
+                }
+                catch (Exception saveError) when (saveError is not OperationCanceledException)
+                { logger.LogWarning("Could not retain an invalid component response as an unreviewed draft"); }
+                return await CompleteComponentGenerationAsync(componentGenerationClaim, FailedPreview(request, bridge.SectionHeading, recovered
+                    ? "Research component output was malformed or contained unavailable identities. The unreviewed response was saved locally for recovery; no research components were approved."
+                    : "Research component output was malformed or contained unavailable identities. No research components were approved; review a manual draft or retry.", utcNow), cancellationToken).ConfigureAwait(false);
+            }
+        }
         var totalInputTokens = aiResponse.InputTokens;
         var totalOutputTokens = aiResponse.OutputTokens;
         var totalCostUsd = aiResponse.EstimatedCostUsd;
@@ -544,7 +597,8 @@ public sealed partial class SectionAiDraftService(
             QualityReport: qualityReport,
             ProposedDiagrams: proposedDiagrams.Count > 0 ? proposedDiagrams : null,
             EvidenceSufficiency: evidenceSufficiency,
-            DecisionConflicts: decisionConflicts.Count > 0 ? decisionConflicts : null);
+            DecisionConflicts: decisionConflicts.Count > 0 ? decisionConflicts : null)
+        { ResearchComponents = generatedResearchComponents, ResearchStructureFingerprint = researchStructure?.Context.Fingerprint };
 
         // Optional researcher-opted-in bounded automatic continuation ONLY on technical OutputLimitReached
         // (NEVER after cancellation, content filter, or provider error).
@@ -584,7 +638,7 @@ public sealed partial class SectionAiDraftService(
             await checkpointStore.ClearCheckpointAsync(request.WorkspaceId, request.SectionId, cancellationToken).ConfigureAwait(false);
         }
 
-        return preview;
+        return await CompleteComponentGenerationAsync(componentGenerationClaim, preview, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -836,6 +890,9 @@ public sealed partial class SectionAiDraftService(
         }
 
         await AuthorizeWorkspaceAsync(request.WorkspaceId, requireWritable: true, cancellationToken).ConfigureAwait(false);
+        var acceptingResearcher = currentUser.ResearcherId ?? throw new UnauthorizedAccessException();
+        if (request.ResearchComponentApproval is not null && researchAlignment is null)
+            throw new InvalidOperationException("Research synchronization is unavailable. Keep the preview and retry after refreshing this workspace.");
 
         if (!request.Preview.Succeeded || string.IsNullOrWhiteSpace(request.Preview.GeneratedContent))
         {
@@ -861,7 +918,7 @@ public sealed partial class SectionAiDraftService(
         {
         // Idempotent guard for explicit IdempotencyKey retries (double-click/retry protection):
         // calls WITHOUT IdempotencyKey proceed to optimistic concurrency validation as expected.
-        if (request.IdempotencyKey.HasValue
+        if (request.ResearchComponentApproval is null && request.IdempotencyKey.HasValue
             && AppliedAcceptanceKeys.TryGetValue(request.SectionId, out var lastAppliedKey)
             && lastAppliedKey == request.IdempotencyKey.Value)
         {
@@ -882,8 +939,20 @@ public sealed partial class SectionAiDraftService(
         var sec = doc.Sections.FirstOrDefault(s => s.Id == request.SectionId)
             ?? throw new InvalidOperationException("Target section was not found.");
 
+        if (request.ResearchComponentApproval is { } repeatApproval)
+        {
+            var prior = await db.ResearchSynchronizationReceipts.AsNoTracking().SingleOrDefaultAsync(r => r.Id == repeatApproval.ReviewId
+                && r.WorkspaceId == request.WorkspaceId && r.ResearcherId == acceptingResearcher, cancellationToken).ConfigureAwait(false);
+            if (prior?.Status == "Applied")
+            {
+                await researchAlignment!.StageComponentApprovalAsync(db, repeatApproval, acceptingResearcher, sec.PlainTextSnapshot,
+                    cancellationToken, sec.Id, request.Preview.SectionConcurrencyVersionAtGeneration).ConfigureAwait(false);
+                return (await documentService.GetSectionAsync(request.WorkspaceId, sec.Id, cancellationToken).ConfigureAwait(false))!;
+            }
+        }
+
         // Persisted idempotency check for explicit IdempotencyKey retries (survives application restart)
-        if (request.IdempotencyKey.HasValue)
+        if (request.ResearchComponentApproval is null && request.IdempotencyKey.HasValue)
         {
             var existingProvenance = DeserializeProvenance(sec.CitationProvenanceJson);
             if (existingProvenance.Any(p => p.DraftId == request.IdempotencyKey.Value))
@@ -1096,6 +1165,16 @@ public sealed partial class SectionAiDraftService(
 
         var mergedContent = StructuredContentTraversal.EnsureTableIdentities(new StructuredSectionContent(1, mergedBlocks));
 
+        // Shared research and accepted rich text commit together. Recovery backups above
+        // intentionally precede this transaction and are never treated as accepted content.
+        await using var acceptanceTransaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        if (request.Preview.ResearchStructureFingerprint is { } researchFingerprint)
+        {
+            var latestResearch = await ResearchAlignmentService.InputAsync(db, request.WorkspaceId, acceptingResearcher, cancellationToken).ConfigureAwait(false);
+            if (latestResearch.Fingerprint != researchFingerprint)
+                throw new ResearchStarterConcurrencyException("Research context changed since this preview. Review a fresh draft before acceptance; existing manuscript is preserved.");
+        }
+
         var utcNow = timeProvider.GetUtcNow().UtcDateTime;
 
         // Preserve citation provenance cleanly without consuming any additional AI generation credits
@@ -1126,8 +1205,24 @@ public sealed partial class SectionAiDraftService(
         doc.LastSavedUtc = utcNow;
         doc.ConcurrencyVersion++;
 
+        if (request.ResearchComponentApproval is { } approval)
+        {
+            if (approval.WorkspaceId != request.WorkspaceId) throw new UnauthorizedAccessException("The component review belongs to another workspace.");
+            await researchAlignment!.StageComponentApprovalAsync(db, approval, acceptingResearcher, mergedPlain, cancellationToken,
+                sec.Id, request.Preview.SectionConcurrencyVersionAtGeneration).ConfigureAwait(false);
+        }
+        else if (request.Preview.ResearchStructureFingerprint is not null && researchAlignment is not null)
+            await researchAlignment.StageManuscriptResearchProvenanceAsync(db, request.Preview, acceptingResearcher, sec.ConcurrencyVersion, mergedPlain, cancellationToken).ConfigureAwait(false);
+        if (!currentUser.IsAuthenticated || currentUser.IsLocked || currentUser.ResearcherId != acceptingResearcher)
+            throw new UnauthorizedAccessException("The researcher session changed before acceptance completed.");
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        if (!currentUser.IsAuthenticated || currentUser.IsLocked || currentUser.ResearcherId != acceptingResearcher)
+            throw new UnauthorizedAccessException("The researcher session changed before acceptance committed.");
+        await acceptanceTransaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         AppliedAcceptanceKeys[sec.Id] = acceptanceKey;
+        if (request.ResearchComponentApproval is not null)
+            researchAlignment!.InvalidateCanonicalContext(request.WorkspaceId, acceptingResearcher,
+                (await ResearchAlignmentService.InputAsync(db, request.WorkspaceId, acceptingResearcher, cancellationToken).ConfigureAwait(false)).StarterVersion);
 
         // Synchronize inline citation labels/numbering across the document (0 AI tokens) when new anchors were created
         if (createdAnyAnchors && documentCitationService is not null)

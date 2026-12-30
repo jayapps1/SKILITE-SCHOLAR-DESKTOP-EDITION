@@ -55,11 +55,14 @@ public sealed partial class ResearchAnalysisViewModel : PageViewModel, IDisposab
         INotificationService notifications,
         ILogger<ResearchAnalysisViewModel> logger,
         IResearchIntelligenceService? intelligenceService = null,
-        SkiliteScholar.Application.ResearchStarter.IResearchStarterService? starterService = null)
+        SkiliteScholar.Application.ResearchStarter.IResearchStarterService? starterService = null,
+        SkiliteScholar.Application.ResearchStarter.IResearchContextChanges? researchContextChanges = null)
         : base(AppRoutes.ResearchAnalysis)
     {
         _intelligenceService = intelligenceService;
         _starterService = starterService;
+        _sharedResearchSubscription = new(researchContextChanges, workspaceContext, RefreshAnalysisResearchContextAsync,
+            _ => ErrorMessage = "Research context changed. Refresh to retry shared objective and research question loading.");
         _analysisService = analysisService;
         _chartRenderer = chartRenderer;
         _reportService = reportService;
@@ -703,6 +706,7 @@ public sealed partial class ResearchAnalysisViewModel : PageViewModel, IDisposab
     {
         if (_disposed) return;
         _disposed = true;
+        _sharedResearchSubscription?.Dispose();
         _questionnaireAnalysisCancellation?.Cancel();
         _workspaceContext.Changed -= OnWorkspaceContextChanged;
     }

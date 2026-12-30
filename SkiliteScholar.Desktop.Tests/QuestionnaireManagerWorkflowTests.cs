@@ -17,7 +17,7 @@ using SkiliteScholar.Infrastructure.Analysis;
 
 namespace SkiliteScholar.Desktop.Tests;
 
-public sealed class QuestionnaireManagerWorkflowTests
+public sealed partial class QuestionnaireManagerWorkflowTests
 {
     [Fact]
     public Task ManagerLoadsWorkspaceCountsAndIndependentLifecycleStatesFromActualProjectionTransport() => OnDispatcher(async () =>
@@ -248,13 +248,13 @@ public sealed class QuestionnaireManagerWorkflowTests
         await pending; Assert.True(responsive); Assert.NotEqual(uiThread, serviceThread); Assert.Single(f.Vm.ManagerCards);
     });
 
-    private static ResearchAnalysisViewModel AnalysisForReview(ManagerFixture f, Action rendering)
+    private static ResearchAnalysisViewModel AnalysisForReview(ManagerFixture f, Action rendering, IResearchContextChanges? changes = null)
     {
         var chart = Proxy<IStatisticalChartRenderer>((_, _) => { rendering(); throw new InvalidOperationException("A result without chart data must remain a table/text result."); });
         var documents = Proxy<IResearchDocumentService>((method, _) => method.Name == nameof(IResearchDocumentService.GetOrInitializeForWorkspaceAsync)
             ? Task.FromResult(Dto<ResearchDocumentDto>(new { Id = Guid.NewGuid(), WorkspaceId = f.Workspace, Sections = Array.Empty<object>() })) : EmptyReturn(method));
         return new(f.Analysis, chart, null!, f.AnalysisNavigation, f.Workbench, documents, f.Context, Proxy<INavigationService>(),
-            Proxy<INotificationService>(), NullLogger<ResearchAnalysisViewModel>.Instance);
+            Proxy<INotificationService>(), NullLogger<ResearchAnalysisViewModel>.Instance, starterService: f.Starter, researchContextChanges: changes);
     }
 
     [Theory]
@@ -404,13 +404,15 @@ public sealed class QuestionnaireManagerWorkflowTests
         public List<SavedAnalysisRunDto> SavedRuns { get; } = [];
         public IQuestionnaireWorkbenchService Workbench { get; }
         public IStatisticalAnalysisService Analysis { get; }
+        public IResearchStarterService Starter { get; }
+        public Func<Guid, Task<ResearchStarterDto?>>? StarterReadOverride;
         public QuestionnaireDetailDto First { get; }
         public QuestionnairesDataViewModel Vm { get; }
         public int CreatedCalls, DuplicateCalls, GeneratedCalls, MappingMutationCalls, SavedFindingCalls, ExternalWriteCalls, GetCalls, ContextReadCalls;
         public Guid? LastDuplicateSource;
         public Func<Guid, bool, CancellationToken, Task<QuestionnaireManagerSnapshot>>? LoadOverride;
         public Func<QuestionnaireBatchAnalysisRequest, IProgress<QuestionnaireAnalysisProgress>?, CancellationToken, Task<QuestionnaireBatchAnalysisDto>>? AnalysisOverride;
-        public ManagerFixture(DatasetSourceType source = DatasetSourceType.ManualEntry, bool simulated = false, int responses = 2, bool approvedPlan = false, bool routingWithoutProfile = false)
+        public ManagerFixture(DatasetSourceType source = DatasetSourceType.ManualEntry, bool simulated = false, int responses = 2, bool approvedPlan = false, bool routingWithoutProfile = false, IResearchContextChanges? changes = null)
         {
             WorkspaceOwners[Workspace] = Owner; Context.SetAvailableForResearcher(Owner, [new(Workspace, "Synthetic manager workspace", Owner)]); Context.Select(Workspace);
             First = AddInstrument("Synthetic questionnaire", responses) with { SourceType = source, IsSimulated = simulated, ExternalResourceId = source == DatasetSourceType.GoogleForms ? "synthetic-form" : null };
@@ -445,8 +447,9 @@ public sealed class QuestionnaireManagerWorkflowTests
                 var ws = (Guid)args[0]!; var id = (Guid)args[1]!; SyncRequests.Add((ws, id, (bool)args[2]!));
                 return Task.FromResult(new ResponseSyncOutcome(true, id, Details[id].DatasetRevision, 0, 0, 0, 0, Details[id].Respondents.Count, false, [], null, DateTime.UtcNow));
             });
-            var starter = Proxy<IResearchStarterService>((method, _) => method.Name == nameof(IResearchStarterService.GetForWorkspaceAsync) && StarterData is not null
-                ? ReturnData(method, StarterData) : EmptyReturn(method));
+            var starter = Proxy<IResearchStarterService>((method, args) => method.Name == nameof(IResearchStarterService.GetForWorkspaceAsync)
+                ? StarterReadOverride?.Invoke((Guid)args[0]!) ?? (StarterData is not null ? ReturnData(method, StarterData) : EmptyReturn(method)) : EmptyReturn(method));
+            Starter = starter;
             var alignment = approvedPlan ? Proxy<IResearchAlignmentService>((method, _) =>
             {
                 if (method.Name != nameof(IResearchAlignmentService.ReviewAsync)) { GeneratedCalls++; throw new InvalidOperationException("Only saved alignment review is allowed during context retrieval."); }
@@ -465,7 +468,7 @@ public sealed class QuestionnaireManagerWorkflowTests
                     if (method.Name is nameof(IGoogleQuestionnaireCollectionService.PublishAsync) or nameof(IGoogleQuestionnaireCollectionService.PublishBatchAsync))
                     { ExternalWriteCalls++; throw new InvalidOperationException("Opening a publication panel must not publish resources."); }
                     return EmptyReturn(method);
-                }), managerService: manager, managerAnalysis: analysis);
+                }), managerService: manager, managerAnalysis: analysis, researchContextChanges: changes);
         }
         public QuestionnaireDetailDto AddInstrument(string title, int responses)
         {
@@ -501,7 +504,7 @@ public sealed class QuestionnaireManagerWorkflowTests
             var request = (QuestionnaireBatchAnalysisRequest)args[0]!; AnalysisRequests.Add(request);
             return AnalysisOverride?.Invoke(request, (IProgress<QuestionnaireAnalysisProgress>?)args[1], (CancellationToken)args[2]!) ?? Analyse(request);
         }
-        private Task<QuestionnaireBatchAnalysisDto> Analyse(QuestionnaireBatchAnalysisRequest request)
+        internal Task<QuestionnaireBatchAnalysisDto> Analyse(QuestionnaireBatchAnalysisRequest request)
         {
             var q = Details[request.QuestionnaireIds.Single()];
             var result = Dto<StatisticalAnalysisResultDto>(new { Succeeded = true, WorkspaceId = q.WorkspaceId, QuestionnaireId = q.Id, QuestionnaireTitle = q.Title,

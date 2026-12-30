@@ -140,10 +140,15 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         SkiliteScholar.Application.Export.IManuscriptRecoveryService? manuscriptRecoveryService = null,
         IDiagramRenderingEngine? diagramRenderingEngine = null,
         ReferenceMetadataChanges? metadataChanges = null,
-        ReferenceReviewNavigation? referenceReviewNavigation = null)
+        ReferenceReviewNavigation? referenceReviewNavigation = null,
+        IResearchComponentSynchronizationService? researchSynchronization = null,
+        IResearchContextChanges? researchContextChanges = null)
         : base(AppRoutes.ResearchWriter)
     {
         _workspaceContext = workspaceContext;
+        _researchSynchronization = researchSynchronization;
+        _sharedResearchSubscription = new(researchContextChanges, workspaceContext, RefreshWriterSharedResearchAsync,
+            _ => ResearchSynchronizationStatus = "Shared research could not be refreshed. Keep your draft and retry Synchronise Research Components.");
         _workspaceStorage = workspaceStorage;
         _documentService = documentService;
         _templateService = templateService;
@@ -278,6 +283,7 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         OnPropertyChanged(nameof(IsGuestMode));
         OnPropertyChanged(nameof(CanUseSavedAiDrafts));
         await LoadWorkspaceDocumentAsync();
+        if (_researchSynchronization is not null) await RefreshWriterSharedResearchAsync();
     }
 
     public override void OnNavigatedFrom()
@@ -849,15 +855,18 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
 
     private async Task LoadProjectContextAsync(Guid workspaceId)
     {
+        var owner = _currentUser.ResearcherId;
         try
         {
             var snap = await _starterContextService.BuildSnapshotAsync(workspaceId);
+            if (_workspaceContext.Current?.Id != workspaceId || _currentUser.ResearcherId != owner || _currentUser.IsLocked) return;
             ProjectContextSummary = snap is null
                 ? "Complete Research Starter to view your project topic, aim, and problem summary here."
                 : $"Topic: {snap.ProjectTitle}\nAim: {snap.ResearchAim ?? "Not yet specified"}\nProblem: {snap.ProblemDescription ?? "Not yet specified"}";
         }
         catch
         {
+            if (_workspaceContext.Current?.Id != workspaceId || _currentUser.ResearcherId != owner) return;
             ProjectContextSummary = "Research Starter context is unavailable.";
         }
     }
@@ -916,6 +925,7 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
 
     private async void OnWorkspaceChanged(object? sender, EventArgs e)
     {
+        ClearWriterResearchContext();
         CancelPendingAiDraft();
         DiscardCurrentPreview();
         SubsectionResults.Clear();
@@ -926,10 +936,12 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
             return;
         }
         await LoadWorkspaceDocumentAsync();
+        if (_researchSynchronization is not null) await RefreshWriterSharedResearchAsync();
     }
 
     private void OnCurrentUserChanged(object? sender, EventArgs e)
     {
+        if (_currentUser.IsLocked || _currentUser.ResearcherId != _writerResearchOwner) ClearWriterResearchContext();
         OnPropertyChanged(nameof(IsGuestMode));
         OnPropertyChanged(nameof(CanUseSavedAiDrafts));
     }
@@ -938,6 +950,8 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _sharedResearchSubscription?.Dispose();
+        _researchSynchronizationCancellation?.Cancel();
         CancelPendingAiDraft();
         _integrityScanCts?.Cancel();
         _integrityScanCts?.Dispose();

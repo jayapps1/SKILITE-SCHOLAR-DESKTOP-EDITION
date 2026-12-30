@@ -218,6 +218,8 @@ public sealed partial class StatisticalAnalysisService(
             .OrderBy(o => o.DisplayOrder)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
+        var archived = await SkiliteScholar.Infrastructure.ResearchStarter.CanonicalResearchLifecycle.ArchivedAsync(db, workspaceId, cancellationToken).ConfigureAwait(false);
+        objectives.RemoveAll(o => archived.Contains((SkiliteScholar.Domain.ResearchStarter.AlignmentComponentKind.Objective, o.Id)));
 
         var questionnaires = await db.ResearchQuestionnaires.AsNoTracking()
             .Include(q => q.Questions).ThenInclude(qn => qn.Mappings)

@@ -1,0 +1,100 @@
+{
+  "status": "Verified by final current-source automated regression",
+  "testMethods": [
+    "D2_StarterFirstMockedApprovalsReachWriterForObjectivesAndQuestionsWithoutProviderCallsForReuse",
+    "D2_WriterFirstTypedObjectivesAndQuestionsSynchronizeThroughRealAcceptanceAndOriginatingObjectiveIds",
+    "D2_WriterGeneratedAimRequiresExplicitApprovalAndPersistsWithoutChangingDocumentStage",
+    "D2_CoordinatedPersistenceFailureRollsBackManuscriptAndCanonicalRowsThenSameReceiptRecovers",
+    "D2_ProseOnlyAcceptancePreservesManuscriptWithoutApprovingSuggestionsAndApprovedReuseDoesNotCallAi",
+    "D2_OptionalAiRequiresConsentAndStaleCanonicalGenerationCannotBeAccepted",
+    "D2_DurableGenerationReceiptReusesCompletedDraftAcrossServiceRecreationWithoutDuplicatePaidCalls",
+    "D2_ProviderFailureRetainsReturnedPartialDraftAndReceiptWithoutApprovingOrRepeatingTheRequest",
+    "D2_UncertainProviderOutcomePreventsAutomaticResubmissionOfTheSameGenerationOperation",
+    "D2_ResearchComponentEditingPreservesUnrelatedRichTextTablesImagesAndCitationAnchors",
+    "D2_WriterCommandReviewsTypedCandidatesAndIncludesApprovalInTheExistingAcceptanceRequest",
+    "D2_WriterManualSynchronizationUsesSavedSectionAndPreservesManuscriptInsteadOfReacceptingProse",
+    "D2_WriterResearchAcceptanceFailureRetainsPreviewAndReviewForAnExplicitRetry",
+    "D2_ApprovedWordingActionWithNoMatchingCanonicalComponentCannotTriggerPaidGeneration"
+  ],
+  "executedCases": [
+    {
+      "name": "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2_WriterCommandReviewsTypedCandidatesAndIncludesApprovalInTheExistingAcceptanceRequest",
+      "outcome": "Passed",
+      "duration": "00:00:00.0334440"
+    },
+    {
+      "name": "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2_WriterManualSynchronizationUsesSavedSectionAndPreservesManuscriptInsteadOfReacceptingProse",
+      "outcome": "Passed",
+      "duration": "00:00:00.2318730"
+    },
+    {
+      "name": "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2_ApprovedWordingActionWithNoMatchingCanonicalComponentCannotTriggerPaidGeneration",
+      "outcome": "Passed",
+      "duration": "00:00:00.0395718"
+    },
+    {
+      "name": "SkiliteScholar.Desktop.Tests.QuestionnaireManagerWorkflowTests.D2_WriterResearchAcceptanceFailureRetainsPreviewAndReviewForAnExplicitRetry",
+      "outcome": "Passed",
+      "duration": "00:00:00.0672592"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Writer.Phase7B5DAcademicDocumentCompilationTests.D2_CoordinatedPersistenceFailureRollsBackManuscriptAndCanonicalRowsThenSameReceiptRecovers",
+      "outcome": "Passed",
+      "duration": "00:00:02.5467951"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Writer.Phase7B5DAcademicDocumentCompilationTests.D2_OptionalAiRequiresConsentAndStaleCanonicalGenerationCannotBeAccepted",
+      "outcome": "Passed",
+      "duration": "00:00:01.7742041"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Writer.Phase7B5DAcademicDocumentCompilationTests.D2_ProseOnlyAcceptancePreservesManuscriptWithoutApprovingSuggestionsAndApprovedReuseDoesNotCallAi",
+      "outcome": "Passed",
+      "duration": "00:00:02.2767377"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Writer.Phase7B5DAcademicDocumentCompilationTests.D2_WriterGeneratedAimRequiresExplicitApprovalAndPersistsWithoutChangingDocumentStage",
+      "outcome": "Passed",
+      "duration": "00:00:02.7075423"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Writer.Phase7B5DAcademicDocumentCompilationTests.D2_WriterFirstTypedObjectivesAndQuestionsSynchronizeThroughRealAcceptanceAndOriginatingObjectiveIds",
+      "outcome": "Passed",
+      "duration": "00:00:04.1498701"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Writer.Phase7B5DAcademicDocumentCompilationTests.D2_DurableGenerationReceiptReusesCompletedDraftAcrossServiceRecreationWithoutDuplicatePaidCalls",
+      "outcome": "Passed",
+      "duration": "00:00:02.6050103"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Writer.Phase7B5DAcademicDocumentCompilationTests.D2_ProviderFailureRetainsReturnedPartialDraftAndReceiptWithoutApprovingOrRepeatingTheRequest",
+      "outcome": "Passed",
+      "duration": "00:00:02.7050916"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Writer.Phase7B5DAcademicDocumentCompilationTests.D2_StarterFirstMockedApprovalsReachWriterForObjectivesAndQuestionsWithoutProviderCallsForReuse",
+      "outcome": "Passed",
+      "duration": "00:00:02.8398909"
+    },
+    {
+      "name": "SkiliteScholar.Tests.ResearchStarter.ResearchComponentRecognitionTests.D2_ResearchComponentEditingPreservesUnrelatedRichTextTablesImagesAndCitationAnchors",
+      "outcome": "Passed",
+      "duration": "00:00:00.0092640"
+    },
+    {
+      "name": "SkiliteScholar.Tests.Writer.Phase7B5DAcademicDocumentCompilationTests.D2_UncertainProviderOutcomePreventsAutomaticResubmissionOfTheSameGenerationOperation",
+      "outcome": "Passed",
+      "duration": "00:00:01.8781129"
+    }
+  ],
+  "observations": [
+    "Starter approval -> deterministic Writer retrieval; Writer reviewed generation -> canonical Starter persistence.",
+    "Existing acceptance transaction coordinates manuscript, canonical writes and durable review receipt.",
+    "Prose-only acceptance preserves unresolved design review without implicit approval.",
+    "Completed returned previews/partial failures persist for recovery. Uncertain provider outcomes cannot automatically resubmit."
+  ],
+  "limits": "Mocked providers and real disposable SQLite; initial research-component generation receipt scope only, no general continuation redesign. No live provider or visual acceptance.",
+  "paidAiRequests": 0,
+  "manualAcceptance": "PAUSED / PENDING"
+}

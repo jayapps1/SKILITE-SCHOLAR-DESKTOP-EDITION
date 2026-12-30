@@ -1,0 +1,22 @@
+{
+  "status": "Verified by final current-source automated regression",
+  "testMethods": [
+    "D2_AdditiveHistoricalUpgradePreservesCanonicalIdsLinksManuscriptAndExistingAlignmentHistory"
+  ],
+  "executedCases": [
+    {
+      "name": "SkiliteScholar.Tests.ResearchStarter.ResearchSynchronizationMigrationTests.D2_AdditiveHistoricalUpgradePreservesCanonicalIdsLinksManuscriptAndExistingAlignmentHistory",
+      "outcome": "Passed",
+      "duration": "00:00:02.9018533"
+    }
+  ],
+  "observations": [
+    "One additive migration 20261230055622_ResearchComponentSynchronization creates only the owned receipt table/indexes.",
+    "Existing Starter/objective/question IDs and alignment history remain authoritative; no parallel canonical store.",
+    "Historical disposable schema 20261229210819_GoogleCollectionLifecycle upgraded with IDs, links, manuscript and history retained.",
+    "EF has no pending model changes. Existing historical migration files were not edited."
+  ],
+  "limits": "Only synthetic disposable databases and design-time model checks used; no original researcher/isolated acceptance database migration was performed.",
+  "paidAiRequests": 0,
+  "manualAcceptance": "PAUSED / PENDING"
+}

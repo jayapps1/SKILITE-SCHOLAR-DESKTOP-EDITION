@@ -7,7 +7,12 @@ public enum ResearchPlanningTask { CheckAlignment, CompletePlan, Aim, Objectives
 public sealed record PlanningChoice<T>(T Value, string Label);
 public sealed record AlignmentComponent(Guid Id, AlignmentComponentKind Kind, string Text, Guid? ParentId = null,
     string? Population = null, string? Purpose = null, string? Stage = null, bool IsSimulated = false,
-    IReadOnlyList<Guid>? RelatedIds = null);
+    IReadOnlyList<Guid>? RelatedIds = null)
+{
+    /// <summary>Presentation order is not part of semantic identity or relationship fingerprints.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int DisplayOrder { get; init; }
+}
 public sealed record ResearchAlignmentInput(Guid WorkspaceId, Guid ResearcherId, string Fingerprint, int StarterVersion,
     string Title, string? Description, string? Scope, string? ProjectType, bool DataCollectionStarted,
     IReadOnlyList<AlignmentComponent> Components, string? DocumentStage = null, string? ImplementationStage = null);
