@@ -4,7 +4,9 @@
 
 The audited corrections are implemented locally: multidisciplinary research selection and context, truthful Google capability wording, permission-scoped resource discovery, cancellation-safe reconnect, explicit database readiness for cleanup, and correct zero-valued writing-preference persistence. Existing publishing, synchronization, questionnaire generation, analysis, finding review and Writer services are reused.
 
-The final unfiltered suite passed **961 tests, zero failures and zero skips**: 839 application, 88 desktop and 34 cloud. Exact TRX comparison retained all 928 original case names and identified 33 added cases. Release passed with zero warnings/errors; EF reported no pending model changes. The implementation backup is being finalized. Interactive, live Google, paid-provider and commercial acceptance remain Pending.
+**Batch 2 implementation complete — automated verification passed — consolidated manual acceptance pending.**
+
+The final unfiltered suite passed **961 tests, zero failures and zero skips**: 839 application, 88 desktop and 34 cloud. Exact TRX comparison retained all 928 original case names and identified 33 added cases. Release passed with zero warnings/errors; EF reported no pending model changes. Implementation commit `7a696957dfaefac2e14281e3c6b5c6cf3e6170d8` was pushed and its actual remote hash verified. Interactive, live Google, paid-provider and commercial acceptance remain Pending.
 
 ## 2. Batch 1 acceptance gate result
 
@@ -125,12 +127,12 @@ Batch 1 manual acceptance is explicitly deferred by the researcher. Every combin
 | Active development branch | `checkpoint/desktop-research-workflows-20261229` |
 | Initial local and remote checkpoint | `7466e8873d5ecbc6cbbdd1d14484afb45bddf30a` |
 | Pre-implementation backup, remote verified | `4a36d264c834725417ff686a8e97729b407aec1c` |
-| Final implementation commit / verified remote | Pending final regression and reviewed commit/push |
-| Ahead/behind and working tree | Pending final backup receipt |
-| Main | Local/remote `12c15a4d364251e6bfea697b48e0c270c8dc9d37`; unchanged at checkpoint verification |
+| Final implementation commit / verified remote code commit | `7a696957dfaefac2e14281e3c6b5c6cf3e6170d8` / identical actual remote hash |
+| Ahead/behind and working tree at implementation push | `0 / 0`; clean; subsequent changes only record this documentation receipt |
+| Main | Local/actual remote `12c15a4d364251e6bfea697b48e0c270c8dc9d37`; unchanged after implementation push |
 | Java | Untouched; no Java operation performed |
 
-No force push, history rewrite, main merge, repository-visibility change, production release or Batch 3 work is authorized or performed. Final hashes and synchronization must be checked rather than inferred from a successful staging command.
+The implementation push and clean synchronized state were verified before writing the documentation-only [GitReceipt.md](GitReceipt.md). That later receipt commit records completed checks without changing the tested application source. No force push, history rewrite, main merge, repository-visibility change, production release or Batch 3 work was performed.
 
 ## 22. Remaining limitations
 
@@ -138,4 +140,4 @@ Live account/API permission behavior, deployment configuration and consent verif
 
 ## 23. Recommended next corrective batch
 
-Perform the deferred consolidated practical acceptance against the verified candidate, using authorized disposable synthetic fixtures; record exact failures before scoping another corrective batch. No Batch 3 implementation or release was started. The requested stop condition is implementation and automated verification with consolidated manual acceptance still Pending, once final regression and remote backup are verified.
+Perform the deferred consolidated practical acceptance against the verified candidate, using authorized disposable synthetic fixtures; record exact failures before scoping another corrective batch. No Batch 3 implementation or release was started. The requested implementation/automated-verification/remote-backup stop condition is satisfied; consolidated manual acceptance remains Pending.

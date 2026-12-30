@@ -9,7 +9,7 @@ The researcher's **Batch 2 — Authorisation to Resume Implementation**, section
 | Batch 1 automated verification | Fresh baseline passed: 928 cases, zero failures/skips; Release zero warnings/errors; EF consistent |
 | Batch 1 manual acceptance | Pending; deferred by researcher |
 | Batch 2 audit | Completed and retained as historical evidence |
-| Batch 2 implementation | Completed locally; 961 final tests passed, all 928 original cases preserved; implementation backup being finalized |
+| Batch 2 implementation | Completed; 961 final tests passed, all 928 original cases preserved; implementation commit `7a696957dfaefac2e14281e3c6b5c6cf3e6170d8` remotely verified |
 | Batch 2/consolidated manual acceptance | Pending / Not Executed |
 | Commercial release acceptance | Pending |
 
