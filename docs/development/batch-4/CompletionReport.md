@@ -6,7 +6,7 @@ The existing Diagram Studio, Project Evidence, Writer, context engine and export
 
 **Batch 4 implementation complete — automated verification passed — consolidated manual acceptance pending.**
 
-The final unfiltered suite passed **1,047 tests: 917 application, 96 desktop, 34 cloud; zero failures and zero skips**. Exact ordinal TRX comparison preserved all **992 original executions** and identified **55 added cases**. Release passed with zero warnings/errors; final EF reported no pending model changes. All 43 practical scenarios remain **Pending / Not Executed**. No commercial readiness or live-model quality score is claimed. The Git receipt is finalized after the reviewed implementation push.
+The final unfiltered suite passed **1,047 tests: 917 application, 96 desktop, 34 cloud; zero failures and zero skips**. Exact ordinal TRX comparison preserved all **992 original executions** and identified **55 added cases**. Release passed with zero warnings/errors; final EF reported no pending model changes. Implementation commit `712fba92fb4850891c9f62a3a35e8d0f2eb52b03` was pushed and its actual remote hash independently verified. All 43 practical scenarios remain **Pending / Not Executed**. No commercial readiness or live-model quality score is claimed. The later documentation-only [Git receipt](GitReceipt.md) records completed checks without changing the tested application source.
 
 ## 2. Initial implementation audit
 
@@ -112,6 +112,8 @@ Comments explain immutable originals, optional metadata, deduplication leases, b
 
 Changes span Application additive contracts/helpers, Domain nullable metadata/classifications, Infrastructure import/context/diagram/Writer/export services and migrations, Desktop MVVM/XAML/browser preview, and isolated regression fixtures. Existing assertions remain intact. Three original classes permit additive partial fixtures/fake capture. One export fixture now places its synthetic image in its actual owned workspace instead of the global temporary root; none of its export, content, layout or performance assertions changed. A new test requires a real foreign image file to be reported broken without reading/replacing it. [ImplementationVerification.json](ImplementationVerification.json) freezes **66 source/test/XAML/project hashes, 42 private TRX hashes and 53 private log hashes**, with sanitized labels and exact implementation paths. Raw logs/TRX, database/files and build/cache artifacts remain ignored. No Java, release or verification-runsettings file is changed.
 
+The implementation review covered **81 paths**. The later Git receipt adds one documentation path, bringing the complete batch inventory to **82 unique paths**; its other change updates this report with the verified hash.
+
 ## 28. Automated test results
 
 Final verification passed. Fresh baseline passed 992, zero failed/skipped. Overlapping focused selections must not be added into a full-suite total.
@@ -152,12 +154,12 @@ All original 30 scenarios remain unchanged **Pending / Not Executed**. [ManualAc
 | Active development branch | `checkpoint/desktop-research-workflows-20261229` |
 | Initial local / actual remote | `ce735ec7251ee7fe4913998357b4e3d0a6e2c2b5` / identical |
 | Pre-implementation backup, actual remote verified | `3743ae9708d857d554494c2985efdec3e0646907` |
-| Final implementation / actual remote | Pending final verification and push |
-| Ahead/behind / working tree after implementation push | Pending |
-| Main local / actual remote | `12c15a4d364251e6bfea697b48e0c270c8dc9d37`; final read-back pending |
+| Final implementation / actual remote at implementation push | `712fba92fb4850891c9f62a3a35e8d0f2eb52b03` / identical independently read-back hash |
+| Ahead/behind / working tree at implementation push | `0 / 0`; clean; subsequent changes only record the completed documentation receipt |
+| Main local / actual remote | `12c15a4d364251e6bfea697b48e0c270c8dc9d37`; unchanged after implementation push |
 | Java | Untouched; no Java command, file edit, commit or push |
 
-Final commit/push requires completed tests, source-hash verification and staged privacy review. No force push, history rewrite, main merge, visibility change or production release is authorized by this batch's completion procedure.
+The implementation was committed after completed tests, source-hash verification and staged privacy review. Its actual remote hash, clean synchronized state and unchanged main were verified before writing [GitReceipt.md](GitReceipt.md). The later documentation-only receipt records completed checks without changing the tested source. No force push, history rewrite, main merge, visibility change or production release occurred. Java remained untouched.
 
 ## 32. Remaining limitations
 
