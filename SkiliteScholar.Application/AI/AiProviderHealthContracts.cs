@@ -75,7 +75,10 @@ public sealed record AiProviderHealthSnapshotDto(
     decimal? LocalMonthlySpendLimitUsd,
     int LocalMonthInputTokens,
     int LocalMonthOutputTokens,
-    IReadOnlyList<AiAllowanceWarningDto> Warnings);
+    IReadOnlyList<AiAllowanceWarningDto> Warnings,
+    string ConnectionReadiness = "Not tested",
+    string GenerationReadiness = "Not verified",
+    string EmbeddingReadiness = "Not verified");
 
 public sealed record AiHealthDashboardSnapshotDto(
     bool IsUsingSkiliteCloudAi,

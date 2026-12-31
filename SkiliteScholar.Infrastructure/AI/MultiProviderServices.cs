@@ -701,6 +701,12 @@ public sealed class AiProviderProfileAndRoutingService(
             ? await legacyConfigService.GetActiveProviderKindAsync(cancellationToken).ConfigureAwait(false)
             : AiProviderKind.OpenAi;
         var requireManagedCloud = activeKind == AiProviderKind.SkiliteCloud;
+        var requireLocalOllama = activeKind == AiProviderKind.Ollama;
+
+        bool MatchesAccessMethod(AiProviderProfileDto p) =>
+            requireManagedCloud ? p.AdapterKind == AiAdapterKind.SkiliteCloudManaged :
+            requireLocalOllama ? p.AdapterKind == AiAdapterKind.OllamaLocal :
+            p.AdapterKind != AiAdapterKind.SkiliteCloudManaged;
 
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
@@ -719,15 +725,14 @@ public sealed class AiProviderProfileAndRoutingService(
         if (assignment is not null)
         {
             var p = await GetByIdAsync(assignment.ProviderProfileId, cancellationToken).ConfigureAwait(false);
-            var matchesAccessMethod = p is not null && ((p.AdapterKind == AiAdapterKind.SkiliteCloudManaged) == requireManagedCloud);
-            if (p is { IsEnabled: true } && matchesAccessMethod) return (p, assignment.ModelId);
+            if (p is { IsEnabled: true } && MatchesAccessMethod(p)) return (p, assignment.ModelId);
         }
 
         // Fall back to explicit default profile strictly within the active access method
-        // (never silently switching Personal API <-> Skilite Cloud Managed AI!).
+        // (never silently switching Personal API <-> Local AI <-> Skilite Cloud Managed AI!).
         var profiles = await ListForCurrentResearcherAsync(cancellationToken).ConfigureAwait(false);
         var scopedProfiles = profiles
-            .Where(p => p.IsEnabled && ((p.AdapterKind == AiAdapterKind.SkiliteCloudManaged) == requireManagedCloud))
+            .Where(p => p.IsEnabled && MatchesAccessMethod(p))
             .ToList();
 
         var def = taskRole == AiTaskRole.RagEmbeddings
@@ -736,8 +741,8 @@ public sealed class AiProviderProfileAndRoutingService(
         if (def is null) return null;
 
         var model = taskRole == AiTaskRole.RagEmbeddings
-            ? def.Models.FirstOrDefault(m => m.SupportsEmbeddings)?.ModelId
-            : def.Models.FirstOrDefault(m => m.SupportsTextGeneration)?.ModelId;
+            ? AiModelRecommendationPolicy.SelectRecommendedEmbeddingModel(def.AdapterKind, def.Models)?.ModelId
+            : AiModelRecommendationPolicy.SelectRecommendedGenerationModel(def.AdapterKind, def.ProviderPresetId, def.Models)?.ModelId;
         return string.IsNullOrWhiteSpace(model) ? null : (def, model);
     }
 

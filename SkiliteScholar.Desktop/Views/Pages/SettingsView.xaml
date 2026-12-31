@@ -342,98 +342,53 @@
                 </StackPanel>
             </Border>
 
-            <!-- AI Research Configuration (Phase 6A) -->
+            <!-- AI Configuration Summary (Batch 6A.1: AI Providers & Health is the sole authoritative AI config page) -->
             <Border Style="{StaticResource Card}" Margin="0,0,0,20">
                 <StackPanel>
-                    <WrapPanel Margin="0,0,0,6">
-                        <TextBlock Style="{StaticResource Text.CardTitle}" Text="AI Research Configuration" Margin="0,0,10,4" />
-                        <Border Style="{StaticResource Badge.Info}" Margin="0,0,0,4">
-                            <TextBlock Text="{Binding AiConnectionStatusLabel}" />
+                    <DockPanel LastChildFill="True" Margin="0,0,0,10">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Button.Primary}" Content="Open AI Providers &amp; Health"
+                                Command="{Binding OpenAiProvidersCommand}" VerticalAlignment="Center" />
+                        <StackPanel>
+                            <WrapPanel>
+                                <TextBlock Style="{StaticResource Text.CardTitle}" Text="AI Configuration Summary" Margin="0,0,10,4" />
+                                <Border Style="{StaticResource Badge.Info}" Margin="0,0,0,4">
+                                    <TextBlock Text="{Binding AiConnectionStatusLabel}" />
+                                </Border>
+                            </WrapPanel>
+                            <TextBlock Style="{StaticResource Text.Caption}" Text="Manage all personal API keys, Local AI (Ollama), model discovery, health checks, and defaults in AI Providers &amp; Health." TextWrapping="Wrap" />
+                        </StackPanel>
+                    </DockPanel>
+
+                    <controls:ResponsiveUniformGrid MinItemWidth="210" MaxColumns="4" Spacing="12" Margin="0,0,0,12">
+                        <Border Style="{StaticResource Panel.Inset}" Padding="10">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Active Access Method" />
+                                <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding ActiveAiAccessMethodLabel}" TextWrapping="Wrap" />
+                            </StackPanel>
                         </Border>
-                    </WrapPanel>
-                    <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,14" Text="{Binding AiConnectionStatusDetail}" />
-
-                    <controls:ResponsiveUniformGrid MinItemWidth="240" MaxColumns="2" Spacing="16" Margin="0,0,0,14">
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="AI provider" />
-                            <ComboBox ItemsSource="{Binding AiProviders}" SelectedItem="{Binding SelectedAiProvider}"
-                                      DisplayMemberPath="DisplayName" AutomationProperties.Name="AI provider" />
-                        </StackPanel>
-
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Personal API key status" />
-                            <Border Style="{StaticResource Panel.Inset}" Padding="10,7">
-                                <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding AiCredentialStatusText}" TextTrimming="CharacterEllipsis" />
-                            </Border>
-                        </StackPanel>
-
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Enter or replace OpenAI API key (masked)" />
-                            <PasswordBox x:Name="ApiKeyPasswordBox" PasswordChanged="ApiKeyPasswordBox_OnPasswordChanged"
-                                         Padding="8,6" AutomationProperties.Name="OpenAI API key" />
-                        </StackPanel>
-
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Generation model (editable or pick from list)" />
-                            <ComboBox IsEditable="True" ItemsSource="{Binding AvailableGenerationModels}"
-                                      Text="{Binding SelectedGenerationModel, UpdateSourceTrigger=PropertyChanged}"
-                                      AutomationProperties.Name="Generation model" />
-                        </StackPanel>
-
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Embedding model (changing requires future reindexing)" />
-                            <ComboBox IsEditable="True" ItemsSource="{Binding AvailableEmbeddingModels}"
-                                      Text="{Binding SelectedEmbeddingModel, UpdateSourceTrigger=PropertyChanged}"
-                                      AutomationProperties.Name="Embedding model" />
-                        </StackPanel>
-
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Request timeout (10–300 seconds)" />
-                            <TextBox Text="{Binding AiRequestTimeoutSeconds, UpdateSourceTrigger=PropertyChanged}" />
-                        </StackPanel>
-
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Max tokens per request" />
-                            <TextBox Text="{Binding AiMaxRequestTokens, UpdateSourceTrigger=PropertyChanged}" />
-                        </StackPanel>
-
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Max concurrent requests (1–5)" />
-                            <TextBox Text="{Binding AiMaxConcurrentRequests, UpdateSourceTrigger=PropertyChanged}" />
-                        </StackPanel>
-
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Daily local request limit (blank = disabled)" />
-                            <TextBox Text="{Binding AiDailyRequestLimitText, UpdateSourceTrigger=PropertyChanged}" />
-                        </StackPanel>
-
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Monthly local estimated spend cap USD (blank = disabled)" />
-                            <TextBox Text="{Binding AiMonthlySpendLimitText, UpdateSourceTrigger=PropertyChanged}" />
-                        </StackPanel>
+                        <Border Style="{StaticResource Panel.Inset}" Padding="10">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Credential Status" />
+                                <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding AiCredentialStatusText}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Panel.Inset}" Padding="10">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Active Generation Model" />
+                                <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding SelectedGenerationModel}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Panel.Inset}" Padding="10">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Active Embedding Model" />
+                                <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding SelectedEmbeddingModel}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
                     </controls:ResponsiveUniformGrid>
 
-                    <CheckBox Content="Enforce local Skilite Scholar usage limits (complements your OpenAI account spending limits)"
-                              IsChecked="{Binding AiEnforceLocalLimits}" Margin="0,0,0,14" />
-
-                    <WrapPanel Margin="0,0,0,14">
-                        <Button Style="{StaticResource Button.Primary}" Content="Save AI Configuration"
-                                Command="{Binding SaveAiConfigurationCommand}" IsEnabled="{Binding IsNotBusy}" Margin="0,0,8,8" />
-                        <Button Style="{StaticResource Button.Secondary}" Content="Refresh Available Models"
-                                Command="{Binding RefreshAiModelsCommand}" IsEnabled="{Binding HasAiApiKeyConfigured}" Margin="0,0,8,8" />
-                        <Button Style="{StaticResource Button.Secondary}" Content="Test Generation"
-                                Command="{Binding TestAiGenerationCommand}" IsEnabled="{Binding HasAiApiKeyConfigured}" Margin="0,0,8,8"
-                                ToolTip="Sends a minimal synthetic prompt ('Reply with OK.'); may incur a tiny OpenAI API charge." />
-                        <Button Style="{StaticResource Button.Secondary}" Content="Test Embedding"
-                                Command="{Binding TestAiEmbeddingCommand}" IsEnabled="{Binding HasAiApiKeyConfigured}" Margin="0,0,8,8"
-                                ToolTip="Embeds a short synthetic test phrase; may incur a tiny OpenAI API charge." />
-                        <Button Style="{StaticResource Button.Secondary}" Content="Remove API Key"
-                                Command="{Binding RemoveAiCredentialsCommand}" IsEnabled="{Binding HasAiApiKeyConfigured}" Margin="0,0,0,8" />
-                    </WrapPanel>
-
+                    <TextBlock Style="{StaticResource Text.Caption}" Margin="0,0,0,10" Text="{Binding AiConnectionStatusDetail}" TextWrapping="Wrap" />
                     <controls:InfoBar Severity="Info" Title="Privacy &amp; Local Credential Protection"
-                                      Message="{Binding AiPrivacyNotice}" Margin="0,0,0,10" />
-                    <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding AiDpapiNotice}" TextWrapping="Wrap" />
+                                      Message="{Binding AiPrivacyNotice}" />
                 </StackPanel>
             </Border>
 
@@ -541,7 +496,7 @@
                             <TextBlock Style="{StaticResource Text.Overline}" Text="ACTIVE AI ACCESS METHOD" Margin="0,0,0,4" />
                             <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding ActiveAiAccessMethodLabel}" Margin="0,0,0,8" />
                             <WrapPanel>
-                                <Button Style="{StaticResource Button.Secondary}" Content="Use Personal API (OpenAI)"
+                                <Button Style="{StaticResource Button.Secondary}" Content="Use Personal API"
                                         Command="{Binding UsePersonalApiCommand}" Margin="0,0,8,4" />
                                 <Button Style="{StaticResource Button.Primary}" Content="Use Skilite Cloud AI (Managed)"
                                         Command="{Binding UseSkiliteCloudAiCommand}" Margin="0,0,0,4" />

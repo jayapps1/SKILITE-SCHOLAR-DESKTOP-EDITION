@@ -103,6 +103,7 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
     private readonly SkiliteScholar.Application.Analysis.IResearchAnalysisReportService? _analysisReportService;
     private readonly SkiliteScholar.Application.Export.IManuscriptRecoveryService? _manuscriptRecoveryService;
     private readonly IDiagramRenderingEngine? _diagramRenderingEngine;
+    private readonly IAiProviderHealthService? _aiProviderHealthService;
 
     private readonly DispatcherTimer _autosaveTimer;
     private ResearchTemplateDto? _activeTemplate;
@@ -146,11 +147,13 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         IResearchContextChanges? researchContextChanges = null,
         IQuestionnaireWorkflowService? questionnaireWorkflow = null,
         IResearchAnalysisNavigationContext? analysisNavigation = null,
-        VisualSectionSelection? visualSectionSelection = null)
+        VisualSectionSelection? visualSectionSelection = null,
+        IAiProviderHealthService? aiProviderHealthService = null)
         : base(AppRoutes.ResearchWriter)
     {
         _workspaceContext = workspaceContext;
         _visualSectionSelection = visualSectionSelection;
+        _aiProviderHealthService = aiProviderHealthService;
         _researchSynchronization = researchSynchronization;
         _writerQuestionnaireWorkflow = questionnaireWorkflow;
         _writerAnalysisNavigation = analysisNavigation;
@@ -241,6 +244,11 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
     [ObservableProperty] public partial string SaveStatusText { get; set; } = "All changes saved";
     [ObservableProperty] public partial string LastSavedDisplay { get; set; } = "Not saved yet";
 
+    // Batch 6A.1: Compact Research Writer AI Status Summary
+    [ObservableProperty] public partial string WriterAiProviderStatusSummary { get; set; } = "AI: Checking configuration...";
+    [ObservableProperty] public partial string WriterAiWarningMessage { get; set; } = string.Empty;
+    [ObservableProperty] public partial bool HasWriterAiWarning { get; set; }
+
     // Right panel: Template guidance, Project context & Saved Drafts
     [ObservableProperty] public partial string SectionGuidancePurpose { get; set; } = "No specific template guidance for this section.";
     [ObservableProperty] public partial string SectionGuidanceTopics { get; set; } = string.Empty;
@@ -290,9 +298,57 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         _writerVisualActive = true;
         OnPropertyChanged(nameof(IsGuestMode));
         OnPropertyChanged(nameof(CanUseSavedAiDrafts));
+        await RefreshWriterAiStatusAsync();
         await LoadWorkspaceDocumentAsync();
         if (_researchSynchronization is not null) await RefreshWriterSharedResearchAsync();
         await RestoreQuestionnaireWriterReturnAsync();
+    }
+
+    [RelayCommand]
+    private void OpenAiProviders() => _navigationService.NavigateTo(AppRoutes.AiProviders);
+
+    private async Task RefreshWriterAiStatusAsync()
+    {
+        try
+        {
+            if (_aiProviderHealthService is not null)
+            {
+                var summary = await _aiProviderHealthService.GetDashboardAsync(refreshProviderBalances: false);
+                var activeCard = summary.PersonalProviders.FirstOrDefault(p => p.IsDefaultGeneration)
+                    ?? summary.PersonalProviders.FirstOrDefault(p => p.IsEnabled);
+                var readiness = summary.IsUsingSkiliteCloudAi
+                    ? (summary.CloudManagedAiEnabled ? "Managed Cloud Ready" : "Cloud Setup Needed")
+                    : (activeCard?.GenerationReadiness ?? "Needs setup");
+
+                WriterAiProviderStatusSummary = $"AI: {summary.ActiveAccessMethodLabel} · {summary.ActiveGenerationSummary} · {readiness}";
+                WriterAiWarningMessage = summary.ActiveWarnings.FirstOrDefault()?.Message ?? string.Empty;
+                HasWriterAiWarning = !string.IsNullOrWhiteSpace(WriterAiWarningMessage);
+                return;
+            }
+
+            var profiles = await _providerProfileService.ListForCurrentResearcherAsync();
+            var gen = profiles.FirstOrDefault(p => p.IsDefaultGeneration && p.IsEnabled)
+                ?? profiles.FirstOrDefault(p => p.IsEnabled);
+            if (gen is null)
+            {
+                WriterAiProviderStatusSummary = "AI: Not configured — open Manage AI to connect a provider";
+                WriterAiWarningMessage = string.Empty;
+                HasWriterAiWarning = false;
+                return;
+            }
+
+            var model = AiModelRecommendationPolicy.SelectRecommendedGenerationModel(gen.AdapterKind, gen.ProviderPresetId, gen.Models)?.ModelId ?? "Auto";
+            WriterAiProviderStatusSummary = $"AI: {gen.ProviderDisplayName} ({model})";
+            WriterAiWarningMessage = string.Empty;
+            HasWriterAiWarning = false;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Unable to refresh compact Writer AI status summary.");
+            WriterAiProviderStatusSummary = "AI: Status unavailable — open Manage AI to check configuration";
+            WriterAiWarningMessage = string.Empty;
+            HasWriterAiWarning = false;
+        }
     }
 
     public override void OnNavigatedFrom()

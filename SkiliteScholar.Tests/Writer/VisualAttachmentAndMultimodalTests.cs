@@ -308,13 +308,14 @@ public sealed partial class VisualAttachmentAndMultimodalTests
         await oaAdapter.GenerateTextAsync(profile, "sk-test", reqTextOnly, TimeSpan.FromSeconds(10));
         Assert.DoesNotContain("\"image_url\"", oaHandler.LastRequestBody);
 
-        // 2. Gemini Native multimodal payload (inline_data)
+        // 2. Gemini Native multimodal payload (canonical camelCase inlineData + mimeType)
         var gemHandler = new CaptureHandler("{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Gemini ER explanation\"}]}}]}");
         var gemAdapter = new GeminiNativeAdapter(TimeProvider.System, _ => new HttpClient(gemHandler));
         var gemProfile = profile with { BaseUrl = "https://generativelanguage.googleapis.com/v1beta", AdapterKind = AiAdapterKind.GeminiNative };
         var gemRes = await gemAdapter.GenerateTextAsync(gemProfile, "g-key", reqWithImg with { ModelId = "gemini-2.5-flash" }, TimeSpan.FromSeconds(10));
         Assert.True(gemRes.Succeeded);
-        Assert.Contains("\"inline_data\"", gemHandler.LastRequestBody);
+        Assert.Contains("\"inlineData\"", gemHandler.LastRequestBody);
+        Assert.Contains("\"mimeType\":\"image/png\"", gemHandler.LastRequestBody);
         Assert.Contains(base64, gemHandler.LastRequestBody);
 
         // 3. Anthropic Native multimodal payload (source.type = base64)

@@ -65,10 +65,14 @@ public sealed partial class AiProvidersViewModel : PageViewModel
 
     public ObservableCollection<AiProviderProfileDto> Profiles { get; } = [];
     public ObservableCollection<AiModelDefinitionDto> SelectedProfileModels { get; } = [];
+    public ObservableCollection<AiModelDefinitionDto> AvailableGenerationModels { get; } = [];
+    public ObservableCollection<AiModelDefinitionDto> AvailableEmbeddingModels { get; } = [];
     public ObservableCollection<AiModelAssignmentDto> Assignments { get; } = [];
     public ObservableCollection<AiProviderHealthSnapshotDto> ProviderHealthSnapshots { get; } = [];
     public ObservableCollection<AiAllowanceWarningDto> ActiveAllowanceWarnings { get; } = [];
 
+    [ObservableProperty] public partial AiModelDefinitionDto? SelectedActiveGenerationModel { get; set; }
+    [ObservableProperty] public partial AiModelDefinitionDto? SelectedActiveEmbeddingModel { get; set; }
     [ObservableProperty] public partial string ActiveAccessMethodSummary { get; set; } = "Personal API";
     [ObservableProperty] public partial string ActiveGenerationSummary { get; set; } = "Checking active generation provider…";
     [ObservableProperty] public partial string ActiveEmbeddingSummary { get; set; } = "Checking active embedding provider…";
@@ -148,8 +152,20 @@ public sealed partial class AiProvidersViewModel : PageViewModel
     partial void OnSelectedProfileChanged(AiProviderProfileDto? value)
     {
         SelectedProfileModels.Clear();
+        AvailableGenerationModels.Clear();
+        AvailableEmbeddingModels.Clear();
+        SelectedActiveGenerationModel = null;
+        SelectedActiveEmbeddingModel = null;
         if (value is null) return;
         foreach (var m in value.Models) SelectedProfileModels.Add(m);
+
+        var genModels = AiModelRecommendationPolicy.FilterAndRankGenerationModels(value.AdapterKind, value.ProviderPresetId, value.Models);
+        foreach (var gm in genModels) AvailableGenerationModels.Add(gm);
+        SelectedActiveGenerationModel = AvailableGenerationModels.FirstOrDefault();
+
+        var embModels = AiModelRecommendationPolicy.FilterAndRankEmbeddingModels(value.AdapterKind, value.Models);
+        foreach (var em in embModels) AvailableEmbeddingModels.Add(em);
+        SelectedActiveEmbeddingModel = AvailableEmbeddingModels.FirstOrDefault();
     }
 
     partial void OnSelectedRoutingProfileChanged(AiProviderProfileDto? value)
@@ -198,6 +214,79 @@ public sealed partial class AiProvidersViewModel : PageViewModel
 
             await RefreshHealthDashboardCoreAsync(refreshBalances: false);
         }, "Loading AI Providers…", "Could not load AI provider connections.", _logger);
+    }
+
+    [RelayCommand]
+    private async Task UsePersonalApiAccessAsync()
+    {
+        if (_aiConfigService is null) return;
+        await _aiConfigService.SetActiveProviderKindAsync(AiProviderKind.OpenAi);
+        await RefreshHealthDashboardCoreAsync(refreshBalances: false);
+        _notifications.ShowSuccess("AI access method updated", $"Active access method set to {ActiveAccessMethodSummary}.");
+    }
+
+    [RelayCommand]
+    private async Task UseLocalAiAccessAsync()
+    {
+        if (_aiConfigService is null) return;
+        await _aiConfigService.SetActiveProviderKindAsync(AiProviderKind.Ollama);
+        await RefreshHealthDashboardCoreAsync(refreshBalances: false);
+        _notifications.ShowSuccess("AI access method updated", "Active access method set to Local AI (Ollama). Requests stay strictly on your local machine.");
+    }
+
+    [RelayCommand]
+    private async Task UseSkiliteCloudAccessAsync()
+    {
+        if (_aiConfigService is null) return;
+        var status = await _cloudConnection.GetStatusAsync(refreshFromServer: false);
+        if (!status.IsLinked)
+        {
+            _notifications.ShowWarning("Skilite Cloud not connected", "Connect your Skilite Cloud account in General Settings before selecting Managed Cloud AI.");
+            return;
+        }
+        await _aiConfigService.SetActiveProviderKindAsync(AiProviderKind.SkiliteCloud);
+        await RefreshHealthDashboardCoreAsync(refreshBalances: false);
+        _notifications.ShowSuccess("AI access method updated", "Active access method set to Skilite Cloud AI (Managed Gateway).");
+    }
+
+    [RelayCommand]
+    private async Task SaveActiveModelSelectionsAsync()
+    {
+        if (SelectedProfile is null) return;
+        await RunBusyAsync(async () =>
+        {
+            if (SelectedActiveGenerationModel is not null)
+            {
+                await _routingService.SetAssignmentAsync(new SetAiModelAssignmentRequest(AiTaskRole.ResearchAssistant, SelectedProfile.Id, SelectedActiveGenerationModel.ModelId));
+                await _routingService.SetAssignmentAsync(new SetAiModelAssignmentRequest(AiTaskRole.AiDraftGeneration, SelectedProfile.Id, SelectedActiveGenerationModel.ModelId));
+            }
+            if (SelectedActiveEmbeddingModel is not null)
+            {
+                await _routingService.SetAssignmentAsync(new SetAiModelAssignmentRequest(AiTaskRole.RagEmbeddings, SelectedProfile.Id, SelectedActiveEmbeddingModel.ModelId));
+            }
+            await LoadAllAsync();
+            _notifications.ShowSuccess("Active models saved", $"Saved generation/embedding model selection for \"{SelectedProfile.ConnectionName}\".");
+        }, "Saving active model selections…", "Could not save model selections.", _logger);
+    }
+
+    [RelayCommand]
+    private async Task RestoreRecommendedSettingsAsync()
+    {
+        var confirmed = await _dialogService.ConfirmAsync(
+            "Restore recommended settings?",
+            $"Reset timeout, token cap, concurrency, and local limit inputs to recommended defaults for {SelectedPreset.DisplayName}?",
+            "Restore Defaults",
+            "Cancel");
+        if (!confirmed) return;
+
+        var rec = AiModelRecommendationPolicy.GetRecommendedDefaults(SelectedPreset.AdapterKind);
+        TimeoutSecondsInput = rec.TimeoutSeconds;
+        MaxRequestTokensInput = rec.MaxRequestTokens;
+        MaxConcurrentRequestsInput = rec.MaxConcurrentRequests;
+        DailyRequestLimitInput = rec.DailyRequestLimit?.ToString() ?? string.Empty;
+        MonthlySpendLimitInput = rec.MonthlyEstimatedSpendLimitUsd?.ToString("F2") ?? string.Empty;
+        EnforceLocalLimitsInput = rec.EnforceLocalLimits;
+        _notifications.Show("Recommended settings applied", "Review and click Save Connection to persist the recommended defaults.");
     }
 
     [RelayCommand]

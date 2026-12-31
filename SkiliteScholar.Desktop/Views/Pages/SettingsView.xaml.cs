@@ -12,7 +12,6 @@ public partial class SettingsView : UserControl
         DataContextChanged += OnDataContextChanged;
         Unloaded += (_, _) =>
         {
-            ApiKeyPasswordBox.Clear();
             PlatformLinkPasswordBox.Clear();
         };
     }
@@ -32,7 +31,7 @@ public partial class SettingsView : UserControl
         }
     }
 
-    private void OnClearApiKeyBoxRequested(object? sender, EventArgs e) => ApiKeyPasswordBox.Clear();
+    private void OnClearApiKeyBoxRequested(object? sender, EventArgs e) { }
 
     private void OnClearPlatformPasswordBoxRequested(object? sender, EventArgs e) => PlatformLinkPasswordBox.Clear();
 

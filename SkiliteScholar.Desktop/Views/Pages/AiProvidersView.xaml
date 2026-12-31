@@ -38,8 +38,15 @@
                         <Border Style="{StaticResource Panel.Inset}" Padding="10">
                             <StackPanel>
                                 <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Active Access Method" />
-                                <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding ActiveAccessMethodSummary}" TextWrapping="Wrap" />
-                                <TextBlock Style="{StaticResource Text.Caption}" Text="Switch between Personal API and Skilite Cloud AI in Settings." TextWrapping="Wrap" Margin="0,4,0,0" />
+                                <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding ActiveAccessMethodSummary}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                                <WrapPanel>
+                                    <Button Style="{StaticResource Button.Secondary}" Content="Personal API" Padding="8,3" Margin="0,0,6,4"
+                                            Command="{Binding UsePersonalApiAccessCommand}" />
+                                    <Button Style="{StaticResource Button.Secondary}" Content="Local AI (Ollama)" Padding="8,3" Margin="0,0,6,4"
+                                            Command="{Binding UseLocalAiAccessCommand}" />
+                                    <Button Style="{StaticResource Button.Secondary}" Content="Skilite Cloud AI" Padding="8,3" Margin="0,0,0,4"
+                                            Command="{Binding UseSkiliteCloudAccessCommand}" />
+                                </WrapPanel>
                             </StackPanel>
                         </Border>
                         <Border Style="{StaticResource Panel.Inset}" Padding="10">
@@ -56,6 +63,47 @@
                             </StackPanel>
                         </Border>
                     </controls:ResponsiveUniformGrid>
+
+                    <!-- Capability-Filtered Active Model Selectors (Batch 6A.1 API-07) -->
+                    <Border Style="{StaticResource Panel.Inset}" Padding="10" Margin="0,8,0,0"
+                            Visibility="{Binding HasSelectedProfile, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.BodyStrong}" Text="Active Models for Selected Connection" Margin="0,0,0,6" />
+                            <controls:ResponsiveUniformGrid MinItemWidth="220" MaxColumns="2" Spacing="12" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Generation Model (compatible models only)" />
+                                    <ComboBox ItemsSource="{Binding AvailableGenerationModels}" SelectedItem="{Binding SelectedActiveGenerationModel}"
+                                              DisplayMemberPath="ModelId" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Embedding Model (compatible models only)" />
+                                    <ComboBox ItemsSource="{Binding AvailableEmbeddingModels}" SelectedItem="{Binding SelectedActiveEmbeddingModel}"
+                                              DisplayMemberPath="ModelId" />
+                                </StackPanel>
+                            </controls:ResponsiveUniformGrid>
+                            <Button Style="{StaticResource Button.Primary}" Content="Save Active Model Selection" HorizontalAlignment="Left"
+                                    Command="{Binding SaveActiveModelSelectionsCommand}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Per-Provider Operational Readiness Summary (Batch 6A.1 API-08) -->
+                    <ItemsControl ItemsSource="{Binding ProviderHealthSnapshots}" Margin="0,8,0,0" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource Panel.Inset}" Padding="8" Margin="0,0,0,6">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding ConnectionName}" />
+                                        <TextBlock Style="{StaticResource Text.Caption}" TextWrapping="Wrap">
+                                            <Run Text="Connection: " FontWeight="SemiBold" /><Run Text="{Binding ConnectionReadiness, Mode=OneWay}" />
+                                            <Run Text="  ·  Generation: " FontWeight="SemiBold" /><Run Text="{Binding GenerationReadiness, Mode=OneWay}" />
+                                            <Run Text="  ·  Embeddings: " FontWeight="SemiBold" /><Run Text="{Binding EmbeddingReadiness, Mode=OneWay}" />
+                                            <Run Text="  ·  Balance: " FontWeight="SemiBold" /><Run Text="{Binding Balance.DisplayText, Mode=OneWay}" />
+                                        </TextBlock>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
 
                     <!-- Non-intrusive Allowance Warning Banner -->
                     <Border Style="{StaticResource Panel.Inset}" Padding="10" Margin="0,4,0,0"
@@ -127,29 +175,33 @@
                     <!-- Expandable Advanced Configuration -->
                     <Expander Header="Advanced Configuration (Timeouts, Token &amp; Local Usage Limits)" Margin="0,0,0,12">
                         <Border Style="{StaticResource Panel.Inset}" Margin="0,6,0,0">
-                            <controls:ResponsiveUniformGrid MinItemWidth="180" MaxColumns="3" Spacing="10">
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Timeout (seconds)" />
-                                    <TextBox Text="{Binding TimeoutSecondsInput, UpdateSourceTrigger=PropertyChanged}" />
-                                </StackPanel>
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Max Request Tokens" />
-                                    <TextBox Text="{Binding MaxRequestTokensInput, UpdateSourceTrigger=PropertyChanged}" />
-                                </StackPanel>
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Max Concurrent Requests" />
-                                    <TextBox Text="{Binding MaxConcurrentRequestsInput, UpdateSourceTrigger=PropertyChanged}" />
-                                </StackPanel>
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Daily Request Limit" />
-                                    <TextBox Text="{Binding DailyRequestLimitInput, UpdateSourceTrigger=PropertyChanged}" />
-                                </StackPanel>
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Monthly Spend Cap (USD est.)" />
-                                    <TextBox Text="{Binding MonthlySpendLimitInput, UpdateSourceTrigger=PropertyChanged}" />
-                                </StackPanel>
-                                <CheckBox Content="Enforce local usage limits" IsChecked="{Binding EnforceLocalLimitsInput}" VerticalAlignment="Bottom" />
-                            </controls:ResponsiveUniformGrid>
+                            <StackPanel>
+                                <controls:ResponsiveUniformGrid MinItemWidth="180" MaxColumns="3" Spacing="10">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Timeout (seconds)" />
+                                        <TextBox Text="{Binding TimeoutSecondsInput, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Max Request Tokens" />
+                                        <TextBox Text="{Binding MaxRequestTokensInput, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Max Concurrent Requests" />
+                                        <TextBox Text="{Binding MaxConcurrentRequestsInput, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Daily Request Limit" />
+                                        <TextBox Text="{Binding DailyRequestLimitInput, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Monthly Spend Cap (USD est.)" />
+                                        <TextBox Text="{Binding MonthlySpendLimitInput, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
+                                    <CheckBox Content="Enforce local usage limits" IsChecked="{Binding EnforceLocalLimitsInput}" VerticalAlignment="Bottom" />
+                                </controls:ResponsiveUniformGrid>
+                                <Button Style="{StaticResource Button.Secondary}" Content="Restore Recommended Settings" HorizontalAlignment="Left" Margin="0,10,0,0"
+                                        Command="{Binding RestoreRecommendedSettingsCommand}" />
+                            </StackPanel>
                         </Border>
                     </Expander>
 

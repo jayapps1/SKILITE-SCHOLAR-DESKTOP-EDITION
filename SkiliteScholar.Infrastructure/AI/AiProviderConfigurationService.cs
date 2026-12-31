@@ -22,10 +22,10 @@ public sealed class AiProviderConfigurationService(
 {
     private static readonly IReadOnlyList<AiProviderDescriptor> SupportedProviders =
     [
-        new(AiProviderKind.OpenAi, "openai", "OpenAI (Personal API Key)", true, "Official OpenAI API for text generation and embeddings."),
-        new(AiProviderKind.GoogleGemini, "gemini", "Google Gemini (Planned)", false, "Reserved for a future release."),
-        new(AiProviderKind.AnthropicClaude, "anthropic", "Anthropic Claude (Planned)", false, "Reserved for a future release."),
-        new(AiProviderKind.Ollama, "ollama", "Ollama Local Models (Planned)", false, "Reserved for a future release."),
+        new(AiProviderKind.OpenAi, "openai", "OpenAI (Personal API)", true, "Official OpenAI API for text generation and embeddings."),
+        new(AiProviderKind.GoogleGemini, "gemini", "Google Gemini (Personal API)", true, "Official Google Gemini API for generation, vision, and embeddings."),
+        new(AiProviderKind.AnthropicClaude, "anthropic", "Anthropic Claude (Personal API)", true, "Official Anthropic Messages API for generation and vision."),
+        new(AiProviderKind.Ollama, "ollama", "Ollama (Local AI)", true, "Local open-weight generation and embedding models via Ollama."),
         new(AiProviderKind.SkiliteCloud, "skilite-cloud", "Skilite Cloud AI (Managed Gateway)", true, "Server-managed AI gateway requiring a linked Skilite Cloud account and server entitlement.")
     ];
 

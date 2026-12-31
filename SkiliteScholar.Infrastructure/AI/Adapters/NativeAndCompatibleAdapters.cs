@@ -471,7 +471,8 @@ public sealed class GeminiNativeAdapter(
                     ? sm.EnumerateArray().Select(x => x.GetString() ?? string.Empty).ToHashSet(StringComparer.OrdinalIgnoreCase)
                     : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-                var supportsGen = methods.Contains("generateContent");
+                var supportsGen = methods.Contains("generateContent") &&
+                    !AiModelRecommendationPolicy.IsNonAcademicGenerationModel(AiAdapterKind.GeminiNative, modelId);
                 var supportsEmb = methods.Contains("embedContent");
                 var inLimit = item.TryGetProperty("inputTokenLimit", out var itl) ? itl.GetInt32() : (int?)null;
                 var outLimit = item.TryGetProperty("outputTokenLimit", out var otl) ? otl.GetInt32() : (int?)null;
@@ -494,27 +495,40 @@ public sealed class GeminiNativeAdapter(
         var (okUrl, baseUrl, err) = EndpointSecurityValidator.ValidateBaseUrl(profile.BaseUrl, profile.AllowInsecureLocalHttp);
         if (!okUrl) return new AiGenerationResponse(false, request.RequestId, string.Empty, null, request.ModelId, 0, 0, AiUsageMeasurementKind.Unavailable, null, null, 0, AiErrorCategory.InvalidParameters, err, timeProvider.GetUtcNow().UtcDateTime);
 
-        var modelId = request.ModelId ?? "gemini-2.5-flash";
-        var userParts = new List<object> { new { text = request.UserPrompt } };
+        var rawModelId = string.IsNullOrWhiteSpace(request.ModelId) ? "gemini-2.5-flash" : request.ModelId.Trim();
+        var modelId = rawModelId.StartsWith("models/", StringComparison.OrdinalIgnoreCase)
+            ? rawModelId["models/".Length..]
+            : rawModelId;
+
+        var isGemmaModel = modelId.StartsWith("gemma-", StringComparison.OrdinalIgnoreCase);
+        var effectiveUserPrompt = isGemmaModel && !string.IsNullOrWhiteSpace(request.SystemInstruction)
+            ? $"{request.SystemInstruction}\n\n{request.UserPrompt}"
+            : request.UserPrompt;
+
+        var userParts = new List<object> { new { text = effectiveUserPrompt } };
         if (request.ImageAttachments is { Count: > 0 })
         {
             foreach (var img in request.ImageAttachments)
             {
-                userParts.Add(new { inline_data = new { mime_type = img.MimeType, data = img.Base64Data } });
+                userParts.Add(new { inlineData = new { mimeType = img.MimeType, data = img.Base64Data } });
             }
         }
         var payload = new Dictionary<string, object?>
         {
             ["contents"] = new[] { new { role = "user", parts = userParts } }
         };
-        if (!string.IsNullOrWhiteSpace(request.SystemInstruction))
+        if (!isGemmaModel && !string.IsNullOrWhiteSpace(request.SystemInstruction))
         {
             payload["systemInstruction"] = new { parts = new[] { new { text = request.SystemInstruction } } };
         }
         var genCfg = new Dictionary<string, object?>();
-        if (request.MaxOutputTokens is > 0) genCfg["maxOutputTokens"] = request.MaxOutputTokens.Value;
+        if (request.MaxOutputTokens is > 0)
+        {
+            var modelOutCap = profile.Models.FirstOrDefault(m => string.Equals(m.ModelId, modelId, StringComparison.OrdinalIgnoreCase))?.MaxOutputTokens;
+            genCfg["maxOutputTokens"] = modelOutCap is > 0 ? Math.Min(request.MaxOutputTokens.Value, modelOutCap.Value) : request.MaxOutputTokens.Value;
+        }
         if (request.Temperature.HasValue) genCfg["temperature"] = request.Temperature.Value;
-        if (request.ExpectJsonObject) genCfg["responseMimeType"] = "application/json";
+        if (request.ExpectJsonObject && !isGemmaModel) genCfg["responseMimeType"] = "application/json";
         if (genCfg.Count > 0) payload["generationConfig"] = genCfg;
 
         try
@@ -530,7 +544,12 @@ public sealed class GeminiNativeAdapter(
             sw.Stop();
             if (!resp.IsSuccessStatusCode)
             {
-                return new AiGenerationResponse(false, request.RequestId, string.Empty, null, modelId, 0, 0, AiUsageMeasurementKind.Unavailable, null, null, sw.ElapsedMilliseconds, AiErrorCategory.ProviderError, $"Gemini API HTTP {(int)resp.StatusCode}", timeProvider.GetUtcNow().UtcDateTime);
+                var detail = await TryReadRedactedGeminiErrorAsync(resp, cancellationToken).ConfigureAwait(false);
+                var cat = MapGeminiHttpStatus(resp.StatusCode);
+                var msg = string.IsNullOrWhiteSpace(detail)
+                    ? $"Gemini API HTTP {(int)resp.StatusCode} for model \"{modelId}\". Verify the selected generation model and credentials in AI Providers."
+                    : $"Gemini API HTTP {(int)resp.StatusCode} ({modelId}): {detail}";
+                return new AiGenerationResponse(false, request.RequestId, string.Empty, null, modelId, 0, 0, AiUsageMeasurementKind.Unavailable, null, null, sw.ElapsedMilliseconds, cat, msg, timeProvider.GetUtcNow().UtcDateTime);
             }
 
             using var doc = await resp.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -549,10 +568,58 @@ public sealed class GeminiNativeAdapter(
                 null, "Google Gemini personal API usage.", sw.ElapsedMilliseconds, AiErrorCategory.None, null, timeProvider.GetUtcNow().UtcDateTime,
                 completionStatus, finishReason, incompleteReason, request.MaxOutputTokens);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            sw.Stop();
+            return new AiGenerationResponse(false, request.RequestId, string.Empty, null, modelId, 0, 0, AiUsageMeasurementKind.Unavailable, null, null, sw.ElapsedMilliseconds, AiErrorCategory.Cancelled, "Request cancelled.", timeProvider.GetUtcNow().UtcDateTime);
+        }
+        catch (OperationCanceledException)
+        {
+            sw.Stop();
+            return new AiGenerationResponse(false, request.RequestId, string.Empty, null, modelId, 0, 0, AiUsageMeasurementKind.Unavailable, null, null, sw.ElapsedMilliseconds, AiErrorCategory.Timeout, "Gemini request timed out.", timeProvider.GetUtcNow().UtcDateTime);
+        }
         catch (Exception ex)
         {
             sw.Stop();
             return new AiGenerationResponse(false, request.RequestId, string.Empty, null, modelId, 0, 0, AiUsageMeasurementKind.Unavailable, null, null, sw.ElapsedMilliseconds, AiErrorCategory.NetworkUnavailable, ex.Message, timeProvider.GetUtcNow().UtcDateTime);
+        }
+    }
+
+    private static AiErrorCategory MapGeminiHttpStatus(HttpStatusCode code) => code switch
+    {
+        HttpStatusCode.BadRequest => AiErrorCategory.InvalidParameters,
+        HttpStatusCode.Unauthorized => AiErrorCategory.AuthenticationFailed,
+        HttpStatusCode.Forbidden => AiErrorCategory.InsufficientAccess,
+        HttpStatusCode.NotFound => AiErrorCategory.ModelUnavailable,
+        HttpStatusCode.TooManyRequests => AiErrorCategory.RateLimited,
+        _ => AiErrorCategory.ProviderError
+    };
+
+    private static async Task<string?> TryReadRedactedGeminiErrorAsync(HttpResponseMessage resp, CancellationToken ct)
+    {
+        try
+        {
+            var raw = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(raw)) return null;
+            string? msg = null;
+            try
+            {
+                using var doc = JsonDocument.Parse(raw);
+                if (doc.RootElement.TryGetProperty("error", out var errObj) &&
+                    errObj.TryGetProperty("message", out var msgEl) &&
+                    msgEl.ValueKind == JsonValueKind.String)
+                {
+                    msg = msgEl.GetString();
+                }
+            }
+            catch (JsonException) { }
+            msg ??= raw.Length > 240 ? raw[..240] : raw;
+            msg = System.Text.RegularExpressions.Regex.Replace(msg, @"AIza[0-9A-Za-z\-_]{20,}", "[REDACTED_KEY]");
+            return msg.Trim();
+        }
+        catch
+        {
+            return null;
         }
     }
 
@@ -563,7 +630,10 @@ public sealed class GeminiNativeAdapter(
         var (okUrl, baseUrl, err) = EndpointSecurityValidator.ValidateBaseUrl(profile.BaseUrl, profile.AllowInsecureLocalHttp);
         if (!okUrl) return new AiEmbeddingResponse(false, request.RequestId, [], 0, null, request.ModelId, 0, AiUsageMeasurementKind.Unavailable, null, null, 0, AiErrorCategory.InvalidParameters, err, timeProvider.GetUtcNow().UtcDateTime);
 
-        var modelId = request.ModelId ?? "text-embedding-004";
+        var rawModelId = string.IsNullOrWhiteSpace(request.ModelId) ? "text-embedding-004" : request.ModelId.Trim();
+        var modelId = rawModelId.StartsWith("models/", StringComparison.OrdinalIgnoreCase)
+            ? rawModelId["models/".Length..]
+            : rawModelId;
         var vectors = new List<ReadOnlyMemory<float>>();
 
         try
@@ -824,6 +894,23 @@ public sealed class OllamaLocalAdapter(
                 inTok > 0 || outTok > 0 ? AiUsageMeasurementKind.Measured : AiUsageMeasurementKind.Unavailable,
                 0m, "Local Ollama execution (zero API cost).", sw.ElapsedMilliseconds, AiErrorCategory.None, null, timeProvider.GetUtcNow().UtcDateTime,
                 completionStatus, doneReason, incompleteReason, request.MaxOutputTokens);
+        }
+        catch (HttpRequestException)
+        {
+            sw.Stop();
+            return new AiGenerationResponse(false, request.RequestId, string.Empty, null, modelId, 0, 0, AiUsageMeasurementKind.Unavailable, null, null, sw.ElapsedMilliseconds, AiErrorCategory.NetworkUnavailable,
+                $"Local Ollama runtime is not reachable at {baseUrl}. Start Ollama (https://ollama.com), ensure a model is installed (e.g. 'ollama pull {modelId}'), and retry. Manual offline research remains available.",
+                timeProvider.GetUtcNow().UtcDateTime);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            sw.Stop();
+            return new AiGenerationResponse(false, request.RequestId, string.Empty, null, modelId, 0, 0, AiUsageMeasurementKind.Unavailable, null, null, sw.ElapsedMilliseconds, AiErrorCategory.Cancelled, "Local Ollama request cancelled.", timeProvider.GetUtcNow().UtcDateTime);
+        }
+        catch (OperationCanceledException)
+        {
+            sw.Stop();
+            return new AiGenerationResponse(false, request.RequestId, string.Empty, null, modelId, 0, 0, AiUsageMeasurementKind.Unavailable, null, null, sw.ElapsedMilliseconds, AiErrorCategory.Timeout, "Local Ollama request timed out. Consider a smaller local model or increasing timeout in Advanced Configuration.", timeProvider.GetUtcNow().UtcDateTime);
         }
         catch (Exception ex)
         {

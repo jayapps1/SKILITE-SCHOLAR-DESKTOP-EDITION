@@ -166,6 +166,38 @@
                                    Foreground="{DynamicResource Brush.Text.Primary}"
                                    TextTrimming="CharacterEllipsis"
                                    Margin="0,2,0,0" />
+                        <!-- Batch 6A.1: Compact AI Status Strip -->
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,4,0,0">
+                            <Border Background="{DynamicResource Brush.SurfaceAlt}"
+                                    BorderBrush="{DynamicResource Brush.Border}"
+                                    BorderThickness="1"
+                                    CornerRadius="4"
+                                    Padding="7,2"
+                                    Margin="0,0,8,0">
+                                <TextBlock Text="{Binding WriterAiProviderStatusSummary}"
+                                           FontSize="11.5"
+                                           Foreground="{DynamicResource Brush.Text.Secondary}"
+                                           TextTrimming="CharacterEllipsis"
+                                           MaxWidth="460"
+                                           ToolTip="{Binding WriterAiProviderStatusSummary}" />
+                            </Border>
+                            <TextBlock Text="{Binding WriterAiWarningMessage}"
+                                       Visibility="{Binding HasWriterAiWarning, Converter={StaticResource BoolToVisibility}}"
+                                       FontSize="11.5"
+                                       Foreground="{DynamicResource Brush.WarningText}"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,8,0"
+                                       TextTrimming="CharacterEllipsis"
+                                       MaxWidth="280"
+                                       ToolTip="{Binding WriterAiWarningMessage}" />
+                            <Button Content="Manage AI"
+                                    Style="{StaticResource Button.Secondary}"
+                                    FontSize="11"
+                                    MinHeight="22"
+                                    Padding="8,1"
+                                    Command="{Binding OpenAiProvidersCommand}"
+                                    ToolTip="Open AI Providers to manage active provider, models, health, and usage" />
+                        </StackPanel>
                     </StackPanel>
 
                     <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">

@@ -117,11 +117,14 @@ public sealed class AiProviderHealthService(
         var defaultEmb = snapshots.FirstOrDefault(p => p.IsEnabled && p.IsDefaultEmbedding)
             ?? defaultGen;
 
+        var isUsingLocalAi = activeKind == AiProviderKind.Ollama;
         var accessLabel = isUsingCloud
             ? "Skilite Cloud AI (Managed Gateway)"
-            : defaultGen is not null
-                ? $"Personal API ({defaultGen.ProviderDisplayName})"
-                : "Personal API (Not configured)";
+            : isUsingLocalAi
+                ? "Local AI (Ollama)"
+                : defaultGen is not null
+                    ? $"Personal API ({defaultGen.ProviderDisplayName})"
+                    : "Personal API (Not configured)";
 
         var genSummary = isUsingCloud
             ? (cloudManagedEnabled ? $"Skilite Cloud AI ({cloudPlan})" : "Skilite Cloud AI (Entitlement required)")
@@ -280,9 +283,28 @@ public sealed class AiProviderHealthService(
             (profile.LastConnectionStatus == AiConnectionStatus.ConnectionSuccessful ||
              (usage?.LastSuccessUtc is not null && profile.LastConnectionStatus != AiConnectionStatus.AuthenticationFailed));
 
-        var genModel = profile.Models.FirstOrDefault(m => m.SupportsTextGeneration)?.ModelId;
-        var embModel = profile.Models.FirstOrDefault(m => m.SupportsEmbeddings)?.ModelId;
+        var genModel = AiModelRecommendationPolicy.SelectRecommendedGenerationModel(profile.AdapterKind, profile.ProviderPresetId, profile.Models)?.ModelId;
+        var embModel = AiModelRecommendationPolicy.SelectRecommendedEmbeddingModel(profile.AdapterKind, profile.Models)?.ModelId;
         var latency = _latencyCache.TryGetValue((researcherId, profile.Id), out var ms) ? ms : (long?)null;
+
+        var connectionReadiness = !profile.IsEnabled ? "Disabled"
+            : profile.LastConnectionStatus == AiConnectionStatus.ConnectionSuccessful ? "Verified"
+            : profile.LastConnectionStatus == AiConnectionStatus.AuthenticationFailed ? "Auth failed"
+            : profile.LastConnectionStatus == AiConnectionStatus.NetworkUnavailable ? "Unavailable"
+            : "Not tested";
+
+        var generationReadiness = !profile.IsEnabled ? "Disabled"
+            : string.IsNullOrWhiteSpace(genModel) ? "Model not selected"
+            : usage?.LastFailureUtc is { } failUtc && (usage.LastSuccessUtc is null || failUtc > usage.LastSuccessUtc.Value)
+                ? $"Last generation failed ({usage.RecentFailure})"
+            : usage?.LastSuccessUtc is not null ? "Verified"
+            : "Not verified";
+
+        var embeddingReadiness = !profile.IsEnabled ? "Disabled"
+            : profile.AdapterKind == AiAdapterKind.AnthropicNative ? "Unsupported"
+            : string.IsNullOrWhiteSpace(embModel) ? "Model not selected"
+            : usage?.LastEmbeddingSuccessUtc is not null ? "Verified"
+            : "Not verified";
 
         var statusMsg = !profile.IsEnabled
             ? "Provider connection is disabled."
@@ -321,7 +343,10 @@ public sealed class AiProviderHealthService(
             LocalMonthlySpendLimitUsd: profile.MonthlyEstimatedSpendLimitUsd,
             LocalMonthInputTokens: usage?.MonthInputTokens ?? 0,
             LocalMonthOutputTokens: usage?.MonthOutputTokens ?? 0,
-            Warnings: []);
+            Warnings: [],
+            ConnectionReadiness: connectionReadiness,
+            GenerationReadiness: generationReadiness,
+            EmbeddingReadiness: embeddingReadiness);
 
         return draft with { Warnings = EvaluateWarnings(draft, thresholds) };
     }
@@ -480,6 +505,8 @@ public sealed class AiProviderHealthService(
         int MonthOutputTokens,
         decimal? MonthEstimatedSpendUsd,
         DateTime? LastSuccessUtc,
+        DateTime? LastFailureUtc,
+        DateTime? LastEmbeddingSuccessUtc,
         AiErrorCategory RecentFailure);
 
     private async Task<Dictionary<AiProviderKind, LocalUsageBucket>> LoadLocalUsageSummariesAsync(
@@ -504,8 +531,10 @@ public sealed class AiProviderHealthService(
             var spendRecords = group.Where(r => r.EstimatedCostUsd.HasValue).ToList();
             decimal? spend = spendRecords.Count > 0 ? spendRecords.Sum(r => r.EstimatedCostUsd!.Value) : null;
             var lastSuccess = group.FirstOrDefault(r => r.Succeeded && r.OperationType == AiOperationType.TextGeneration)?.CreatedUtc;
-            var recentFailure = group.FirstOrDefault(r => !r.Succeeded)?.ErrorCategory ?? AiErrorCategory.None;
-            result[group.Key] = new LocalUsageBucket(today, inTok, outTok, spend, lastSuccess, recentFailure);
+            var lastFailureRec = group.FirstOrDefault(r => !r.Succeeded && r.OperationType == AiOperationType.TextGeneration);
+            var lastEmbSuccess = group.FirstOrDefault(r => r.Succeeded && r.OperationType == AiOperationType.EmbeddingGeneration)?.CreatedUtc;
+            var recentFailure = lastFailureRec?.ErrorCategory ?? group.FirstOrDefault(r => !r.Succeeded)?.ErrorCategory ?? AiErrorCategory.None;
+            result[group.Key] = new LocalUsageBucket(today, inTok, outTok, spend, lastSuccess, lastFailureRec?.CreatedUtc, lastEmbSuccess, recentFailure);
         }
 
         return result;
