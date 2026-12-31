@@ -176,6 +176,7 @@ public static class DependencyInjection
         services.AddSingleton<IAiProviderProfileService>(sp => sp.GetRequiredService<AiProviderProfileAndRoutingService>());
         services.AddSingleton<IAiModelDiscoveryService>(sp => sp.GetRequiredService<AiProviderProfileAndRoutingService>());
         services.AddSingleton<IAiModelRoutingService>(sp => sp.GetRequiredService<AiProviderProfileAndRoutingService>());
+        services.AddSingleton<IAiProviderHealthService, AiProviderHealthService>();
         services.AddSingleton<IAiProviderConfigurationService, AiProviderConfigurationService>();
         services.AddSingleton<IAiModelCatalogService, AiModelCatalogService>();
         services.AddSingleton<AiUsageAndPolicyService>();

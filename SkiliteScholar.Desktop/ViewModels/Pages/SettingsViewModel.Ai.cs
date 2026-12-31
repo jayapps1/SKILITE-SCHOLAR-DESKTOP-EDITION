@@ -73,6 +73,45 @@ public sealed partial class SettingsViewModel
         {
             var cfg = await _aiConfigService.GetForCurrentResearcherAsync(AiProviderKind.OpenAi);
             ApplyAiConfiguration(cfg);
+
+            // Batch 6A (API-01): Reconcile authoritative multi-provider profiles so configured
+            // personal providers (e.g. Google Gemini, Anthropic, DeepSeek, Ollama) are reflected
+            // accurately rather than displaying legacy OpenAI "Not Configured".
+            if (_aiProfileService is not null)
+            {
+                var profiles = await _aiProfileService.ListForCurrentResearcherAsync();
+                var activePersonal = profiles
+                    .Where(p => p.IsEnabled && p.AdapterKind != AiAdapterKind.SkiliteCloudManaged)
+                    .OrderByDescending(p => p.IsDefaultGeneration)
+                    .FirstOrDefault();
+
+                if (activePersonal is not null && (activePersonal.HasCredentialConfigured || activePersonal.AdapterKind == AiAdapterKind.OllamaLocal))
+                {
+                    HasAiApiKeyConfigured = activePersonal.HasCredentialConfigured || activePersonal.AdapterKind == AiAdapterKind.OllamaLocal;
+                    AiCredentialStatusText = activePersonal.AdapterKind == AiAdapterKind.OllamaLocal
+                        ? $"Configured ({activePersonal.ProviderDisplayName} · Local runtime)"
+                        : $"Configured ({activePersonal.ProviderDisplayName} · {activePersonal.MaskedCredentialHint ?? "••••••••"}) — Encrypted via Windows DPAPI";
+                    AiConnectionStatusLabel = FormatConnectionStatus(activePersonal.LastConnectionStatus);
+                    AiConnectionStatusDetail = string.IsNullOrWhiteSpace(activePersonal.LastConnectionMessage)
+                        ? $"{activePersonal.ConnectionName} saved locally. Run Test Connection in AI Providers to verify."
+                        : activePersonal.LastConnectionMessage;
+                    var genModel = activePersonal.Models.FirstOrDefault(m => m.SupportsTextGeneration)?.ModelId;
+                    if (!string.IsNullOrWhiteSpace(genModel))
+                    {
+                        SelectedGenerationModel = genModel;
+                        EnsureModelInCollection(AvailableGenerationModels, genModel);
+                    }
+                    var embProfile = profiles.FirstOrDefault(p => p.IsEnabled && p.IsDefaultEmbedding && p.AdapterKind != AiAdapterKind.SkiliteCloudManaged)
+                        ?? activePersonal;
+                    var embModel = embProfile.Models.FirstOrDefault(m => m.SupportsEmbeddings)?.ModelId;
+                    if (!string.IsNullOrWhiteSpace(embModel))
+                    {
+                        SelectedEmbeddingModel = embModel;
+                        EnsureModelInCollection(AvailableEmbeddingModels, embModel);
+                    }
+                }
+            }
+
             await RefreshAiUsageAsync();
         }
         catch (UnauthorizedAccessException)

@@ -16,17 +16,64 @@
                 <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
                     <Button Style="{StaticResource Button.Primary}" Content="+ Add Provider"
                             Command="{Binding StartNewConnectionCommand}" Margin="0,0,8,4" />
+                    <Button Style="{StaticResource Button.Secondary}" Content="Refresh Health &amp; Usage"
+                            Command="{Binding RefreshHealthAndUsageCommand}" Margin="0,0,8,4" />
                     <Button Style="{StaticResource Button.Secondary}" Content="Refresh"
                             Command="{Binding LoadAllCommand}" Margin="0,0,8,4" />
                     <Button Style="{StaticResource Button.Secondary}" Content="Plans &amp; Billing"
                             Command="{Binding OpenPlansBillingCommand}" Margin="0,0,0,4" />
                 </WrapPanel>
                 <StackPanel>
-                    <TextBlock Style="{StaticResource Text.PageTitle}" Text="AI Providers" />
+                    <TextBlock Style="{StaticResource Text.PageTitle}" Text="AI Providers &amp; Health" />
                     <TextBlock Style="{StaticResource Text.Caption}"
-                               Text="Configure multiple personal, local (Ollama), OpenAI-compatible, or Managed Skilite Cloud AI connections and assign independent models per research task." />
+                               Text="Configure personal, local (Ollama), OpenAI-compatible, or Managed Skilite Cloud AI connections, verify health, and monitor allowances." />
                 </StackPanel>
             </DockPanel>
+
+            <!-- Batch 6A Unified AI Access & Health Overview Card (Light & Dark Theme Safe) -->
+            <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Text.CardTitle}" Text="Active AI Access Method &amp; Provider Health" Margin="0,0,0,8" />
+                    <controls:ResponsiveUniformGrid MinItemWidth="240" MaxColumns="3" Spacing="12" Margin="0,0,0,8">
+                        <Border Style="{StaticResource Panel.Inset}" Padding="10">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Active Access Method" />
+                                <TextBlock Style="{StaticResource Text.BodyStrong}" Text="{Binding ActiveAccessMethodSummary}" TextWrapping="Wrap" />
+                                <TextBlock Style="{StaticResource Text.Caption}" Text="Switch between Personal API and Skilite Cloud AI in Settings." TextWrapping="Wrap" Margin="0,4,0,0" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Panel.Inset}" Padding="10">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Active Defaults" />
+                                <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding ActiveGenerationSummary, StringFormat='Generation: {0}'}" TextWrapping="Wrap" />
+                                <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding ActiveEmbeddingSummary, StringFormat='Embeddings: {0}'}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Panel.Inset}" Padding="10">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Skilite Cloud Account" />
+                                <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding CloudHealthSummary}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                    </controls:ResponsiveUniformGrid>
+
+                    <!-- Non-intrusive Allowance Warning Banner -->
+                    <Border Style="{StaticResource Panel.Inset}" Padding="10" Margin="0,4,0,0"
+                            Visibility="{Binding HasAllowanceWarnings, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Text.BodyStrong}" Foreground="{DynamicResource Brush.WarningText}" Text="Usage &amp; Allowance Notices" Margin="0,0,0,4" />
+                            <ItemsControl ItemsSource="{Binding ActiveAllowanceWarnings}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Style="{StaticResource Text.Caption}" Foreground="{DynamicResource Brush.WarningText}"
+                                                   Text="{Binding Message}" TextWrapping="Wrap" Margin="0,2,0,2" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Border>
 
             <!-- Provider-Specific Add / Edit Connection Card -->
             <Border Style="{StaticResource Card}" Margin="0,0,0,16">

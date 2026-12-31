@@ -12,7 +12,7 @@ public sealed partial class SettingsViewModel
     public ObservableCollection<CloudPlanInfoDto> SubscriptionPlans { get; } = [];
     public ObservableCollection<string> CloudAllowedModels { get; } = [];
 
-    [ObservableProperty] public partial string ActiveAiAccessMethodLabel { get; set; } = "Personal API (OpenAI)";
+    [ObservableProperty] public partial string ActiveAiAccessMethodLabel { get; set; } = "Personal API";
     [ObservableProperty] public partial bool IsUsingSkiliteCloudAi { get; set; }
 
     [ObservableProperty] public partial bool IsCloudLinked { get; set; }
@@ -32,9 +32,7 @@ public sealed partial class SettingsViewModel
         {
             var activeKind = await _aiConfigService.GetActiveProviderKindAsync();
             IsUsingSkiliteCloudAi = activeKind == AiProviderKind.SkiliteCloud;
-            ActiveAiAccessMethodLabel = IsUsingSkiliteCloudAi
-                ? "Skilite Cloud AI (Managed Gateway)"
-                : "Personal API (OpenAI)";
+            ActiveAiAccessMethodLabel = await ResolveActiveAccessMethodLabelAsync(IsUsingSkiliteCloudAi);
 
             var status = await _cloudConnectionService.GetStatusAsync(refreshFromServer: false);
             ApplyCloudStatus(status);
@@ -76,7 +74,7 @@ public sealed partial class SettingsViewModel
         CloudLinkedAccountText = status.IsLinked
             ? $"{status.DisplayName ?? status.Email ?? "Linked Cloud Account"}{(string.IsNullOrWhiteSpace(status.Email) ? string.Empty : $" ({status.Email})")}"
             : "Not linked";
-        CloudPlanTierText = status.PlanTier;
+        CloudPlanTierText = SkiliteScholar.Application.AI.CloudPlanNameFormatter.Format(status.PlanTier);
         CloudManagedAiAvailabilityText = status.ManagedAiEnabled
             ? "Enabled (Server-entitled managed AI ready)"
             : "Not entitled on current plan (Personal API remains available)";
@@ -90,9 +88,10 @@ public sealed partial class SettingsViewModel
             CloudAllowedModels.Clear();
             if (ent is not null)
             {
-                CloudPlanTierText = ent.PlanTier;
+                var normalizedPlan = SkiliteScholar.Application.AI.CloudPlanNameFormatter.Format(ent.PlanTier);
+                CloudPlanTierText = normalizedPlan;
                 CloudManagedAiAvailabilityText = ent.ManagedAiEnabled
-                    ? $"Enabled ({ent.PlanTier} · {ent.TodayRequestCount}/{ent.DailyRequestLimit} daily requests used)"
+                    ? $"Enabled ({normalizedPlan} · {ent.TodayRequestCount}/{ent.DailyRequestLimit} daily requests used)"
                     : ent.EntitlementNotice;
                 foreach (var m in ent.AllowedModels) CloudAllowedModels.Add(m);
             }
@@ -112,14 +111,30 @@ public sealed partial class SettingsViewModel
         }
     }
 
+    private async Task<string> ResolveActiveAccessMethodLabelAsync(bool isCloud)
+    {
+        if (isCloud) return "Skilite Cloud AI (Managed Gateway)";
+        if (_aiProfileService is not null)
+        {
+            var profiles = await _aiProfileService.ListForCurrentResearcherAsync();
+            var activePersonal = profiles
+                .Where(p => p.IsEnabled && p.AdapterKind != AiAdapterKind.SkiliteCloudManaged)
+                .OrderByDescending(p => p.IsDefaultGeneration)
+                .FirstOrDefault();
+            if (activePersonal is not null)
+                return $"Personal API ({activePersonal.ProviderDisplayName})";
+        }
+        return HasAiApiKeyConfigured ? "Personal API (OpenAI)" : "Personal API (Not configured)";
+    }
+
     [RelayCommand]
     private async Task UsePersonalApiAsync()
     {
         if (!IsUsingSkiliteCloudAi) return;
         await _aiConfigService.SetActiveProviderKindAsync(AiProviderKind.OpenAi);
         IsUsingSkiliteCloudAi = false;
-        ActiveAiAccessMethodLabel = "Personal API (OpenAI)";
-        _notifications.ShowSuccess("AI access method updated", "Switched to Personal API (OpenAI). Your own API key and local usage tracking will be used.");
+        ActiveAiAccessMethodLabel = await ResolveActiveAccessMethodLabelAsync(false);
+        _notifications.ShowSuccess("AI access method updated", $"Switched to {ActiveAiAccessMethodLabel}. Your personal provider configuration and local usage tracking will be used.");
     }
 
     [RelayCommand]

@@ -26,6 +26,8 @@ public sealed partial class AiProvidersViewModel : PageViewModel
     private readonly IDialogService _dialogService;
     private readonly INotificationService _notifications;
     private readonly ILogger<AiProvidersViewModel> _logger;
+    private readonly IAiProviderHealthService? _healthService;
+    private readonly IAiProviderConfigurationService? _aiConfigService;
 
     public AiProvidersViewModel(
         IAiProviderRegistry registry,
@@ -36,7 +38,9 @@ public sealed partial class AiProvidersViewModel : PageViewModel
         INavigationService navigationService,
         IDialogService dialogService,
         INotificationService notifications,
-        ILogger<AiProvidersViewModel> logger)
+        ILogger<AiProvidersViewModel> logger,
+        IAiProviderHealthService? healthService = null,
+        IAiProviderConfigurationService? aiConfigService = null)
         : base(AppRoutes.AiProviders)
     {
         _registry = registry;
@@ -48,6 +52,8 @@ public sealed partial class AiProvidersViewModel : PageViewModel
         _dialogService = dialogService;
         _notifications = notifications;
         _logger = logger;
+        _healthService = healthService;
+        _aiConfigService = aiConfigService;
 
         ProviderPresets = _registry.GetDefinitions();
         TaskRoles = Enum.GetValues<AiTaskRole>();
@@ -60,6 +66,14 @@ public sealed partial class AiProvidersViewModel : PageViewModel
     public ObservableCollection<AiProviderProfileDto> Profiles { get; } = [];
     public ObservableCollection<AiModelDefinitionDto> SelectedProfileModels { get; } = [];
     public ObservableCollection<AiModelAssignmentDto> Assignments { get; } = [];
+    public ObservableCollection<AiProviderHealthSnapshotDto> ProviderHealthSnapshots { get; } = [];
+    public ObservableCollection<AiAllowanceWarningDto> ActiveAllowanceWarnings { get; } = [];
+
+    [ObservableProperty] public partial string ActiveAccessMethodSummary { get; set; } = "Personal API";
+    [ObservableProperty] public partial string ActiveGenerationSummary { get; set; } = "Checking active generation provider…";
+    [ObservableProperty] public partial string ActiveEmbeddingSummary { get; set; } = "Checking active embedding provider…";
+    [ObservableProperty] public partial string CloudHealthSummary { get; set; } = "Not connected to Skilite Cloud.";
+    [ObservableProperty] public partial bool HasAllowanceWarnings { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSelectedProfile))]
@@ -166,8 +180,9 @@ public sealed partial class AiProvidersViewModel : PageViewModel
         await RunBusyAsync(async () =>
         {
             var cloud = await _cloudConnection.GetStatusAsync(refreshFromServer: false);
+            var normalizedPlan = CloudPlanNameFormatter.Format(cloud.PlanTier);
             CloudConnectionHint = cloud.IsLinked
-                ? $"Skilite Cloud linked ({cloud.Email ?? cloud.DisplayName ?? "Account"} · {cloud.PlanTier} plan). Managed AI uses your server entitlement — no personal API key required."
+                ? $"Skilite Cloud linked ({cloud.Email ?? cloud.DisplayName ?? "Account"} · {normalizedPlan} plan). Managed AI uses your server entitlement — no personal API key required."
                 : "Skilite Cloud is not connected yet. Connect in Settings or upgrade in Plans & Billing to use Managed Cloud AI.";
 
             var list = await _profileService.ListForCurrentResearcherAsync();
@@ -180,7 +195,35 @@ public sealed partial class AiProvidersViewModel : PageViewModel
             var routes = await _routingService.ListAssignmentsAsync();
             Assignments.Clear();
             foreach (var r in routes) Assignments.Add(r);
+
+            await RefreshHealthDashboardCoreAsync(refreshBalances: false);
         }, "Loading AI Providers…", "Could not load AI provider connections.", _logger);
+    }
+
+    [RelayCommand]
+    private async Task RefreshHealthAndUsageAsync()
+    {
+        await RunBusyAsync(() => RefreshHealthDashboardCoreAsync(refreshBalances: true),
+            "Refreshing provider health & usage…", "Could not refresh provider health.", _logger);
+    }
+
+    private async Task RefreshHealthDashboardCoreAsync(bool refreshBalances)
+    {
+        if (_healthService is null) return;
+        var dash = await _healthService.GetDashboardAsync(refreshProviderBalances: refreshBalances);
+        ActiveAccessMethodSummary = dash.ActiveAccessMethodLabel;
+        ActiveGenerationSummary = dash.ActiveGenerationSummary;
+        ActiveEmbeddingSummary = dash.ActiveEmbeddingSummary;
+        CloudHealthSummary = dash.CloudConnected
+            ? $"Connected · Plan: {dash.CloudPlanDisplayName} · {dash.CloudStatusMessage}"
+            : dash.CloudStatusMessage;
+
+        ProviderHealthSnapshots.Clear();
+        foreach (var item in dash.PersonalProviders) ProviderHealthSnapshots.Add(item);
+
+        ActiveAllowanceWarnings.Clear();
+        foreach (var w in dash.ActiveWarnings) ActiveAllowanceWarnings.Add(w);
+        HasAllowanceWarnings = ActiveAllowanceWarnings.Count > 0;
     }
 
     [RelayCommand]

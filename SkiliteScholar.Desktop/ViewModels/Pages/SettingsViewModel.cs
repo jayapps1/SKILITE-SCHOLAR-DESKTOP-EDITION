@@ -40,6 +40,8 @@ public sealed partial class SettingsViewModel : PageViewModel
     private readonly IDesktopWorkspaceSyncService _desktopSyncService;
     private readonly IGoogleOAuthService? _googleOAuthService;
     private readonly IJavaPlatformLinkService? _javaPlatformLinkService;
+    private readonly IAiProviderProfileService? _aiProfileService;
+    private readonly IAiProviderHealthService? _aiHealthService;
     private readonly INavigationService _navigationService;
     private readonly IFolderLauncher _folderLauncher;
     private readonly IDialogService _dialogService;
@@ -71,11 +73,15 @@ public sealed partial class SettingsViewModel : PageViewModel
         ApplicationInfo applicationInfo,
         ILogger<SettingsViewModel> logger,
         IGoogleOAuthService? googleOAuthService = null,
-        IJavaPlatformLinkService? javaPlatformLinkService = null)
+        IJavaPlatformLinkService? javaPlatformLinkService = null,
+        IAiProviderProfileService? aiProfileService = null,
+        IAiProviderHealthService? aiHealthService = null)
         : base(AppRoutes.Settings)
     {
         _googleOAuthService = googleOAuthService;
         _javaPlatformLinkService = javaPlatformLinkService;
+        _aiProfileService = aiProfileService;
+        _aiHealthService = aiHealthService;
         _settingsService = settingsService;
         _memoryCacheService = memoryCacheService;
         _diskCacheService = diskCacheService;

@@ -169,7 +169,8 @@ public sealed class AiProviderProfileAndRoutingService(
     IAiProviderFactory adapterFactory,
     IAiCapabilityValidator capabilityValidator,
     TimeProvider timeProvider,
-    ILogger<AiProviderProfileAndRoutingService> logger)
+    ILogger<AiProviderProfileAndRoutingService> logger,
+    IAiProviderConfigurationService? legacyConfigService = null)
     : IAiProviderProfileService, IAiModelDiscoveryService, IAiModelRoutingService
 {
     public async Task<IReadOnlyList<AiProviderProfileDto>> ListForCurrentResearcherAsync(CancellationToken cancellationToken = default)
@@ -696,6 +697,11 @@ public sealed class AiProviderProfileAndRoutingService(
     public async Task<(AiProviderProfileDto Profile, string ModelId)?> ResolveRouteAsync(AiTaskRole taskRole, Guid? workspaceId = null, CancellationToken cancellationToken = default)
     {
         var researcherId = EnsureAuthenticatedResearcher();
+        var activeKind = legacyConfigService is not null
+            ? await legacyConfigService.GetActiveProviderKindAsync(cancellationToken).ConfigureAwait(false)
+            : AiProviderKind.OpenAi;
+        var requireManagedCloud = activeKind == AiProviderKind.SkiliteCloud;
+
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
         AiModelAssignment? assignment = null;
@@ -713,14 +719,20 @@ public sealed class AiProviderProfileAndRoutingService(
         if (assignment is not null)
         {
             var p = await GetByIdAsync(assignment.ProviderProfileId, cancellationToken).ConfigureAwait(false);
-            if (p is { IsEnabled: true }) return (p, assignment.ModelId);
+            var matchesAccessMethod = p is not null && ((p.AdapterKind == AiAdapterKind.SkiliteCloudManaged) == requireManagedCloud);
+            if (p is { IsEnabled: true } && matchesAccessMethod) return (p, assignment.ModelId);
         }
 
-        // Fall back to explicit default profile for generation vs embeddings (never silently switching personal <-> managed!)
+        // Fall back to explicit default profile strictly within the active access method
+        // (never silently switching Personal API <-> Skilite Cloud Managed AI!).
         var profiles = await ListForCurrentResearcherAsync(cancellationToken).ConfigureAwait(false);
+        var scopedProfiles = profiles
+            .Where(p => p.IsEnabled && ((p.AdapterKind == AiAdapterKind.SkiliteCloudManaged) == requireManagedCloud))
+            .ToList();
+
         var def = taskRole == AiTaskRole.RagEmbeddings
-            ? profiles.FirstOrDefault(p => p.IsEnabled && p.IsDefaultEmbedding)
-            : profiles.FirstOrDefault(p => p.IsEnabled && p.IsDefaultGeneration);
+            ? scopedProfiles.FirstOrDefault(p => p.IsDefaultEmbedding)
+            : scopedProfiles.FirstOrDefault(p => p.IsDefaultGeneration);
         if (def is null) return null;
 
         var model = taskRole == AiTaskRole.RagEmbeddings
