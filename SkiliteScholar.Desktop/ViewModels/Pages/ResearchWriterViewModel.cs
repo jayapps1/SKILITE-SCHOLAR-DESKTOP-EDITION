@@ -326,6 +326,11 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
             var doc = await _documentService.GetOrInitializeForWorkspaceAsync(active.Id);
             _activeDocumentId = doc.Id;
             _activeTemplate = await _templateService.GetActiveForWorkspaceAsync(active.Id);
+            ReplacementTemplates.Clear();
+            TemplateReplacementRows.Clear();
+            _templateReplacementPreview = null;
+            foreach (var template in await _templateService.ListForWorkspaceAsync(active.Id))
+                if (template.Status != SkiliteScholar.Domain.Templates.TemplateStatus.Archived) ReplacementTemplates.Add(template);
 
             DocumentTitle = doc.Title;
             IsReadOnly = doc.IsWorkspaceArchived;
@@ -710,7 +715,8 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         _loadedSection = detail;
         SelectedSectionId = detail.Id;
         _visualSectionSelection?.Set(_currentUser.ResearcherId, workspaceId, detail.Id);
-        SelectedSectionHeading = string.IsNullOrWhiteSpace(detail.DisplayNumber) ? detail.Title : $"{detail.DisplayNumber} {detail.Title}";
+        SelectedSectionHeading = SkiliteScholar.Domain.Templates.TemplateHierarchyEngine.FormatSectionHeading(detail.Title, detail.DisplayNumber);
+        OutlineEditTitle = detail.Title;
         SelectedSectionStatus = detail.CompletionStatus;
         SectionWordCount = detail.WordCount;
         SectionCharacterCount = detail.CharacterCount;
@@ -832,6 +838,11 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
     private void BuildOutlineTree(IReadOnlyList<ResearchDocumentSectionSummaryDto> sections)
     {
         OutlineRoots.Clear();
+        OutlineParentChoices.Clear();
+        OutlineParentChoices.Add(new(null, "Document root"));
+        foreach (var section in sections.Where(s => !s.IsArchivedByTemplateSync))
+            OutlineParentChoices.Add(new(section.Id, section.DisplayHeading));
+        OutlineEditParent = OutlineParentChoices[0];
         var map = sections.ToDictionary(s => s.Id, s => new WriterOutlineNodeViewModel(s));
         foreach (var sec in sections)
         {
@@ -854,7 +865,7 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
             : null;
         if (ts is null)
         {
-            SectionGuidancePurpose = "Write clear, structured academic prose aligned with your software development project.";
+            SectionGuidancePurpose = "Write clear, structured academic prose aligned with your research context.";
             SectionGuidanceTopics = string.Empty;
             SectionGuidanceTargetWords = "Flexible";
             return;
@@ -959,6 +970,7 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
     private async void OnWorkspaceChanged(object? sender, EventArgs e)
     {
         if (!_writerVisualDispatcher.CheckAccess()) { _ = _writerVisualDispatcher.BeginInvoke(() => OnWorkspaceChanged(sender, e)); return; }
+        ClearOutlineEditingScope();
         ClearWriterVisualScope();
         ClearWriterResearchContext();
         CancelPendingAiDraft();
@@ -977,6 +989,7 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
     private void OnCurrentUserChanged(object? sender, EventArgs e)
     {
         if (!_writerVisualDispatcher.CheckAccess()) { _writerVisualDispatcher.BeginInvoke(() => OnCurrentUserChanged(sender, e)); return; }
+        ClearOutlineEditingScope();
         ClearWriterVisualScope();
         if (_currentUser.IsLocked || _currentUser.ResearcherId != _writerResearchOwner) ClearWriterResearchContext();
         OnPropertyChanged(nameof(IsGuestMode));

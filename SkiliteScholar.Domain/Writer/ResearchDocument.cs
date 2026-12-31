@@ -88,6 +88,10 @@ public sealed class ResearchDocumentSection
     public int CharacterCount { get; set; }
     public SectionCompletionStatus CompletionStatus { get; set; } = SectionCompletionStatus.NotStarted;
     public bool IsArchivedByTemplateSync { get; set; }
+    /// <summary>Groups an explicitly removed outline subtree for safe restoration. Routine template sync preserves this tombstone.</summary>
+    public Guid? OutlineRemovalId { get; set; }
+    /// <summary>Optional field mask for explicit researcher overrides: 1 = title, 2 = placement. Routine same-template sync preserves them.</summary>
+    public int? OutlineOverrides { get; set; }
     public string CitationProvenanceJson { get; set; } = "[]";
 
     public DateTime CreatedUtc { get; set; }

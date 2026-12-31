@@ -192,6 +192,7 @@ public sealed partial class DocxRoundTripService(
                 }
             }
 
+            OpenXmlPackageSafety.Validate(zip, ct, MaxDecompressedBytes);
             if (totalUncompressed > 10L * 1024 * 1024 && fi.Length > 0 && (double)totalUncompressed / fi.Length > MaxCompressionRatio)
             {
                 errors.Add("Suspicious archive compression ratio detected (possible zip bomb).");
@@ -325,10 +326,8 @@ public sealed partial class DocxRoundTripService(
         var authorizedCitations = await db.DocumentCitationAnchors.AsNoTracking()
             .Where(a => a.WorkspaceId == workspaceId && a.ResearchDocumentId == (doc != null ? doc.Id : Guid.Empty))
             .ToDictionaryAsync(a => a.Id, ct).ConfigureAwait(false);
-        var citationBookmarkMap = snapCitations.Where(c => authorizedCitations.TryGetValue(c.AnchorId, out var anchor)
-                && anchor.ReferenceId == c.ReferenceId)
-            .GroupBy(c => AcademicDocxExporter.BuildBookmarkName("sk_cit", c.AnchorId), StringComparer.OrdinalIgnoreCase)
-            .Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.Single(), StringComparer.OrdinalIgnoreCase);
+        var citationBookmarkMap = BookmarkLookup(snapCitations.Where(c => authorizedCitations.TryGetValue(c.AnchorId, out var anchor)
+                && anchor.ReferenceId == c.ReferenceId), "sk_cit", c => c.AnchorId);
         var currentTableAnchors = await db.DocumentTableAnchors.AsNoTracking()
             .Where(t => t.WorkspaceId == workspaceId && t.ResearchDocumentId == (doc != null ? doc.Id : Guid.Empty))
             .ToListAsync(ct).ConfigureAwait(false);
@@ -343,15 +342,10 @@ public sealed partial class DocxRoundTripService(
             }
             catch (JsonException) { }
         }
-        var tableBookmarkMap = snapTables.Where(t => validTables.Contains((t.SectionId, t.TableAnchorId)))
-            .GroupBy(t => AcademicDocxExporter.BuildBookmarkName("sk_tbl", t.TableAnchorId), StringComparer.OrdinalIgnoreCase)
-            .Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.Single(), StringComparer.OrdinalIgnoreCase);
+        var tableBookmarkMap = BookmarkLookup(snapTables.Where(t => validTables.Contains((t.SectionId, t.TableAnchorId))), "sk_tbl", t => t.TableAnchorId);
 
         var sectionById = activeSections.ToDictionary(s => s.Id);
-        var sectionByBookmark = activeSections.ToDictionary(
-            s => AcademicDocxExporter.BuildBookmarkName("sk_sec", s.Id),
-            s => s,
-            StringComparer.OrdinalIgnoreCase);
+        var sectionByBookmark = BookmarkLookup(activeSections, "sk_sec", s => s.Id);
         var snapSecById = snapSections.ToDictionary(s => s.SectionId);
 
         // Layered structure recovery
@@ -1247,6 +1241,7 @@ public sealed partial class DocxRoundTripService(
         string? activeCitationBookmark = null;
         string? activeCitationBookmarkId = null;
         Guid? activeFigureReference = null;
+        Guid? activeTableReference = null;
         var inFieldCode = false;
         var currentFieldInstr = new StringBuilder();
         var inFieldResult = false;
@@ -1303,7 +1298,7 @@ public sealed partial class DocxRoundTripService(
                         Bold: rPr?.Bold is not null && (rPr.Bold.Val is null || rPr.Bold.Val.Value),
                         Italic: rPr?.Italic is not null && (rPr.Italic.Val is null || rPr.Italic.Val.Value),
                         Underline: rPr?.Underline is not null && rPr.Underline.Val?.Value != UnderlineValues.None,
-                        ImportedCitationBookmark: activeCitationBookmark, FigureAnchorId: activeFigureReference));
+                        ImportedCitationBookmark: activeCitationBookmark, FigureAnchorId: activeFigureReference, TableAnchorId: activeTableReference));
                 }
                 else if (c is DeletedText dt && !inFieldCode)
                 {
@@ -1387,8 +1382,11 @@ public sealed partial class DocxRoundTripService(
                 var anchor = hl.Anchor?.Value;
                 activeFigureReference = anchor?.StartsWith("sk_fig_", StringComparison.Ordinal) == true
                     && Guid.TryParseExact(anchor[7..], "N", out var figureIdentity) ? figureIdentity : null;
+                activeTableReference = anchor?.StartsWith("sk_tbl_", StringComparison.Ordinal) == true
+                    && Guid.TryParseExact(anchor[7..], "N", out var tableIdentity) ? tableIdentity : null;
                 foreach (var hr in hl.Elements<Run>()) ProcessRun(hr);
                 activeFigureReference = null;
+                activeTableReference = null;
             }
         }
 
@@ -1413,10 +1411,7 @@ public sealed partial class DocxRoundTripService(
         bool hasCrossWorkspace)
     {
         var results = new List<DetectedCitationDto>();
-        var snapByBookmark = snapCitations.ToDictionary(
-            c => AcademicDocxExporter.BuildBookmarkName("sk_cit", c.AnchorId),
-            c => c,
-            StringComparer.OrdinalIgnoreCase);
+        var snapByBookmark = BookmarkLookup(snapCitations, "sk_cit", c => c.AnchorId);
 
         var seenAnchorIds = new HashSet<Guid>();
 
@@ -1430,9 +1425,8 @@ public sealed partial class DocxRoundTripService(
                     if (snapByBookmark.TryGetValue(bm, out var snapCit))
                     {
                         seenAnchorIds.Add(snapCit.AnchorId);
-                        var expectedSecBm = AcademicDocxExporter.BuildBookmarkName("sk_sec", snapCit.SectionId);
                         var moved = !string.IsNullOrEmpty(sec.BookmarkName)
-                            && !sec.BookmarkName.Equals(expectedSecBm, StringComparison.OrdinalIgnoreCase);
+                            && !AcademicDocxExporter.BookmarkAliases("sk_sec", snapCit.SectionId).Contains(sec.BookmarkName, StringComparer.OrdinalIgnoreCase);
 
                         results.Add(new DetectedCitationDto(
                             snapCit.AnchorId,
@@ -1511,10 +1505,7 @@ public sealed partial class DocxRoundTripService(
         var discrepancies = new List<StatisticalDiscrepancyDto>();
         if (hasCrossWorkspace || snapTables.Count == 0) return discrepancies;
 
-        var snapByBookmark = snapTables.ToDictionary(
-            t => AcademicDocxExporter.BuildBookmarkName("sk_tbl", t.TableAnchorId),
-            t => t,
-            StringComparer.OrdinalIgnoreCase);
+        var snapByBookmark = BookmarkLookup(snapTables, "sk_tbl", t => t.TableAnchorId);
 
         foreach (var pTbl in parsed.Tables)
         {
@@ -1568,10 +1559,7 @@ public sealed partial class DocxRoundTripService(
         bool hasCrossWorkspace)
     {
         var changes = new List<DetectedFigureChangeDto>();
-        var snapByBookmark = snapFigures.ToDictionary(
-            f => AcademicDocxExporter.BuildBookmarkName("sk_fig", f.FigureAnchorId),
-            f => f,
-            StringComparer.OrdinalIgnoreCase);
+        var snapByBookmark = BookmarkLookup(snapFigures, "sk_fig", f => f.FigureAnchorId);
 
         var matchedSnapIds = new HashSet<Guid>();
 

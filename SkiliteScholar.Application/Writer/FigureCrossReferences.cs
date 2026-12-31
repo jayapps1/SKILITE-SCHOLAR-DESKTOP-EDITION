@@ -4,10 +4,13 @@ namespace SkiliteScholar.Application.Writer;
 /// is never guessed to be an identity-bearing figure reference.</summary>
 public static class FigureCrossReferences
 {
-    public static IReadOnlyList<StructuredBlock> Resolve(IReadOnlyList<StructuredBlock> blocks, IReadOnlyDictionary<Guid, string> labels)
+    public static IReadOnlyList<StructuredBlock> Resolve(IReadOnlyList<StructuredBlock> blocks, IReadOnlyDictionary<Guid, string> labels,
+        IReadOnlyDictionary<Guid, string>? tableLabels = null)
     {
         StructuredInlineRun Map(StructuredInlineRun run) => run.FigureAnchorId is { } id
-            ? run with { Text = labels.GetValueOrDefault(id, "[Missing figure]") } : run;
+            ? run with { Text = labels.GetValueOrDefault(id, "[Missing figure]") }
+            : run.TableAnchorId is { } tableId && tableLabels is not null
+                ? run with { Text = tableLabels.GetValueOrDefault(tableId, "[Missing table]") } : run;
         return blocks.Select(block => block with
         {
             Runs = block.Runs?.Select(Map).ToArray(),

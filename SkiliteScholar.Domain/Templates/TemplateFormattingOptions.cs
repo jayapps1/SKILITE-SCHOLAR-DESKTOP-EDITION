@@ -5,6 +5,8 @@ namespace SkiliteScholar.Domain.Templates;
 /// </summary>
 public class TemplateFormattingOptions
 {
+    /// <summary>Optional versioned field provenance; imported sample typography is distinct from approved institutional instructions.</summary>
+    public string? RequirementsJson { get; set; }
     public string FontFamily { get; set; } = "Times New Roman";
 
     public double BodyFontSizePt { get; set; } = 12.0;

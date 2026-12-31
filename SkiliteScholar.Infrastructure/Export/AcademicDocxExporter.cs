@@ -174,10 +174,8 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
                 if (includeLof && snapshot.Figures.Count > 0)
                 {
                     body.AppendChild(CreateStyledParagraph("LIST OF FIGURES", "Heading1", JustificationValues.Center, p));
-                    foreach (var fig in snapshot.Figures)
-                    {
-                        body.AppendChild(CreateBodyParagraph($"{fig.FormattedLabel}: {fig.Caption}  .....  {fig.PageNumber}", p, JustificationValues.Left));
-                    }
+                    body.AppendChild(CreateWordFieldParagraph("TOC \\f F \\h \\z",
+                        "Update this field in Word to calculate the List of Figures and Word page numbers."));
                     body.AppendChild(CreatePageBreakParagraph());
                     hasPrelim = true;
                 }
@@ -185,10 +183,8 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
                 if (includeLot && snapshot.Tables.Count > 0)
                 {
                     body.AppendChild(CreateStyledParagraph("LIST OF TABLES", "Heading1", JustificationValues.Center, p));
-                    foreach (var tbl in snapshot.Tables)
-                    {
-                        body.AppendChild(CreateBodyParagraph($"{tbl.FormattedLabel}: {tbl.Caption}  .....  {tbl.PageNumber}", p, JustificationValues.Left));
-                    }
+                    body.AppendChild(CreateWordFieldParagraph("TOC \\f T \\h \\z",
+                        "Update this field in Word to calculate the List of Tables and Word page numbers."));
                     body.AppendChild(CreatePageBreakParagraph());
                     hasPrelim = true;
                 }
@@ -255,7 +251,8 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
                                     if (matchedAnchor is not null && emittedAnchoredTableIds.Add(matchedAnchor.TableAnchorId))
                                     {
                                         var tblCaptionPara = CreateBodyParagraph($"{matchedAnchor.FormattedLabel}: {matchedAnchor.Caption}", p, JustificationValues.Left, bold: true, keepNext: true);
-                                        if (embedRoundTrip) WrapParagraphWithBookmark(tblCaptionPara, BuildBookmarkName("sk_tbl", matchedAnchor.TableAnchorId), ref bookmarkId);
+                                        WrapParagraphWithBookmark(tblCaptionPara, BuildBookmarkName("sk_tbl", matchedAnchor.TableAnchorId), ref bookmarkId);
+                                        AppendIndexEntry(tblCaptionPara, $"{matchedAnchor.FormattedLabel}: {matchedAnchor.Caption}", "T");
                                         body.AppendChild(tblCaptionPara);
                                         body.AppendChild(BuildNativeWordTable(matchedAnchor, p, embedRoundTrip, ref bookmarkId));
                                         if (!string.IsNullOrWhiteSpace(matchedAnchor.SourceAttribution))
@@ -286,7 +283,9 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
                                         PageNumber: 0);
                                     if (!string.IsNullOrWhiteSpace(inlineTbl.Caption))
                                     {
-                                        body.AppendChild(CreateBodyParagraph(inlineTbl.Caption, p, JustificationValues.Left, bold: true, keepNext: true));
+                                        var captionParagraph = CreateBodyParagraph(inlineTbl.Caption, p, JustificationValues.Left, bold: true, keepNext: true);
+                                        AppendIndexEntry(captionParagraph, inlineTbl.Caption, "T");
+                                        body.AppendChild(captionParagraph);
                                     }
                                     body.AppendChild(BuildNativeWordTable(inlineTbl, p, embedRoundTrip, ref bookmarkId));
                                     if (!string.IsNullOrWhiteSpace(inlineTbl.SourceAttribution))
@@ -375,10 +374,8 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
                     {
                         if (!emittedAnchoredTableIds.Add(tbl.TableAnchorId)) continue;
                         var tblCaptionPara = CreateBodyParagraph($"{tbl.FormattedLabel}: {tbl.Caption}", p, JustificationValues.Left, bold: true, keepNext: true);
-                        if (embedRoundTrip)
-                        {
-                            WrapParagraphWithBookmark(tblCaptionPara, BuildBookmarkName("sk_tbl", tbl.TableAnchorId), ref bookmarkId);
-                        }
+                        WrapParagraphWithBookmark(tblCaptionPara, BuildBookmarkName("sk_tbl", tbl.TableAnchorId), ref bookmarkId);
+                        AppendIndexEntry(tblCaptionPara, $"{tbl.FormattedLabel}: {tbl.Caption}", "T");
                         body.AppendChild(tblCaptionPara);
                         body.AppendChild(BuildNativeWordTable(tbl, p, embedRoundTrip, ref bookmarkId));
                         if (!string.IsNullOrWhiteSpace(tbl.SourceAttribution))
@@ -416,8 +413,11 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
                     EmbedRoundTripCustomProperties(wordDoc, manifest);
                 }
 
-                mainPart.NumberingDefinitionsPart?.Numbering?.Save();
-                mainPart.Document.Save();
+                NormalizePropertyOrder(wordDoc);
+                var schemaError = new DocumentFormat.OpenXml.Validation.OpenXmlValidator { MaxNumberOfErrors = 1 }
+                    .Validate(wordDoc).FirstOrDefault();
+                if (schemaError is not null)
+                    throw new InvalidOperationException($"The generated Word package failed validation: {schemaError.Description} Existing output was preserved.");
             }
 
             ct.ThrowIfCancellationRequested();
@@ -455,6 +455,35 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
 
         stylesPart.Styles = styles;
         stylesPart.Styles.Save();
+    }
+
+    private static void NormalizePropertyOrder(WordprocessingDocument document)
+    {
+        var seen = new HashSet<Uri>();
+        void Visit(OpenXmlPartContainer container)
+        {
+            foreach (var relationship in container.Parts)
+            {
+                var part = relationship.OpenXmlPart;
+                if (!seen.Add(part.Uri)) continue;
+                if (part.RootElement is { } root)
+                {
+                    // SDK AddChild follows each property's schema particle. Formatting options
+                    // may be collected in UI order, but emitted OOXML must use schema order.
+                    foreach (var properties in root.Descendants<OpenXmlCompositeElement>().Where(e =>
+                                 e.NamespaceUri == "http://schemas.openxmlformats.org/wordprocessingml/2006/main" &&
+                                 e.LocalName is "pPr" or "rPr" or "sectPr" or "tcPr" or "trPr" or "tblPr" or "tblBorders" or "tcMar").ToArray())
+                    {
+                        var children = properties.ChildElements.ToArray();
+                        properties.RemoveAllChildren();
+                        foreach (var child in children) properties.AddChild(child, true);
+                    }
+                    root.Save();
+                }
+                Visit(part);
+            }
+        }
+        Visit(document);
     }
 
     private static Style CreateStyle(string id, string name, string fontFamily, string halfPt, bool bold, string colorHex, int? outlineLevel)
@@ -740,9 +769,16 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
         table.AppendChild(new TableProperties(
             new TableWidth { Width = "5000", Type = TableWidthUnitValues.Pct },
             borders));
+        // Use the same content proportions as PDF, expressed in native editable Word grid widths.
+        var columnWidths = AcademicTableLayout.ColumnWidths(tbl, 9000);
+        var numericColumns = AcademicTableLayout.NumericColumns(tbl);
+        table.AppendChild(new TableGrid(columnWidths.Select(w => new GridColumn
+        {
+            Width = Math.Round(w).ToString(System.Globalization.CultureInfo.InvariantCulture)
+        })));
 
         // Repeated Header Row
-        var headerRow = new TableRow(new TableRowProperties(new TableHeader(), new CantSplit()));
+        var headerRow = new TableRow(new TableRowProperties(new CantSplit(), new TableHeader()));
         for (var c = 0; c < tbl.Headers.Count; c++)
         {
             var sourceRuns = tbl.StructuredRows is { Count: > 0 } && c < tbl.StructuredRows[0].Cells.Count
@@ -751,6 +787,7 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
             var paragraph = CreateRichBodyParagraph(runs, p, JustificationValues.Left, null, embedCitations, ref bookmarkId) ?? new Paragraph();
             foreach (var run in paragraph.Elements<Run>()) run.RunProperties?.Append(new Color { Val = "FFFFFF" });
             var cell = new TableCell(new TableCellProperties(
+                new TableCellWidth { Width = Math.Round(columnWidths[c]).ToString(System.Globalization.CultureInfo.InvariantCulture), Type = TableWidthUnitValues.Dxa },
                 new Shading { Val = ShadingPatternValues.Clear, Fill = "142238" },
                 new TableCellMargin(new TopMargin { Width = "80", Type = TableWidthUnitValues.Dxa }, new BottomMargin { Width = "80", Type = TableWidthUnitValues.Dxa }, new LeftMargin { Width = "100", Type = TableWidthUnitValues.Dxa }, new RightMargin { Width = "100", Type = TableWidthUnitValues.Dxa })), paragraph);
             headerRow.Append(cell);
@@ -760,7 +797,9 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
         // Data Rows
         for (var r = 0; r < tbl.Rows.Count; r++)
         {
-            var dataRow = new TableRow(new TableRowProperties(new CantSplit()));
+            // Word may split exceptionally long rows across pages. Forcing CantSplit loses
+            // readable layout when a single logical row exceeds a whole printable page.
+            var dataRow = new TableRow();
             var fill = r % 2 == 1 ? "F8FAFC" : "FFFFFF";
             var rowCells = tbl.Rows[r];
             for (var c = 0; c < tbl.Headers.Count; c++)
@@ -769,8 +808,9 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
                 var sourceRuns = tbl.StructuredRows is { } rich && r + 1 < rich.Count && c < rich[r + 1].Cells.Count
                     ? rich[r + 1].GetCellRuns(c) : [new StructuredInlineRun(val ?? string.Empty)];
                 var runs = sourceRuns.Select(run => run with { FontSizePt = run.FontSizePt ?? 9.5 }).ToArray();
-                var paragraph = CreateRichBodyParagraph(runs, p, JustificationValues.Left, null, embedCitations, ref bookmarkId) ?? new Paragraph();
+                var paragraph = CreateRichBodyParagraph(runs, p, numericColumns[c] ? JustificationValues.Right : JustificationValues.Left, null, embedCitations, ref bookmarkId) ?? new Paragraph();
                 var cell = new TableCell(new TableCellProperties(
+                    new TableCellWidth { Width = Math.Round(columnWidths[c]).ToString(System.Globalization.CultureInfo.InvariantCulture), Type = TableWidthUnitValues.Dxa },
                     new Shading { Val = ShadingPatternValues.Clear, Fill = fill },
                     new TableCellMargin(new TopMargin { Width = "70", Type = TableWidthUnitValues.Dxa }, new BottomMargin { Width = "70", Type = TableWidthUnitValues.Dxa }, new LeftMargin { Width = "100", Type = TableWidthUnitValues.Dxa }, new RightMargin { Width = "100", Type = TableWidthUnitValues.Dxa })), paragraph);
                 dataRow.Append(cell);
@@ -788,6 +828,7 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
             AppendEmbeddedPng(mainPart, body, figure.PngBytes, figure.WidthPx, figure.HeightPx, figure.Caption, ref drawingId);
         var caption = CreateBodyParagraph($"{figure.FormattedLabel}: {figure.Caption}", profile, JustificationValues.Center, bold: true, keepNext: false);
         WrapParagraphWithBookmark(caption, BuildBookmarkName("sk_fig", figure.FigureAnchorId), ref bookmarkId);
+        AppendIndexEntry(caption, $"{figure.FormattedLabel}: {figure.Caption}", "F");
         body.AppendChild(caption);
         if (!string.IsNullOrWhiteSpace(figure.SourceAttribution))
         {
@@ -796,6 +837,15 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
             if (editable) WrapParagraphWithBookmark(attribution, BuildBookmarkName("sk_src", figure.FigureAnchorId), ref bookmarkId);
             body.AppendChild(attribution);
         }
+    }
+
+    private static void AppendIndexEntry(Paragraph paragraph, string label, string identifier)
+    {
+        // TC entries let Word compute its own list pages. User text remains a quoted field
+        // argument and cannot introduce field switches or an external document reference.
+        var safeLabel = label.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal)
+            .Replace('\r', ' ').Replace('\n', ' ');
+        paragraph.AppendChild(new SimpleField { Instruction = $"TC \"{safeLabel}\" \\f {identifier} \\l 1" });
     }
 
     private static void AppendEmbeddedPng(MainDocumentPart mainPart, Body body, byte[] pngBytes, int wPx, int hPx, string altText, ref uint drawingId)
@@ -921,7 +971,13 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
     }
 
     public static string BuildBookmarkName(string prefix, Guid id) =>
-        $"{prefix}_{id:N}"[..Math.Min(39, prefix.Length + 1 + 16)];
+        $"{prefix}_{id:N}"[..Math.Min(39, prefix.Length + 1 + 32)];
+
+    internal static IEnumerable<string> BookmarkAliases(string prefix, Guid id)
+    {
+        yield return BuildBookmarkName(prefix, id);
+        yield return $"{prefix}_{id:N}"[..Math.Min(39, prefix.Length + 1 + 16)];
+    }
 
     private static void WrapParagraphWithBookmark(Paragraph paragraph, string bookmarkName, ref int bookmarkId)
     {
@@ -1010,6 +1066,10 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
             else if (r.FigureAnchorId.HasValue)
             {
                 para.AppendChild(new Hyperlink(run) { Anchor = BuildBookmarkName("sk_fig", r.FigureAnchorId.Value) });
+            }
+            else if (r.TableAnchorId.HasValue)
+            {
+                para.AppendChild(new Hyperlink(run) { Anchor = BuildBookmarkName("sk_tbl", r.TableAnchorId.Value) });
             }
             else
             {

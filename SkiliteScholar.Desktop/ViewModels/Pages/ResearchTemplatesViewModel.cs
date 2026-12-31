@@ -305,6 +305,10 @@ public sealed partial class ResearchTemplatesViewModel : PageViewModel
     public ObservableCollection<StarterMappingChoice> StarterMappingChoices { get; } = [];
     public ObservableCollection<EditableImportCandidate> ImportCandidates { get; } = [];
     public ObservableCollection<string> ImportWarnings { get; } = [];
+    public ObservableCollection<FormattingRequirementDto> ImportFormattingRequirements { get; } = [];
+    public ObservableCollection<FormattingRequirementDto> CurrentFormattingRequirements { get; } = [];
+    [ObservableProperty] public partial bool ImportFormattingReviewed { get; set; }
+    [ObservableProperty] public partial bool ApproveCurrentFormattingRequirements { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsEditable), nameof(CanCreateTemplate), nameof(ShowEmptyTemplateState), nameof(ShowEditor), nameof(ActiveWorkspaceBannerText))]
@@ -569,6 +573,9 @@ public sealed partial class ResearchTemplatesViewModel : PageViewModel
             }
 
             _pendingImport = preview;
+            ImportFormattingReviewed = false;
+            ImportFormattingRequirements.Clear();
+            foreach (var requirement in preview.ExtractedFormatting.Requirements) ImportFormattingRequirements.Add(requirement);
             ImportFileName = preview.OriginalFileName ?? System.IO.Path.GetFileName(dialog.FileName);
             ImportTemplateName = System.IO.Path.GetFileNameWithoutExtension(ImportFileName);
             ImportTemplateDescription = $"Imported from {ImportFileName}. Review headings and institutional instructions before activating.";
@@ -682,6 +689,8 @@ public sealed partial class ResearchTemplatesViewModel : PageViewModel
         _pendingImport = null;
         ImportCandidates.Clear();
         ImportWarnings.Clear();
+        ImportFormattingRequirements.Clear();
+        ImportFormattingReviewed = false;
         IsImportReviewOpen = false;
         _notifications.Show("Import cancelled", "Your existing workspace template configuration was not changed.");
     }
@@ -711,6 +720,11 @@ public sealed partial class ResearchTemplatesViewModel : PageViewModel
 
     private async Task CommitImportCoreAsync(bool activateImmediately)
     {
+        if (activateImmediately && ImportFormattingRequirements.Count > 0 && !ImportFormattingReviewed)
+        {
+            _notifications.ShowWarning("Formatting review required", "Review the formatting evidence first, or save a draft and resolve it in the formatting editor.");
+            return;
+        }
         if (_pendingImport is null || !_loadedWorkspaceId.HasValue || string.IsNullOrWhiteSpace(_pendingImport.SourceFilePath))
         {
             return;
@@ -746,7 +760,7 @@ public sealed partial class ResearchTemplatesViewModel : PageViewModel
                 item.Classification,
                 item.CandidateInstruction,
                 item.IncludeInstruction,
-                true));
+                true, item.OriginalExtractedText, item.PreviewNumber));
         }
 
         var request = new CommitDocxImportRequest(
@@ -754,7 +768,8 @@ public sealed partial class ResearchTemplatesViewModel : PageViewModel
             string.IsNullOrWhiteSpace(ImportTemplateName) ? ImportFileName : ImportTemplateName.Trim(),
             ImportTemplateDescription,
             activateImmediately,
-            _pendingImport.ExtractedFormatting,
+            _pendingImport.ExtractedFormatting with { Requirements = ImportFormattingRequirements.Select(r => r with
+                { ResearcherApproved = ImportFormattingReviewed && r.Origin != FormattingRequirementOrigin.Ambiguous }).ToArray() },
             approved,
             ImportWarnings.ToList(),
             _pendingImport.SourceOrigin);
@@ -1399,6 +1414,9 @@ public sealed partial class ResearchTemplatesViewModel : PageViewModel
 
     private void ApplyTemplateDto(ResearchTemplateDto dto)
     {
+        ApproveCurrentFormattingRequirements = false;
+        CurrentFormattingRequirements.Clear();
+        foreach (var requirement in dto.Formatting.Requirements) CurrentFormattingRequirements.Add(requirement);
         var prev = _isLoading;
         _isLoading = true;
         try
@@ -1553,7 +1571,19 @@ public sealed partial class ResearchTemplatesViewModel : PageViewModel
             LineSpacing, ParagraphSpacingAfterPt, TextAlignment, PageSize, PageOrientation,
             MarginTopCm, MarginBottomCm, MarginLeftCm, MarginRightCm,
             EnableChapterNumbering, EnableSectionNumbering, CitationStyle,
-            NumberFiguresByChapter, NumberTablesByChapter);
+            NumberFiguresByChapter, NumberTablesByChapter)
+            { Requirements = CurrentTemplate?.Formatting.Requirements ?? [] };
+        formatting = formatting with { Requirements = formatting.Requirements.Select(requirement =>
+        {
+            var property = typeof(TemplateFormattingDto).GetProperty(requirement.Field);
+            var value = property?.GetValue(formatting);
+            var text = value is IFormattable number ? number.ToString(null, System.Globalization.CultureInfo.InvariantCulture) : value?.ToString();
+            var previous = CurrentTemplate is null ? null : property?.GetValue(CurrentTemplate.Formatting);
+            var changed = value is not null && !Equals(value, previous);
+            return text is not null && (changed || ApproveCurrentFormattingRequirements)
+                ? requirement with { Value = text, Origin = FormattingRequirementOrigin.ResearcherEdited, ResearcherApproved = true }
+                : requirement;
+        }).ToArray() };
 
         var sections = Sections.Select((s, idx) => new TemplateSectionDto(
             s.Id,

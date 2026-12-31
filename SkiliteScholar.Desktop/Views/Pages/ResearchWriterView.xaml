@@ -346,7 +346,49 @@
                                 Background="{DynamicResource Brush.SurfaceAlt}"
                                 BorderBrush="{DynamicResource Brush.Border}"
                                 BorderThickness="0,1,0,0">
-                            <Grid>
+                            <StackPanel>
+                                <Expander Header="Edit outline" Margin="0,0,0,8">
+                                    <StackPanel Margin="0,6,0,0">
+                                        <TextBlock Text="Section title" />
+                                        <TextBox Text="{Binding OutlineEditTitle, UpdateSourceTrigger=PropertyChanged}" MaxLength="200" AutomationProperties.Name="Outline section title" />
+                                        <TextBlock Text="Parent section" Margin="0,6,0,0" />
+                                        <ComboBox ItemsSource="{Binding OutlineParentChoices}" SelectedItem="{Binding OutlineEditParent}" DisplayMemberPath="Label" AutomationProperties.Name="Outline parent section" />
+                                        <TextBlock Text="Position among siblings" Margin="0,6,0,0" />
+                                        <TextBox Text="{Binding OutlineEditPosition, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="Outline sibling position" />
+                                        <WrapPanel Margin="0,6,0,0">
+                                            <Button Content="Add" Command="{Binding EditOutlineCommand}" CommandParameter="Add" Margin="0,0,4,4" />
+                                            <Button Content="Rename" Command="{Binding EditOutlineCommand}" CommandParameter="Rename" Margin="0,0,4,4" />
+                                            <Button Content="Move / level" Command="{Binding EditOutlineCommand}" CommandParameter="Move" Margin="0,0,4,4" />
+                                            <Button Content="Remove" Command="{Binding EditOutlineCommand}" CommandParameter="Remove" Margin="0,0,4,4" />
+                                            <Button Content="Restore" Command="{Binding EditOutlineCommand}" CommandParameter="Restore" Margin="0,0,4,4" />
+                                        </WrapPanel>
+                                        <TextBlock Text="Rename, move, remove and restore use the selected section. Removal retains its descendants and content." TextWrapping="Wrap" FontSize="11" />
+                                    </StackPanel>
+                                </Expander>
+                                <Expander Header="Replace institutional template" Margin="0,0,0,8">
+                                    <ScrollViewer MaxHeight="350" VerticalScrollBarVisibility="Auto">
+                                        <StackPanel Margin="0,6,0,0">
+                                            <ComboBox ItemsSource="{Binding ReplacementTemplates}" SelectedItem="{Binding ReplacementTemplate}" DisplayMemberPath="Name" AutomationProperties.Name="Replacement institutional template" />
+                                            <CheckBox Content="Explicitly reset custom outline changes and restore removed template sections" IsChecked="{Binding ResetResearcherOutline}" Margin="0,6,0,0" />
+                                            <Button Content="Preview replacement" Command="{Binding PreviewTemplateReplacementCommand}" Margin="0,6,0,6" />
+                                            <ItemsControl ItemsSource="{Binding TemplateReplacementRows}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <StackPanel Margin="0,0,0,8">
+                                                            <TextBlock Text="{Binding Change}" FontWeight="SemiBold" />
+                                                            <TextBlock Text="{Binding OldHeading, StringFormat=Old: {0}}" TextWrapping="Wrap" />
+                                                            <TextBlock Text="{Binding NewHeading, StringFormat=New: {0}}" TextWrapping="Wrap" />
+                                                            <TextBlock Text="{Binding WordCount, StringFormat=Retained words: {0}}" />
+                                                        </StackPanel>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <CheckBox Content="Apply target typography, page setup and citation style" IsChecked="{Binding ApplyReplacementFormatting}" Margin="0,6,0,6" />
+                                            <TextBlock Text="Leave unchecked to keep current formatting. Review institutional rules and citation style before applying." TextWrapping="Wrap" FontSize="11" />
+                                            <Button Content="Apply reviewed replacement" Command="{Binding ApplyTemplateReplacementCommand}" Margin="0,6,0,0" />
+                                        </StackPanel>
+                                    </ScrollViewer>
+                                </Expander>
                                 <StackPanel Orientation="Vertical">
                                     <TextBlock Foreground="{DynamicResource Brush.Text.Primary}" FontSize="12" FontWeight="SemiBold">
                                         <Run Text="Manuscript: " />
@@ -363,7 +405,7 @@
                                         HorizontalAlignment="Right"
                                         VerticalAlignment="Center"
                                         Command="{Binding OpenTemplatesCommand}" />
-                            </Grid>
+                            </StackPanel>
                         </Border>
                     </Grid>
                 </Border>
@@ -1430,6 +1472,7 @@
                                         </Grid.ColumnDefinitions>
                                         <ComboBox Grid.Column="0"
                                                   ItemsSource="{Binding AvailableCitationStyles}"
+                                                  ItemTemplate="{StaticResource EnumDisplayItemTemplate}"
                                                   SelectedItem="{Binding DocumentCitationStyle, Mode=TwoWay}"
                                                   IsEnabled="{Binding CanEdit}"
                                                   Margin="0,0,6,0" />

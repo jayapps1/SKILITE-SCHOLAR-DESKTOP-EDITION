@@ -7,6 +7,7 @@ using SkiliteScholar.Application.Writer;
 using SkiliteScholar.Domain.Workspaces;
 using SkiliteScholar.Domain.Writer;
 using SkiliteScholar.Infrastructure.Persistence;
+using static SkiliteScholar.Infrastructure.Writer.DocumentVersionSnapshots;
 
 namespace SkiliteScholar.Infrastructure.Writer;
 
@@ -14,37 +15,16 @@ namespace SkiliteScholar.Infrastructure.Writer;
 /// Persistent document &amp; section version history service with diff comparison,
 /// non-destructive pre-restore backups, historical citation validation, and protected-checkpoint retention.
 /// </summary>
-public sealed class DocumentVersionService(
+public sealed partial class DocumentVersionService(
     IDbContextFactory<ScholarDbContext> dbFactory,
     ICurrentUserContext currentUser,
     IResearchDocumentService documentService,
     IDocumentCitationService citationService,
     TimeProvider timeProvider,
-    ILogger<DocumentVersionService> logger) : IDocumentVersionService
+    ILogger<DocumentVersionService> logger,
+    SkiliteScholar.Application.Abstractions.Caching.IMemoryCacheService? memoryCache = null) : IDocumentVersionService
 {
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
-
-    private sealed record SectionSnapshotRecord(
-        Guid SectionId,
-        string Title,
-        string DisplayNumber,
-        string StructuredContentJson,
-        string PlainTextSnapshot,
-        int WordCount,
-        int CharacterCount,
-        SectionCompletionStatus CompletionStatus);
-
-    private sealed record CitationAnchorSnapshotRecord(
-        Guid AnchorId,
-        Guid SectionId,
-        Guid? ReferenceId,
-        string CitationGroupKey,
-        string? Locator,
-        bool IsNarrative,
-        int PositionOrder,
-        Guid? EvidenceRefId,
-        string? ClaimExcerpt,
-        bool IsAiGenerated);
 
     public async Task<DocumentVersionSummaryDto> CreateCheckpointAsync(
         CreateDocumentVersionRequest request,
@@ -108,9 +88,7 @@ public sealed class DocumentVersionService(
         else
         {
             var orderedSections = DocumentHierarchyHelper.OrderHierarchically(doc.Sections);
-            var secSnapshots = orderedSections.Select(s => new SectionSnapshotRecord(
-                s.Id, s.Title, s.DisplayNumber, s.StructuredContentJson, s.PlainTextSnapshot,
-                s.WordCount, s.CharacterCount, s.CompletionStatus)).ToList();
+            var secSnapshots = orderedSections.Select(CaptureSection).ToList();
 
             var anchors = await db.DocumentCitationAnchors
                 .AsNoTracking()
@@ -140,6 +118,7 @@ public sealed class DocumentVersionService(
                 IsProtected = request.IsProtected || request.Reason == DocumentVersionReason.ManualCheckpoint,
                 WordCount = doc.TotalWordCount,
                 ContentSnapshotJson = JsonSerializer.Serialize(secSnapshots, JsonOpts),
+                DocumentStateSnapshotJson = await CaptureDocumentAsync(db, doc, JsonOpts, cancellationToken).ConfigureAwait(false),
                 PlainTextSnapshot = combinedPlain,
                 CitationAnchorsSnapshotJson = JsonSerializer.Serialize(anchors, JsonOpts),
                 CreatedUtc = utcNow
@@ -306,11 +285,10 @@ public sealed class DocumentVersionService(
             return await RestoreSectionVersionAsync(workspaceId, versionId, cancellationToken).ConfigureAwait(false);
         }
 
-        var preBackup = await CreateCheckpointAsync(new CreateDocumentVersionRequest(
-            workspaceId, null, DocumentVersionScope.FullDocument, DocumentVersionReason.PreRestoreBackup,
-            "Pre-restore full manuscript backup", $"Automatic backup before restoring \"{version.Label}\""), cancellationToken).ConfigureAwait(false);
-
         var snapshots = JsonSerializer.Deserialize<List<SectionSnapshotRecord>>(version.ContentSnapshotJson, JsonOpts) ?? [];
+        if (snapshots.Select(s => s.SectionId).Distinct().Count() != snapshots.Count)
+            throw new InvalidOperationException("The checkpoint contains duplicate section identities and cannot be restored safely.");
+        await using var restoreTransaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         var doc = await db.ResearchDocuments
             .Include(d => d.Sections)
             .FirstOrDefaultAsync(d => d.WorkspaceId == workspaceId, cancellationToken)
@@ -318,10 +296,44 @@ public sealed class DocumentVersionService(
             ?? throw new InvalidOperationException("Research document was not found.");
 
         var utcNow = timeProvider.GetUtcNow().UtcDateTime;
+        var preBackup = await AddProtectedCheckpointAsync(db, doc, "Pre-restore full manuscript backup",
+            DocumentVersionReason.PreRestoreBackup, utcNow, cancellationToken).ConfigureAwait(false);
+        var completeStructure = snapshots.Count > 0 && snapshots.All(s => s.Structure is not null);
+        if (completeStructure)
+        {
+            var retainedIds = snapshots.Select(s => s.SectionId).ToHashSet();
+            foreach (var extra in doc.Sections.Where(s => !retainedIds.Contains(s.Id)))
+            {
+                extra.IsArchivedByTemplateSync = true;
+                extra.OutlineRemovalId ??= version.Id;
+            }
+        }
         foreach (var snap in snapshots)
         {
             var sec = doc.Sections.FirstOrDefault(s => s.Id == snap.SectionId);
-            if (sec is null) continue;
+            if (sec is null)
+            {
+                if (snap.Structure is null) continue; // Legacy checkpoints cannot reconstruct missing hierarchy.
+                if (await db.ResearchDocumentSections.AnyAsync(s => s.Id == snap.SectionId, cancellationToken).ConfigureAwait(false))
+                    throw new InvalidOperationException("A historical section identity belongs to another document.");
+                sec = new ResearchDocumentSection { Id = snap.SectionId, ResearchDocumentId = doc.Id, CreatedUtc = utcNow };
+                doc.Sections.Add(sec);
+                db.ResearchDocumentSections.Add(sec);
+            }
+            if (snap.Structure is { } structure)
+            {
+                sec.Title = snap.Title;
+                sec.DisplayNumber = snap.DisplayNumber;
+                sec.ParentSectionId = structure.ParentSectionId;
+                sec.TemplateSectionId = structure.TemplateSectionId;
+                sec.DisplayOrder = structure.DisplayOrder;
+                sec.NestingLevel = structure.NestingLevel;
+                sec.Classification = structure.Classification;
+                sec.IsArchivedByTemplateSync = structure.IsArchivedByTemplateSync;
+                sec.OutlineRemovalId = structure.OutlineRemovalId;
+                sec.OutlineOverrides = structure.OutlineOverrides;
+                sec.CitationProvenanceJson = structure.CitationProvenanceJson;
+            }
             sec.StructuredContentJson = snap.StructuredContentJson;
             sec.PlainTextSnapshot = snap.PlainTextSnapshot;
             sec.WordCount = snap.WordCount;
@@ -343,6 +355,45 @@ public sealed class DocumentVersionService(
         var restoredCount = 0;
         var unresolvedCount = 0;
         var warnings = new List<string>();
+        if (version.DocumentStateSnapshotJson is { Length: > 0 } stateJson)
+        {
+            var state = JsonSerializer.Deserialize<DocumentState>(stateJson, JsonOpts)
+                ?? throw new InvalidOperationException("The checkpoint document state is invalid.");
+            if (state.Version is not (1 or 2 or 3)) throw new InvalidOperationException("This checkpoint uses an unsupported document-state version.");
+            if (state.ActiveTemplateId.HasValue)
+            {
+                var templates = await db.ResearchTemplates.Where(t => t.WorkspaceId == workspaceId).ToListAsync(cancellationToken).ConfigureAwait(false);
+                var target = templates.FirstOrDefault(t => t.Id == state.ActiveTemplateId);
+                if (target is null) throw new InvalidOperationException("The historical template is unavailable. Restore its retained copy before restoring this checkpoint.");
+                foreach (var template in templates.Where(t => t.Status == SkiliteScholar.Domain.Templates.TemplateStatus.Active))
+                    template.Status = SkiliteScholar.Domain.Templates.TemplateStatus.Draft;
+                await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                target.Status = SkiliteScholar.Domain.Templates.TemplateStatus.Active;
+            }
+            else
+            {
+                var activeTemplates = await db.ResearchTemplates.Where(t => t.WorkspaceId == workspaceId &&
+                    t.Status == SkiliteScholar.Domain.Templates.TemplateStatus.Active).ToListAsync(cancellationToken).ConfigureAwait(false);
+                foreach (var template in activeTemplates) template.Status = SkiliteScholar.Domain.Templates.TemplateStatus.Draft;
+            }
+            if (state.ExportProfile is { } profileSnapshot)
+            {
+                if (profileSnapshot.WorkspaceId != workspaceId)
+                    throw new InvalidOperationException("The checkpoint export profile belongs to another workspace.");
+                var profile = await db.DocumentExportProfiles.FirstOrDefaultAsync(p => p.WorkspaceId == workspaceId, cancellationToken).ConfigureAwait(false);
+                if (profile is null) db.DocumentExportProfiles.Add(profileSnapshot);
+                else { profileSnapshot.Id = profile.Id; db.Entry(profile).CurrentValues.SetValues(profileSnapshot); }
+            }
+            doc.Title = state.Title;
+            doc.Subtitle = state.Subtitle;
+            doc.ActiveTemplateId = state.ActiveTemplateId;
+            doc.ActiveTemplateRevision = state.ActiveTemplateRevision;
+            doc.FormattingJson = state.FormattingJson;
+            doc.CitationStyle = state.CitationStyle;
+            if (state.Version >= 3)
+                await RestoreObjectAnchorsAsync(db, doc, state, existingRefIds, warnings, cancellationToken).ConfigureAwait(false);
+        }
+        else warnings.Add("Legacy checkpoint: hierarchy, active template and formatting were not captured; existing values were retained.");
         foreach (var a in snapAnchors.Where(x => existingSecIds.Contains(x.SectionId)))
         {
             var validRef = a.ReferenceId.HasValue && existingRefIds.Contains(a.ReferenceId.Value);
@@ -378,6 +429,8 @@ public sealed class DocumentVersionService(
         doc.ConcurrencyVersion++;
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await restoreTransaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        memoryCache?.InvalidateWorkspace(workspaceId);
         await citationService.RefreshInlineCitationsAsync(workspaceId, cancellationToken).ConfigureAwait(false);
 
         var restoredVer = await CreateCheckpointAsync(new CreateDocumentVersionRequest(

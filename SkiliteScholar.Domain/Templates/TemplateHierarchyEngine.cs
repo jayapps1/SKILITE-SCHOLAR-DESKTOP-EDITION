@@ -65,6 +65,10 @@ public static partial class TemplateHierarchyEngine
 
         var chapterCounter = 0;
         var appendixCounter = 0;
+        var appendixContainers = sections.Where(s =>
+                s.Classification == SectionClassification.Appendix &&
+                string.Equals(s.Title.Trim().TrimEnd(':'), "Appendices", StringComparison.OrdinalIgnoreCase))
+            .Select(s => s.Id).ToHashSet();
 
         void Walk(Guid parentKey, string parentNumber, int depth)
         {
@@ -83,17 +87,18 @@ public static partial class TemplateHierarchyEngine
                 {
                     number = sec.CustomNumberingPrefix.Trim();
                 }
-                else if (sec.IsNumbered && sec.Classification is not (SectionClassification.PreliminaryPage or SectionClassification.References))
+                else if (sec.IsNumbered && !appendixContainers.Contains(sec.Id) &&
+                         sec.Classification is not (SectionClassification.PreliminaryPage or SectionClassification.References))
                 {
-                    if (depth == 0)
+                    if (depth == 0 || appendixContainers.Contains(parentKey))
                     {
                         if (sec.Classification == SectionClassification.Appendix)
                         {
                             appendixCounter++;
-                            var letter = (char)('A' + Math.Min(appendixCounter - 1, 25));
+                            var letter = GetAlphabeticLabel(appendixCounter);
                             number = $"Appendix {letter}";
                         }
-                        else if (formatting.EnableChapterNumbering)
+                        else if (depth == 0 && formatting.EnableChapterNumbering)
                         {
                             chapterCounter++;
                             number = chapterCounter.ToString();
@@ -108,16 +113,22 @@ public static partial class TemplateHierarchyEngine
                     }
                 }
 
-                var displayTitle = string.IsNullOrEmpty(number) || hasEmbeddedNumber
+                // Imported prefixes are provenance, not permanent numbering. Keep Title unchanged
+                // while displaying the approved current hierarchy after a move or reorder.
+                var titleWithoutNumber = hasEmbeddedNumber
+                    ? LeadingNumberRegex().Replace(sec.Title.Trim(), string.Empty).TrimStart(' ', ':', '.', '-') : sec.Title;
+                if (string.IsNullOrWhiteSpace(titleWithoutNumber)) titleWithoutNumber = sec.Title;
+                var displayTitle = string.IsNullOrEmpty(number)
                     ? sec.Title
                     : (depth == 0 && sec.Classification == SectionClassification.Chapter
-                        ? $"Chapter {number}: {sec.Title}"
-                        : $"{number} {sec.Title}");
+                        ? $"Chapter {number}: {titleWithoutNumber}"
+                        : $"{number} {titleWithoutNumber}");
 
-                result[sec.Id] = new NumberedSectionDisplay(sec.Id, hasEmbeddedNumber ? string.Empty : number, displayTitle, depth);
+                result[sec.Id] = new NumberedSectionDisplay(sec.Id, number, displayTitle, depth);
 
-                var childPrefix = depth == 0 && sec.Classification == SectionClassification.Appendix
-                    ? ((char)('A' + Math.Max(0, appendixCounter - 1))).ToString()
+                var childPrefix = appendixContainers.Contains(sec.Id) ? string.Empty :
+                    sec.Classification == SectionClassification.Appendix
+                    ? GetAlphabeticLabel(Math.Max(1, appendixCounter))
                     : (string.IsNullOrEmpty(number) && depth == 0 && chapterCounter > 0 ? chapterCounter.ToString() : number);
 
                 Walk(sec.Id, childPrefix, depth + 1);
@@ -126,6 +137,29 @@ public static partial class TemplateHierarchyEngine
 
         Walk(Guid.Empty, string.Empty, 0);
         return result;
+    }
+
+    /// <summary>Returns an unbounded spreadsheet-style label (A…Z, AA…AZ, BA…), using a one-based index.</summary>
+    public static string GetAlphabeticLabel(int oneBasedIndex)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(oneBasedIndex, 1);
+        var label = string.Empty;
+        while (oneBasedIndex > 0)
+        {
+            oneBasedIndex--;
+            label = (char)('A' + oneBasedIndex % 26) + label;
+            oneBasedIndex /= 26;
+        }
+
+        return label;
+    }
+
+    /// <summary>Combines canonical numbering with a retained imported title without repeating its obsolete prefix.</summary>
+    public static string FormatSectionHeading(string title, string? displayNumber)
+    {
+        if (string.IsNullOrWhiteSpace(displayNumber)) return title;
+        var unnumbered = LeadingNumberRegex().Replace(title.Trim(), string.Empty).TrimStart(' ', ':', '.', '-');
+        return string.IsNullOrWhiteSpace(unnumbered) ? $"{displayNumber} {title}" : $"{displayNumber} {unnumbered}";
     }
 
     public static SectionClassification InferClassification(string? title)

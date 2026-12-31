@@ -35,7 +35,7 @@ public sealed class CitationFormattingEngine : ICitationFormattingEngine
 
             for (var i = 0; i < ordered.Count; i++)
             {
-                var letter = ((char)('a' + (i % 26))).ToString();
+                var letter = TemplateHierarchyEngine.GetAlphabeticLabel(i + 1).ToLowerInvariant();
                 suffixes[ordered[i].Id] = letter;
             }
         }
@@ -100,9 +100,12 @@ public sealed class CitationFormattingEngine : ICitationFormattingEngine
         }
 
         // Preserve italics on journal/conference container titles (or book/thesis titles when standalone)
+        var italicStandalone = r.SourceType is AcademicSourceType.Book or AcademicSourceType.Thesis or AcademicSourceType.Dissertation ||
+            (style == CitationStyleOption.APA && r.SourceType is AcademicSourceType.TechnicalReport or AcademicSourceType.GovernmentReport or
+                AcademicSourceType.Dataset or AcademicSourceType.SoftwareDocumentation or AcademicSourceType.Standard or AcademicSourceType.Website);
         var italicTarget = !string.IsNullOrWhiteSpace(r.JournalOrConference)
             ? r.JournalOrConference.Trim().TrimEnd(',', '.')
-            : (r.SourceType is AcademicSourceType.Book or AcademicSourceType.Thesis or AcademicSourceType.Dissertation
+            : (italicStandalone
                 ? r.Title.Trim().TrimEnd('.')
                 : null);
 
@@ -730,7 +733,8 @@ public sealed class CitationFormattingEngine : ICitationFormattingEngine
         {
             sb.Append(" [Computer software]");
         }
-        sb.Append('.');
+        if (r.SourceType is not (AcademicSourceType.Thesis or AcademicSourceType.Dissertation) &&
+            sb[^1] is not ('.' or '?' or '!')) sb.Append('.');
 
         if (r.SourceType is AcademicSourceType.Thesis or AcademicSourceType.Dissertation)
         {

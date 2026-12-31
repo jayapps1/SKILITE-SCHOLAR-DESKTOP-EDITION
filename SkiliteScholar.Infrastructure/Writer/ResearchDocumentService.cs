@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using SkiliteScholar.Application.Abstractions.Storage;
@@ -23,14 +23,15 @@ namespace SkiliteScholar.Infrastructure.Writer;
 /// - Safe SavedResearchDraft insertion (append or explicitly confirmed replace, preserving citation provenance).
 /// - Optimistic concurrency and crash recovery snapshots.
 /// </summary>
-public sealed class ResearchDocumentService(
+public sealed partial class ResearchDocumentService(
     IDbContextFactory<ScholarDbContext> dbFactory,
     ICurrentUserContext currentUser,
     IFeatureAccessPolicy featureAccess,
     IResearchTemplateService templateService,
     IWorkspaceStorageService workspaceStorage,
     TimeProvider timeProvider,
-    ILogger<ResearchDocumentService> logger) : IResearchDocumentService, IResearchWriterAiExtensionPoint
+    ILogger<ResearchDocumentService> logger,
+    SkiliteScholar.Application.Abstractions.Caching.IMemoryCacheService? memoryCache = null) : IResearchDocumentService, IResearchWriterAiExtensionPoint
 {
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
     private const long MaxImageBytes = 10 * 1024 * 1024; // 10 MB
@@ -490,13 +491,16 @@ public sealed class ResearchDocumentService(
             .ToDictionary(s => s.TemplateSectionId!.Value);
 
         var activeIds = activeTemplate.Sections.Select(s => s.Id).ToHashSet();
+        var hasPlacementOverrides = doc.Sections.Any(s => ((s.OutlineOverrides ?? 0) & 2) != 0);
         var toAdd = activeTemplate.Sections.Count(ts => !existingByTpl.ContainsKey(ts.Id));
         var toRenameOrReorder = activeTemplate.Sections.Count(ts =>
             existingByTpl.TryGetValue(ts.Id, out var ex) &&
-            (ex.Title != ts.Title || ex.DisplayOrder != ts.DisplayOrder || ex.DisplayNumber != ts.DisplayNumber || ex.IsArchivedByTemplateSync));
+            !ex.OutlineRemovalId.HasValue &&
+            ((((ex.OutlineOverrides ?? 0) & 1) == 0 && ex.Title != ts.Title) ||
+             (((ex.OutlineOverrides ?? 0) & 2) == 0 && (ex.DisplayOrder != ts.DisplayOrder || (!hasPlacementOverrides && ex.DisplayNumber != ts.DisplayNumber))) || ex.IsArchivedByTemplateSync));
 
         var removedWithContent = doc.Sections
-            .Where(s => s.TemplateSectionId.HasValue && !activeIds.Contains(s.TemplateSectionId.Value) && !s.IsArchivedByTemplateSync && s.WordCount > 0)
+            .Where(s => s.TemplateSectionId.HasValue && !activeIds.Contains(s.TemplateSectionId.Value) && !s.IsArchivedByTemplateSync && HasPreservedSectionContent(s))
             .Select(s => s.Title)
             .ToList();
 
@@ -506,16 +510,33 @@ public sealed class ResearchDocumentService(
         return new TemplateSyncPreviewDto(hasChanges, toAdd, toRenameOrReorder, removedWithContent.Count, removedWithContent);
     }
 
-    public async Task<ResearchDocumentDto> SyncWithActiveTemplateAsync(
+    public Task<ResearchDocumentDto> SyncWithActiveTemplateAsync(
         Guid workspaceId, bool confirmArchiveRemovedSections = false, CancellationToken cancellationToken = default)
+        => ApplyTemplateSyncAsync(workspaceId, confirmArchiveRemovedSections, null, cancellationToken);
+
+    public Task<ResearchDocumentDto> ReplaceTemplateAsync(ReplaceDocumentTemplateRequest request, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(request);
+        if (!request.ConfirmReplacement) throw new InvalidOperationException("Review and approve the template replacement before applying it.");
+        return ApplyTemplateSyncAsync(request.WorkspaceId, true, request, cancellationToken);
+    }
+
+    private async Task<ResearchDocumentDto> ApplyTemplateSyncAsync(Guid workspaceId, bool confirmArchiveRemovedSections,
+        ReplaceDocumentTemplateRequest? replacement, CancellationToken cancellationToken)
+    {
+        var owner = currentUser.ResearcherId;
+        var session = currentUser.ActiveSessionId;
         var (workspace, activeTemplate) = await AuthorizeWorkspaceAndLoadActiveTemplateAsync(workspaceId, requireWritable: true, cancellationToken).ConfigureAwait(false);
+        if (replacement is not null)
+            activeTemplate = await templateService.GetByIdAsync(workspaceId, replacement.TargetTemplateId, cancellationToken).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("The target template is unavailable in this workspace.");
         if (activeTemplate is null)
         {
             return await GetOrInitializeForWorkspaceAsync(workspaceId, cancellationToken).ConfigureAwait(false);
         }
 
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         var doc = await db.ResearchDocuments
             .Include(d => d.Sections)
             .FirstOrDefaultAsync(d => d.WorkspaceId == workspaceId, cancellationToken)
@@ -523,60 +544,23 @@ public sealed class ResearchDocumentService(
             ?? throw new InvalidOperationException("Research document not found.");
 
         var utcNow = timeProvider.GetUtcNow().UtcDateTime;
+        var targetEntity = await db.ResearchTemplates.Include(t => t.Sections).FirstAsync(t => t.Id == activeTemplate.Id && t.WorkspaceId == workspaceId, cancellationToken).ConfigureAwait(false);
+        if (replacement is not null && (targetEntity.Revision != replacement.ExpectedTemplateRevision || doc.ConcurrencyVersion != replacement.ExpectedDocumentRevision))
+            throw new DocumentConcurrencyException("The document or target template changed after review. Preview the replacement again.");
+        if (targetEntity.Status == TemplateStatus.Archived)
+            throw new InvalidOperationException("Restore the target template to draft before applying it.");
+        if (replacement?.ApplyTemplateFormatting == true && activeTemplate.Formatting.Requirements.Any(r =>
+                r.Origin == FormattingRequirementOrigin.Ambiguous && !r.ResearcherApproved))
+            throw new InvalidOperationException("Resolve and approve ambiguous formatting requirements in the template editor before applying its formatting. You can replace the outline while keeping current formatting.");
         var ordered = activeTemplate.Sections.OrderBy(s => s.DisplayOrder).ToList();
         var activeIds = ordered.Select(s => s.Id).ToHashSet();
 
-        // 1. Direct match by TemplateSectionId (same template edited in-place).
-        var matchedByNewTplId = new Dictionary<Guid, ResearchDocumentSection>();
-        var usedExistingIds = new HashSet<Guid>();
-        foreach (var ts in ordered)
-        {
-            var direct = doc.Sections.FirstOrDefault(s => s.TemplateSectionId == ts.Id);
-            if (direct is not null)
-            {
-                matchedByNewTplId[ts.Id] = direct;
-                usedExistingIds.Add(direct.Id);
-            }
-        }
-
-        // 2. Safe 1-to-1 semantic section mapping when switching between different institutional templates:
-        //    preserves written manuscript prose, citations, and figures without data loss.
-        var isTemplateSwitch = doc.ActiveTemplateId != activeTemplate.Id;
-        if (isTemplateSwitch)
-        {
-            var unmatchedOldWithContent = doc.Sections
-                .Where(s => !usedExistingIds.Contains(s.Id) && !s.IsArchivedByTemplateSync && s.WordCount > 0)
-                .ToList();
-
-            foreach (var oldSec in unmatchedOldWithContent)
-            {
-                var oldNorm = NormalizeSectionTitleForMapping(oldSec.Title);
-                var candidate = ordered.FirstOrDefault(ts =>
-                    !matchedByNewTplId.ContainsKey(ts.Id) &&
-                    NormalizeSectionTitleForMapping(ts.Title) == oldNorm);
-
-                if (candidate is null && oldSec.Classification is not SectionClassification.Custom and not SectionClassification.Chapter and not SectionClassification.PreliminaryPage)
-                {
-                    var sameClassTargets = ordered
-                        .Where(ts => !matchedByNewTplId.ContainsKey(ts.Id) && ts.Classification == oldSec.Classification)
-                        .ToList();
-                    if (sameClassTargets.Count == 1)
-                    {
-                        candidate = sameClassTargets[0];
-                    }
-                }
-
-                if (candidate is not null)
-                {
-                    matchedByNewTplId[candidate.Id] = oldSec;
-                    usedExistingIds.Add(oldSec.Id);
-                }
-            }
-        }
+        var matchedByNewTplId = BuildTemplateSectionMatches(doc, activeTemplate);
+        var usedExistingIds = matchedByNewTplId.Values.Select(s => s.Id).ToHashSet();
 
         // 3. Require explicit confirmation before archiving any truly unmapped section that contains written prose.
         var removedWithContent = doc.Sections
-            .Where(s => !usedExistingIds.Contains(s.Id) && !s.IsArchivedByTemplateSync && s.WordCount > 0)
+            .Where(s => (replacement is not null || s.TemplateSectionId.HasValue) && !usedExistingIds.Contains(s.Id) && !s.IsArchivedByTemplateSync && HasPreservedSectionContent(s))
             .ToList();
 
         if (removedWithContent.Count > 0 && !confirmArchiveRemovedSections)
@@ -586,6 +570,8 @@ public sealed class ResearchDocumentService(
         }
 
         var idMap = new Dictionary<Guid, Guid>();
+        await DocumentVersionSnapshots.AddProtectedCheckpointAsync(db, doc, "Before template synchronization or replacement",
+            DocumentVersionReason.TemplateSync, utcNow, cancellationToken).ConfigureAwait(false);
         foreach (var ts in ordered)
         {
             idMap[ts.Id] = matchedByNewTplId.TryGetValue(ts.Id, out var ex) ? ex.Id : Guid.NewGuid();
@@ -599,14 +585,21 @@ public sealed class ResearchDocumentService(
             {
                 // Preserve ALL written content, citations, figures, and version history while updating to the new template section!
                 existing.TemplateSectionId = ts.Id;
-                existing.Title = ts.Title;
-                existing.DisplayNumber = ts.DisplayNumber;
+                if (replacement?.ResetResearcherOutline == true) existing.OutlineRemovalId = null;
+                var preserveOverrides = replacement is null && doc.ActiveTemplateId == activeTemplate.Id;
+                if (!preserveOverrides || ((existing.OutlineOverrides ?? 0) & 1) == 0) existing.Title = ts.Title;
                 existing.Classification = ts.Classification;
-                existing.DisplayOrder = ts.DisplayOrder;
-                existing.NestingLevel = ts.NestingLevel;
-                existing.ParentSectionId = mappedParent;
-                existing.IsArchivedByTemplateSync = false;
+                if (!preserveOverrides || ((existing.OutlineOverrides ?? 0) & 2) == 0)
+                {
+                    existing.DisplayNumber = ts.DisplayNumber;
+                    existing.DisplayOrder = ts.DisplayOrder;
+                    existing.NestingLevel = ts.NestingLevel;
+                    existing.ParentSectionId = mappedParent;
+                }
+                if (!preserveOverrides) existing.OutlineOverrides = null;
+                existing.IsArchivedByTemplateSync = existing.OutlineRemovalId.HasValue;
                 existing.UpdatedUtc = utcNow;
+                existing.ConcurrencyVersion++;
             }
             else
             {
@@ -630,23 +623,140 @@ public sealed class ResearchDocumentService(
                     ConcurrencyVersion = 1
                 };
                 db.ResearchDocumentSections.Add(added);
-                doc.Sections.Add(added);
+                // Tracking fix-up may already attach the child to this loaded document.
+                if (!doc.Sections.Any(s => s.Id == added.Id)) doc.Sections.Add(added);
             }
         }
 
         // Archive unmapped sections rather than deleting written content!
-        foreach (var orphan in doc.Sections.Where(s => !usedExistingIds.Contains(s.Id) && (!s.TemplateSectionId.HasValue || !activeIds.Contains(s.TemplateSectionId.Value))))
+        var addedSectionIds = idMap.Values.Where(id => !usedExistingIds.Contains(id)).ToHashSet();
+        foreach (var orphan in doc.Sections.Where(s => !usedExistingIds.Contains(s.Id) && !addedSectionIds.Contains(s.Id) &&
+            (replacement is not null || (s.TemplateSectionId.HasValue && !activeIds.Contains(s.TemplateSectionId.Value)))))
         {
             orphan.IsArchivedByTemplateSync = true;
             orphan.UpdatedUtc = utcNow;
         }
 
+        // Newly introduced template descendants must respect an explicitly removed ancestor too.
+        foreach (var removedRoot in doc.Sections.Where(s => s.OutlineRemovalId.HasValue).ToArray())
+            foreach (var descendant in GetOutlineSubtree(doc.Sections, removedRoot.Id).Where(s => !s.OutlineRemovalId.HasValue))
+            {
+                descendant.OutlineRemovalId = removedRoot.OutlineRemovalId;
+                descendant.IsArchivedByTemplateSync = true;
+            }
+
         doc.ActiveTemplateId = activeTemplate.Id;
         doc.ActiveTemplateRevision = activeTemplate.Revision;
+        ApplyOutlineNumbering(doc, targetEntity);
+        if (replacement?.ApplyTemplateFormatting == true)
+        {
+            var formatting = activeTemplate.Formatting;
+            var oldFormatting = DeserializeFormatting(doc.FormattingJson);
+            doc.FormattingJson = JsonSerializer.Serialize(oldFormatting with { FontFamily = formatting.FontFamily,
+                BodyFontSizePt = formatting.BodyFontSizePt, LineSpacing = formatting.LineSpacing,
+                ParagraphSpacingAfterPt = formatting.ParagraphSpacingAfterPt }, JsonOpts);
+            doc.CitationStyle = formatting.CitationStyle;
+            var profile = await db.DocumentExportProfiles.FirstOrDefaultAsync(p => p.WorkspaceId == workspaceId, cancellationToken).ConfigureAwait(false);
+            if (profile is not null)
+            {
+                profile.FontFamily = formatting.FontFamily;
+                profile.BodyFontSizePt = formatting.BodyFontSizePt;
+                profile.LineSpacing = formatting.LineSpacing;
+                profile.ParagraphSpacingAfterPt = formatting.ParagraphSpacingAfterPt;
+                profile.MarginTopInches = formatting.MarginTopCm / 2.54;
+                profile.MarginBottomInches = formatting.MarginBottomCm / 2.54;
+                profile.MarginLeftInches = formatting.MarginLeftCm / 2.54;
+                profile.MarginRightInches = formatting.MarginRightCm / 2.54;
+                profile.PaperSize = formatting.PageSize == PageSizeOption.A4 ? SkiliteScholar.Domain.Export.PaperSizeKind.A4 : SkiliteScholar.Domain.Export.PaperSizeKind.Letter;
+                profile.Orientation = formatting.PageOrientation == PageOrientationOption.Landscape ? SkiliteScholar.Domain.Export.PageOrientationKind.Landscape : SkiliteScholar.Domain.Export.PageOrientationKind.Portrait;
+                profile.FormattingSource = SkiliteScholar.Domain.Export.FormattingSourceKind.TemplateExtracted;
+                profile.UpdatedUtc = utcNow;
+            }
+        }
         RecalculateDocumentTotals(doc, utcNow);
+        if (replacement is not null)
+        {
+            var priorActive = await db.ResearchTemplates.Where(t => t.WorkspaceId == workspaceId && t.Status == TemplateStatus.Active).ToListAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var template in priorActive) template.Status = TemplateStatus.Draft;
+            // Persist deactivation first inside this transaction so a unique active-template index remains valid.
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            targetEntity.Status = TemplateStatus.Active;
+            targetEntity.ActivatedUtc = utcNow;
+            targetEntity.UpdatedUtc = utcNow;
+            targetEntity.ConcurrencyVersion++;
+        }
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        if (currentUser.ResearcherId != owner || currentUser.ActiveSessionId != session || currentUser.IsLocked)
+            throw new UnauthorizedAccessException("The researcher session changed. Template synchronization was rolled back.");
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        memoryCache?.InvalidateWorkspace(workspaceId);
 
         return MapDocumentDto(doc, workspace.Status == WorkspaceStatus.Archived, hasTemplateUpdate: false);
+    }
+
+    private static Dictionary<Guid, ResearchDocumentSection> BuildTemplateSectionMatches(ResearchDocument doc, ResearchTemplateDto template)
+    {
+        var ordered = template.Sections.OrderBy(s => s.DisplayOrder).ToList();
+        // 1. Direct match by TemplateSectionId (same template edited in-place).
+        var matchedByNewTplId = new Dictionary<Guid, ResearchDocumentSection>();
+        var usedExistingIds = new HashSet<Guid>();
+        foreach (var ts in ordered)
+        {
+            var direct = doc.Sections.FirstOrDefault(s => s.TemplateSectionId == ts.Id);
+            if (direct is not null)
+            {
+                matchedByNewTplId[ts.Id] = direct;
+                usedExistingIds.Add(direct.Id);
+            }
+        }
+
+        // 2. Safe 1-to-1 semantic section mapping when switching between different institutional templates:
+        //    preserves written manuscript prose, citations, and figures without data loss.
+        var isTemplateSwitch = doc.ActiveTemplateId != template.Id;
+        if (isTemplateSwitch)
+        {
+            var unmatchedOldWithContent = doc.Sections
+                .Where(s => !usedExistingIds.Contains(s.Id) && !s.IsArchivedByTemplateSync)
+                .ToList();
+
+            foreach (var oldSec in unmatchedOldWithContent)
+            {
+                var oldNorm = NormalizeSectionTitleForMapping(oldSec.Title);
+                var sameTitleTargets = ordered.Where(ts =>
+                    !matchedByNewTplId.ContainsKey(ts.Id) &&
+                    NormalizeSectionTitleForMapping(ts.Title) == oldNorm).ToArray();
+                var sameTitleSources = unmatchedOldWithContent.Count(s => NormalizeSectionTitleForMapping(s.Title) == oldNorm);
+                var candidate = sameTitleTargets.Length == 1 && sameTitleSources == 1 ? sameTitleTargets[0] : null;
+
+                if (candidate is null && oldSec.Classification is not SectionClassification.Custom and not SectionClassification.Chapter and not SectionClassification.PreliminaryPage)
+                {
+                    var sameClassTargets = ordered
+                        .Where(ts => !matchedByNewTplId.ContainsKey(ts.Id) && ts.Classification == oldSec.Classification)
+                        .ToList();
+                    if (sameClassTargets.Count == 1 && unmatchedOldWithContent.Count(s => s.Classification == oldSec.Classification) == 1)
+                    {
+                        candidate = sameClassTargets[0];
+                    }
+                }
+
+                if (candidate is not null)
+                {
+                    matchedByNewTplId[candidate.Id] = oldSec;
+                    usedExistingIds.Add(oldSec.Id);
+                }
+            }
+        }
+
+        return matchedByNewTplId;
+    }
+
+    private static bool HasPreservedSectionContent(ResearchDocumentSection section)
+    {
+        if (section.WordCount > 0 || !string.IsNullOrWhiteSpace(section.PlainTextSnapshot)) return true;
+        // Non-prose blocks are research content too; malformed retained JSON must never bypass review.
+        try { return DeserializeContent(section.StructuredContentJson).Blocks?.Any(b => b.Image is not null ||
+            b.TableRows is { Count: > 0 } || b.ListItems is { Count: > 0 } || b.Runs?.Any(r => !string.IsNullOrWhiteSpace(r.Text)) == true) == true; }
+        catch (JsonException) { return true; }
     }
 
     private static string NormalizeSectionTitleForMapping(string title)

@@ -352,7 +352,7 @@ public sealed partial class PdfTemplateImporter(
                         normalized.DisplayTitle,
                         normalized.OriginalExtractedText,
                         match.Value.Level,
-                        match.Value.Confidence,
+                        normalized.RequiresReview ? HeadingDetectionConfidence.Low : match.Value.Confidence,
                         match.Value.Source,
                         instruction,
                         normalized.Classification,
@@ -396,7 +396,7 @@ public sealed partial class PdfTemplateImporter(
                 warnings.Add("Substantial body text was detected in this PDF. Only the heading structure (and any instructions you explicitly opt into) will be imported.");
             }
 
-            var detectedCitationStyle = DetectCitationStyle(allLines);
+            var detectedCitationStyle = DetectCitationStyle(allLines, warnings);
             var candidates = BuildHierarchyCandidates(rawDetected);
             var formatting = TemplateFormattingDto.Default with
             {
@@ -406,6 +406,9 @@ public sealed partial class PdfTemplateImporter(
                 PageOrientation = orientation,
                 CitationStyle = detectedCitationStyle
             };
+            formatting = InstitutionalFormattingExtractor.Extract(formatting,
+                allLines.Select(l => (l.Text, $"PDF page {l.PageNumber}")), warnings,
+                new HashSet<string> { nameof(formatting.FontFamily), nameof(formatting.BodyFontSizePt), nameof(formatting.PageSize), nameof(formatting.PageOrientation) });
 
             return new DocxImportPreviewResult(
                 Succeeded: true,
@@ -527,15 +530,24 @@ public sealed partial class PdfTemplateImporter(
         return false;
     }
 
-    private static CitationStyleOption DetectCitationStyle(List<PdfTextLine> allLines)
+    private static CitationStyleOption DetectCitationStyle(List<PdfTextLine> allLines, List<string> warnings)
     {
         var fullText = string.Join(' ', allLines.Select(l => l.Text));
         if (Regex.IsMatch(fullText, @"\bAPA\b|American\s+Psychological\s+Association", RegexOptions.IgnoreCase))
-            return CitationStyleOption.APA;
+        {
+            if (Regex.IsMatch(fullText, @"\bAPA\s*(?:style\s*)?(?:7(?:th)?|seventh)\b|\b(?:7th|seventh)\s+edition\s+(?:of\s+)?APA\b", RegexOptions.IgnoreCase))
+                return CitationStyleOption.APA;
+            warnings.Add("APA is mentioned without an unambiguous supported seventh-edition requirement. Select and approve the required edition; APA 7 was not inferred.");
+            return TemplateFormattingDto.Default.CitationStyle;
+        }
         if (Regex.IsMatch(fullText, @"\bIEEE\b", RegexOptions.IgnoreCase))
             return CitationStyleOption.IEEE;
         if (Regex.IsMatch(fullText, @"\bHarvard\b", RegexOptions.IgnoreCase))
-            return CitationStyleOption.Harvard;
+        {
+            if (Regex.IsMatch(fullText, @"Cite\s+Them\s+Right", RegexOptions.IgnoreCase)) return CitationStyleOption.Harvard;
+            warnings.Add("Harvard is mentioned without a declared variant. Review the institutional guide before choosing the supported Cite Them Right UK variant.");
+            return TemplateFormattingDto.Default.CitationStyle;
+        }
         if (Regex.IsMatch(fullText, @"\bVancouver\b", RegexOptions.IgnoreCase))
             return CitationStyleOption.Vancouver;
         return TemplateFormattingDto.Default.CitationStyle;
@@ -669,7 +681,7 @@ public sealed partial class PdfTemplateImporter(
                 Classification: item.Classification,
                 CandidateInstruction: item.Instruction,
                 IncludeInstruction: !string.IsNullOrWhiteSpace(item.Instruction),
-                IsSelected: true,
+                IsSelected: item.Title != "Section requires review",
                 OriginalExtractedText: item.OriginalText,
                 PreviewNumber: previewNumber));
 

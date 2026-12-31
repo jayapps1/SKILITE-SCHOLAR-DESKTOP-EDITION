@@ -129,6 +129,7 @@ public sealed partial class DocxTemplateImporter(ILogger<DocxTemplateImporter> l
                 }
             }
 
+            SkiliteScholar.Infrastructure.Export.OpenXmlPackageSafety.Validate(archive, cancellationToken);
             if (!hasDocumentXml)
             {
                 return Fail("The archive does not contain a valid Word document body (word/document.xml).");
@@ -201,7 +202,7 @@ public sealed partial class DocxTemplateImporter(ILogger<DocxTemplateImporter> l
                             normalized.DisplayTitle,
                             normalized.OriginalExtractedText,
                             level,
-                            h.Confidence,
+                            normalized.RequiresReview ? HeadingDetectionConfidence.Low : h.Confidence,
                             h.Source,
                             normalized.ExtractedGuidance,
                             normalized.Classification));
@@ -423,7 +424,7 @@ public sealed partial class DocxTemplateImporter(ILogger<DocxTemplateImporter> l
                 Classification: item.Classification,
                 CandidateInstruction: item.Instruction,
                 IncludeInstruction: !string.IsNullOrWhiteSpace(item.Instruction),
-                IsSelected: true,
+                IsSelected: item.Title != "Section requires review",
                 OriginalExtractedText: item.OriginalText,
                 PreviewNumber: previewNumber));
 
@@ -488,7 +489,7 @@ public sealed partial class DocxTemplateImporter(ILogger<DocxTemplateImporter> l
             }
         }
 
-        return fmt with
+        var observed = fmt with
         {
             FontFamily = string.IsNullOrWhiteSpace(font) ? fmt.FontFamily : font.Trim(),
             BodyFontSizePt = Math.Clamp(bodyPt, 8, 24),
@@ -499,6 +500,13 @@ public sealed partial class DocxTemplateImporter(ILogger<DocxTemplateImporter> l
             MarginLeftCm = leftCm,
             MarginRightCm = rightCm
         };
+        var inferred = new HashSet<string>();
+        if (!string.IsNullOrWhiteSpace(font)) inferred.Add(nameof(fmt.FontFamily));
+        if (!string.IsNullOrWhiteSpace(szVal)) inferred.Add(nameof(fmt.BodyFontSizePt));
+        if (sectProps is not null) inferred.UnionWith([nameof(fmt.PageSize), nameof(fmt.PageOrientation),
+            nameof(fmt.MarginTopCm), nameof(fmt.MarginBottomCm), nameof(fmt.MarginLeftCm), nameof(fmt.MarginRightCm)]);
+        return InstitutionalFormattingExtractor.Extract(observed,
+            body.Descendants<Paragraph>().Select((p, i) => (p.InnerText, $"DOCX paragraph {i + 1}")), warnings, inferred);
     }
 
     private static bool TryParseHeadingStyleNumber(string value, out int level)

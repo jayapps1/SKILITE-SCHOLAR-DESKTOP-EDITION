@@ -8,7 +8,7 @@ public static class VisualFigurePreservation
         IReadOnlyList<StructuredBlock> original, IReadOnlyList<StructuredBlock> replacement)
     {
         var figures = original.Select((block, index) => (block, index)).Where(x => x.block.Image is not null).ToArray();
-        var required = StructuredContentTraversal.EnumerateRuns(original).Where(r => r.FigureAnchorId.HasValue).ToArray();
+        var required = StructuredContentTraversal.EnumerateRuns(original).Where(r => r.FigureAnchorId.HasValue || r.TableAnchorId.HasValue).ToArray();
         var replacementRuns = StructuredContentTraversal.EnumerateRuns(replacement).ToArray();
         _ = RestoreReferenceIdentities(required, replacementRuns); // Validate all required occurrences before mapping individual segments.
         // Restore per original run segment so prose/list/table structure is kept intact.
@@ -40,9 +40,9 @@ public static class VisualFigurePreservation
         IReadOnlyList<StructuredInlineRun> replacement, bool requireAll = true)
     {
         var result = replacement.ToList();
-        foreach (var group in original.Where(r => r.FigureAnchorId.HasValue).GroupBy(r => r.Text, StringComparer.Ordinal))
+        foreach (var group in original.Where(r => r.FigureAnchorId.HasValue || r.TableAnchorId.HasValue).GroupBy(r => r.Text, StringComparer.Ordinal))
         {
-            var identities = group.Select(r => r.FigureAnchorId).Distinct().ToArray();
+            var identities = group.Select(r => (r.FigureAnchorId, r.TableAnchorId)).Distinct().ToArray();
             if (identities.Length != 1 || string.IsNullOrWhiteSpace(group.Key)) throw new InvalidOperationException("Figure reference identity is ambiguous. Review the replacement manually.");
             var regex = new System.Text.RegularExpressions.Regex(@"(?<!\w)" + System.Text.RegularExpressions.Regex.Escape(group.Key) + @"(?!\w|\.\d)");
             var count = result.Sum(r => regex.Matches(r.Text).Count);
@@ -54,7 +54,7 @@ public static class VisualFigurePreservation
                 foreach (System.Text.RegularExpressions.Match match in regex.Matches(run.Text))
                 {
                     if (match.Index > start) mapped.Add(run with { Text = run.Text[start..match.Index] });
-                    mapped.Add(run with { Text = match.Value, FigureAnchorId = identities[0] });
+                    mapped.Add(run with { Text = match.Value, FigureAnchorId = identities[0].FigureAnchorId, TableAnchorId = identities[0].TableAnchorId });
                     start = match.Index + match.Length;
                 }
                 if (start < run.Text.Length) mapped.Add(run with { Text = run.Text[start..] });

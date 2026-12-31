@@ -79,6 +79,8 @@ public sealed class EnumDisplayConverter : IValueConverter
     public static string Humanize(object? value)
     {
         if (value is null) return string.Empty;
+        if (value is SkiliteScholar.Domain.Templates.CitationStyleOption citationStyle)
+            return SkiliteScholar.Domain.Templates.CitationStyleCatalog.GetDisplayName(citationStyle);
         var raw = value.ToString() ?? string.Empty;
         if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
 

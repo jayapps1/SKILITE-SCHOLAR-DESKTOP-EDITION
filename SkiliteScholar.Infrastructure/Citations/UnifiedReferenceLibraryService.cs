@@ -640,6 +640,7 @@ public sealed class UnifiedReferenceLibraryService(
                 sb.AppendLine($"  editor = {{{string.Join(" and ", editors.Select(FormatBibPerson))}}},");
             }
             if (r.PublicationYear.HasValue) sb.AppendLine($"  year = {{{r.PublicationYear.Value}}},");
+            if (!string.IsNullOrWhiteSpace(r.PublicationDate)) sb.AppendLine($"  date = {{{EscapeBib(r.PublicationDate)}}},");
             if (!string.IsNullOrWhiteSpace(r.JournalOrConference))
             {
                 var field = r.SourceType is AcademicSourceType.ConferencePaper or AcademicSourceType.BookChapter ? "booktitle" : "journal";
@@ -689,11 +690,14 @@ public sealed class UnifiedReferenceLibraryService(
                 AcademicSourceType.BookChapter => "CHAP",
                 AcademicSourceType.ConferencePaper => "CONF",
                 AcademicSourceType.Thesis or AcademicSourceType.Dissertation => "THES",
-                AcademicSourceType.TechnicalReport or AcademicSourceType.GovernmentReport => "RPRT",
+                AcademicSourceType.TechnicalReport => "RPRT",
+                AcademicSourceType.GovernmentReport => "GOVDOC",
                 AcademicSourceType.Website => "ELEC",
                 AcademicSourceType.Dataset => "DATA",
                 AcademicSourceType.Standard => "STAND",
-                _ => "JOUR"
+                AcademicSourceType.SoftwareDocumentation => "COMP",
+                AcademicSourceType.JournalArticle => "JOUR",
+                _ => "GEN"
             };
 
             sb.AppendLine($"TY  - {ty}");
@@ -701,9 +705,13 @@ public sealed class UnifiedReferenceLibraryService(
             foreach (var a in r.Authors.OrderBy(x => x.DisplayOrder))
             {
                 var tag = a.IsEditor ? "ED" : "AU";
-                sb.AppendLine($"{tag}  - {a.DisplayName}");
+                var author = a.IsOrganization ? a.DisplayName.TrimEnd(',') + "," :
+                    !string.IsNullOrWhiteSpace(a.FamilyName) && !string.IsNullOrWhiteSpace(a.GivenName)
+                        ? $"{a.FamilyName}, {a.GivenName}" : a.DisplayName;
+                sb.AppendLine($"{tag}  - {author}");
             }
             if (r.PublicationYear.HasValue) sb.AppendLine($"PY  - {r.PublicationYear.Value}");
+            if (!string.IsNullOrWhiteSpace(r.PublicationDate)) sb.AppendLine($"DA  - {r.PublicationDate}");
             if (!string.IsNullOrWhiteSpace(r.JournalOrConference))
             {
                 var venueTag = r.SourceType is AcademicSourceType.BookChapter or AcademicSourceType.ConferencePaper ? "T2" : "JO";

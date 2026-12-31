@@ -116,6 +116,25 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
+                        <Expander Header="Review formatting evidence and unresolved requirements" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="Observed sample typography is a suggestion. Defaults are not institutional requirements. Conflicting or unspecified editions need an explicit choice in the formatting editor." TextWrapping="Wrap" Margin="0,6,0,8" />
+                                <ItemsControl ItemsSource="{Binding ImportFormattingRequirements}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Margin="0,0,0,8">
+                                                <TextBlock Text="{Binding Field}" FontWeight="SemiBold" />
+                                                <TextBlock Text="{Binding Value}" TextWrapping="Wrap" />
+                                                <TextBlock Text="{Binding OriginLabel}" TextWrapping="Wrap" />
+                                                <TextBlock Text="{Binding SourceLocation}" FontSize="11" />
+                                                <TextBlock Text="{Binding SourceText}" TextWrapping="Wrap" FontSize="11" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <CheckBox Content="I reviewed the unambiguous formatting suggestions. Unresolved requirements remain pending." IsChecked="{Binding ImportFormattingReviewed}" />
+                            </StackPanel>
+                        </Expander>
 
                         <controls:ResponsiveUniformGrid MinItemWidth="240" MaxColumns="4" Spacing="12" Margin="0,0,0,14">
                             <StackPanel>
@@ -584,6 +603,24 @@
                                 <!-- TAB 3: FORMATTING, REVISIONS & LOCAL CONTEXT PREVIEW -->
                                 <StackPanel Visibility="{Binding IsTabFormatting, Converter={StaticResource BoolToVisibility}}">
                                     <TextBlock Style="{StaticResource Text.Overline}" Text="DOCUMENT FORMATTING OPTIONS" Margin="0,0,0,8" />
+                                    <Expander Header="Formatting provenance and unresolved requirements" Margin="0,0,0,10">
+                                        <StackPanel>
+                                            <ItemsControl ItemsSource="{Binding CurrentFormattingRequirements}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <StackPanel Margin="0,0,0,8">
+                                                            <TextBlock Text="{Binding Field}" FontWeight="SemiBold" />
+                                                            <TextBlock Text="{Binding Value}" TextWrapping="Wrap" />
+                                                            <TextBlock Text="{Binding OriginLabel}" TextWrapping="Wrap" />
+                                                            <TextBlock Text="{Binding SourceLocation}" FontSize="11" />
+                                                            <TextBlock Text="{Binding SourceText}" TextWrapping="Wrap" FontSize="11" />
+                                                        </StackPanel>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <CheckBox Content="Use the values currently shown below as my approved choices, including unresolved requirements, when I save." IsChecked="{Binding ApproveCurrentFormattingRequirements}" IsEnabled="{Binding IsEditable}" />
+                                        </StackPanel>
+                                    </Expander>
                                     <controls:ResponsiveUniformGrid MinItemWidth="180" MaxColumns="3" Spacing="10" Margin="0,0,0,12">
                                         <StackPanel>
                                             <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Font family" />
@@ -619,7 +656,7 @@
                                         </StackPanel>
                                         <StackPanel>
                                             <TextBlock Style="{StaticResource Text.FieldLabel}" Text="Citation style" />
-                                            <ComboBox ItemsSource="{Binding CitationStyleOptions}" SelectedItem="{Binding CitationStyle}" IsEnabled="{Binding IsEditable}" />
+                                            <ComboBox ItemsSource="{Binding CitationStyleOptions}" ItemTemplate="{StaticResource EnumDisplayItemTemplate}" SelectedItem="{Binding CitationStyle}" IsEnabled="{Binding IsEditable}" />
                                         </StackPanel>
                                     </controls:ResponsiveUniformGrid>
 

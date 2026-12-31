@@ -14,7 +14,8 @@ public static partial class TemplateHeadingNormalizer
         string OriginalExtractedText,
         string? ExtractedGuidance,
         string? OriginalMarker,
-        SectionClassification Classification);
+        SectionClassification Classification,
+        bool RequiresReview = false);
 
     // Matches inline lettered markers appearing mid-line after sentence punctuation or whitespace:
     // e.g. "(a) Background (overview). (b) Problem Statement (describe gap)"
@@ -155,7 +156,8 @@ public static partial class TemplateHeadingNormalizer
 
         candidateTitle = CanonicalizeShortAcademicHeading(candidateTitle);
         var classification = TemplateHierarchyEngine.InferClassification(candidateTitle);
-        if (classification == SectionClassification.Custom && !string.IsNullOrWhiteSpace(guidance))
+        var requiresReview = candidateTitle == "Section requires review";
+        if (!requiresReview && classification == SectionClassification.Custom && !string.IsNullOrWhiteSpace(guidance))
         {
             classification = TemplateHierarchyEngine.InferClassification(guidance);
         }
@@ -165,7 +167,7 @@ public static partial class TemplateHeadingNormalizer
             OriginalExtractedText: original,
             ExtractedGuidance: string.IsNullOrWhiteSpace(guidance) ? null : guidance.Trim(),
             OriginalMarker: marker,
-            Classification: classification);
+            Classification: classification, RequiresReview: requiresReview);
     }
 
     public static bool TryExtractLetterIndex(string? marker, out int zeroBasedIndex)
@@ -196,6 +198,12 @@ public static partial class TemplateHeadingNormalizer
         var lower = text.ToLowerInvariant();
         if (lower.Contains("background") || lower.Contains("overview of the topic") || lower.Contains("community in which"))
             return "Background of the Study";
+        // A literature/methodology instruction can mention gaps or challenges without being
+        // the problem-statement section. Prefer its explicit academic context to generic words.
+        if (lower.Contains("literature") || lower.Contains("related work") || lower.Contains("theoretical framework"))
+            return "Literature Review";
+        if (lower.Contains("methodology") || lower.Contains("research design") || lower.Contains("data collection"))
+            return "Research Methodology";
         if (lower.Contains("problem") || lower.Contains("gap") || lower.Contains("challenges"))
             return "Statement of the Problem";
         if (lower.Contains("research question"))
@@ -214,10 +222,6 @@ public static partial class TemplateHeadingNormalizer
             return "Scope of the Study";
         if (lower.Contains("organisation") || lower.Contains("organization") || lower.Contains("structure of the report"))
             return "Organisation of the Study";
-        if (lower.Contains("literature") || lower.Contains("related work") || lower.Contains("theoretical framework"))
-            return "Literature Review";
-        if (lower.Contains("methodology") || lower.Contains("research design") || lower.Contains("data collection"))
-            return "Research Methodology";
         if (lower.Contains("architecture") || lower.Contains("system design"))
             return "System Design and Architecture";
         if (lower.Contains("database") || lower.Contains("schema") || lower.Contains("erd"))
@@ -233,8 +237,7 @@ public static partial class TemplateHeadingNormalizer
         if (lower.Contains("conclusion"))
             return "Conclusion";
 
-        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(6);
-        return string.Join(' ', words).TrimEnd('.', ',', ';', ':');
+        return "Section requires review";
     }
 
     private static string CanonicalizeShortAcademicHeading(string title)

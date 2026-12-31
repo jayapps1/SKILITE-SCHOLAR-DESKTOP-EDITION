@@ -8,6 +8,12 @@ using SkiliteScholar.Domain.Templates;
 
 namespace SkiliteScholar.Application.Export;
 
+/// <summary>Optional aggregate timing observer. Receives phase names and durations only, never manuscript or source data.</summary>
+public interface ICompilationTimingObserver
+{
+    void Record(string phase, TimeSpan elapsed);
+}
+
 public sealed record AbbreviationEntryDto(string Acronym, string FullForm);
 
 public sealed record InstitutionalFormattingPresetDto(
@@ -184,7 +190,27 @@ public sealed record CompiledPageBlock(
     CompiledFigureItem? Figure = null,
     CompiledTableItem? Table = null,
     int TableStartRowIndex = 0,
-    int TableRowCount = 0);
+    int TableRowCount = 0,
+    CompiledTablePageLayout? TableLayout = null,
+    IReadOnlyList<CompiledTextLine>? TextLines = null);
+
+/// <summary>One measured rich-text line. Rendering consumes this layout without repaginating or clipping its runs.</summary>
+public sealed record CompiledTextLine(IReadOnlyList<StructuredInlineRun> Runs, double HeightPt, double LeftIndentPt);
+
+/// <summary>Measured, immutable table fragments shared by pagination, preview and PDF drawing.
+/// A logical row can continue on another page without changing the canonical table data.</summary>
+public sealed record CompiledTablePageLayout(
+    IReadOnlyList<double> ColumnWidthsPt,
+    IReadOnlyList<IReadOnlyList<string>> HeaderLines,
+    IReadOnlyList<CompiledTableRowFragment> Rows,
+    IReadOnlyList<bool> NumericColumns,
+    bool IsFinalSlice = true);
+
+public sealed record CompiledTableRowFragment(
+    int SourceRowIndex,
+    int StartLine,
+    int LineCount,
+    IReadOnlyList<IReadOnlyList<string>> CellLines);
 
 public sealed record CompiledDocumentPage(
     int PhysicalPageIndex, // 1-based physical page index

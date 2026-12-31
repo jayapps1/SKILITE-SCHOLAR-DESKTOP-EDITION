@@ -63,6 +63,8 @@ public sealed class ResearchDocumentVersion
     public string ContentSnapshotJson { get; set; } = "{}";
     public string PlainTextSnapshot { get; set; } = string.Empty;
     public string CitationAnchorsSnapshotJson { get; set; } = "[]";
+    /// <summary>Optional versioned document/template state; null on legacy content-only checkpoints.</summary>
+    public string? DocumentStateSnapshotJson { get; set; }
 
     public DateTime CreatedUtc { get; set; }
 }

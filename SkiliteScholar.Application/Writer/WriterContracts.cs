@@ -51,7 +51,8 @@ public sealed record StructuredInlineRun(
     bool Superscript = false,
     bool Subscript = false,
     string? ImportedCitationBookmark = null,
-    Guid? FigureAnchorId = null);
+    Guid? FigureAnchorId = null,
+    Guid? TableAnchorId = null);
 
 public sealed record StructuredTableRow(
     IReadOnlyList<string> Cells,
@@ -153,7 +154,7 @@ public sealed record ResearchDocumentSectionSummaryDto(
     bool IsAiGenerationEnabled = true,
     int AggregatedDescendantWordCount = 0)
 {
-    public string DisplayHeading => string.IsNullOrWhiteSpace(DisplayNumber) ? Title : $"{DisplayNumber} {Title}";
+    public string DisplayHeading => TemplateHierarchyEngine.FormatSectionHeading(Title, DisplayNumber);
     public int TotalChapterWordCount => WordCount + AggregatedDescendantWordCount;
 }
 
@@ -299,6 +300,14 @@ public sealed record ConvertInternalHeadingResultDto(
 
 public interface IResearchDocumentService
 {
+    Task<OutlineChangeImpactDto> PreviewOutlineRemovalAsync(Guid workspaceId, Guid sectionId, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("Outline editing is unavailable in this implementation.");
+    Task<ResearchDocumentDto> EditOutlineAsync(EditDocumentOutlineRequest request, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("Outline editing is unavailable in this implementation.");
+    Task<TemplateReplacementPreview> PreviewTemplateReplacementAsync(Guid workspaceId, Guid targetTemplateId, bool resetResearcherOutline = false, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("Template replacement is unavailable in this implementation.");
+    Task<ResearchDocumentDto> ReplaceTemplateAsync(ReplaceDocumentTemplateRequest request, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("Template replacement is unavailable in this implementation.");
     Task<ResearchDocumentDto> GetOrInitializeForWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default);
     Task<ResearchDocumentSectionDetailDto?> GetSectionAsync(Guid workspaceId, Guid sectionId, CancellationToken cancellationToken = default);
     Task<SaveSectionResult> SaveSectionContentAsync(SaveSectionContentRequest request, CancellationToken cancellationToken = default);

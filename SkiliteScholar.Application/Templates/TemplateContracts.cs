@@ -4,6 +4,21 @@ using SkiliteScholar.Domain.Templates;
 
 namespace SkiliteScholar.Application.Templates;
 
+public enum FormattingRequirementOrigin { ApplicationDefault, InferredFromLayout, ExplicitInstruction, Ambiguous, ResearcherEdited }
+public sealed record FormattingRequirementDto(string Field, string Value, FormattingRequirementOrigin Origin,
+    string SourceLocation, string SourceText, bool ResearcherApproved = false)
+{
+    public string OriginLabel => Origin switch
+    {
+        FormattingRequirementOrigin.ApplicationDefault => "Application default; no institutional instruction extracted",
+        FormattingRequirementOrigin.InferredFromLayout => "Observed layout; requires researcher review",
+        FormattingRequirementOrigin.ExplicitInstruction => "Explicit source instruction",
+        FormattingRequirementOrigin.Ambiguous => "Conflicting or unspecified requirement; choose a value",
+        FormattingRequirementOrigin.ResearcherEdited => "Researcher-selected formatting",
+        _ => "Requires review"
+    };
+}
+
 public sealed class TemplateConcurrencyException(string message) : Exception(message);
 
 public sealed record TemplateFormattingDto(
@@ -27,6 +42,7 @@ public sealed record TemplateFormattingDto(
     bool NumberFiguresByChapter,
     bool NumberTablesByChapter)
 {
+    public IReadOnlyList<FormattingRequirementDto> Requirements { get; init; } = [];
     public static TemplateFormattingDto Default { get; } = new(
         "Times New Roman", 12, 14, 13, 12, 1.5, 6,
         TextAlignmentOption.Justified, PageSizeOption.A4, PageOrientationOption.Portrait,

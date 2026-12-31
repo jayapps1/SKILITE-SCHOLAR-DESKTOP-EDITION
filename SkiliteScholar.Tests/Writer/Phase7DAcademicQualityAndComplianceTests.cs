@@ -31,7 +31,7 @@ namespace SkiliteScholar.Tests.Writer;
 /// institutional template compliance &amp; submission preflight, and controlled synthetic Proposal +
 /// Completed Research Report DOCX/PDF exports.
 /// </summary>
-public sealed class Phase7DAcademicQualityAndComplianceTests
+public sealed partial class Phase7DAcademicQualityAndComplianceTests
 {
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 

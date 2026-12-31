@@ -15,6 +15,7 @@ namespace SkiliteScholar.Desktop.ViewModels.Pages;
 public sealed partial class ResearchWriterViewModel
 {
     public event EventHandler<IReadOnlyDictionary<Guid, string>>? RefreshLiveFigureReferencesRequested;
+    public event EventHandler<IReadOnlyDictionary<Guid, string>>? RefreshLiveTableReferencesRequested;
     public ObservableCollection<DiagramArtifactDto> WorkspaceDiagrams { get; } = [];
     public ObservableCollection<DocumentFigureAnchorDto> SectionFigures { get; } = [];
     public ObservableCollection<DocumentTableAnchorDto> DocumentTables { get; } = [];
@@ -64,6 +65,7 @@ public sealed partial class ResearchWriterViewModel
                 if (!VisualScopeCurrent(scope)) return;
                 DocumentTables.Clear();
                 foreach (var t in tables) DocumentTables.Add(t);
+                RefreshLiveTableReferencesRequested?.Invoke(this, tables.ToDictionary(t => t.Id, t => t.FormattedLabel));
                 ListOfTablesPreviewText = tables.Count == 0
                     ? "No academic tables inserted yet."
                     : string.Join("\n", tables.Select(t => $"{t.FormattedLabel}: {t.Caption} ({t.SectionTitle}){(t.IsOutdated ? " [Update Available]" : string.Empty)}"));

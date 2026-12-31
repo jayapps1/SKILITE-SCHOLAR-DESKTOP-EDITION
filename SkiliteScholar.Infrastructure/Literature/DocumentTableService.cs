@@ -618,7 +618,9 @@ public sealed partial class DocumentTableService(
         {
             blocks.Add(new StructuredBlock(
                 "paragraph", "Justify", 1.5, 6.0, 0.0,
-                Runs: [new StructuredInlineRun($"As summarized in {formattedLabel}, the reviewed studies and technical criteria are organized below.")]));
+                Runs: [new StructuredInlineRun("As summarized in "),
+                    new StructuredInlineRun(formattedLabel, TableAnchorId: tableAnchorId),
+                    new StructuredInlineRun(", the reviewed studies and technical criteria are organized below.")]));
         }
 
         var structuredRows = new List<StructuredTableRow> { new(headers) };

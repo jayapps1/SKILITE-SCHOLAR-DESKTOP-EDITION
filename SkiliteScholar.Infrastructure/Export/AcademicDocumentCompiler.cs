@@ -32,7 +32,8 @@ public sealed partial class AcademicDocumentCompiler(
     IManuscriptReviewService manuscriptReview,
     TimeProvider timeProvider,
     SkiliteScholar.Application.Sources.IBibliographicIdentityService? identityService = null,
-    SkiliteScholar.Application.Abstractions.Caching.IMemoryCacheService? memoryCache = null) : IAcademicDocumentCompiler
+    SkiliteScholar.Application.Abstractions.Caching.IMemoryCacheService? memoryCache = null,
+    ICompilationTimingObserver? timingObserver = null) : IAcademicDocumentCompiler
 {
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
 
@@ -45,8 +46,16 @@ public sealed partial class AcademicDocumentCompiler(
     {
         ArgumentNullException.ThrowIfNull(request);
         ct.ThrowIfCancellationRequested();
+        var phaseStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+        void RecordPhase(string phase)
+        {
+            if (timingObserver is null) return;
+            timingObserver.Record(phase, System.Diagnostics.Stopwatch.GetElapsedTime(phaseStarted));
+            phaseStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+        }
 
         await AuthorizeWorkspaceAsync(request.WorkspaceId, ct).ConfigureAwait(false);
+        RecordPhase("authorization");
         await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
 
         var ws = await db.Workspaces.AsNoTracking()
@@ -142,6 +151,7 @@ public sealed partial class AcademicDocumentCompiler(
         scopedSectionIds = scopedSections.Select(s => s.Id).ToHashSet();
 
         // Load figures & tables scoped to exported sections
+        RecordPhase("load_document_profile_template_and_scope");
         var lofReport = await figureService.BuildListOfFiguresAsync(request.WorkspaceId, request.FigureNumberingMode, ct).ConfigureAwait(false);
         var allTables = await tableService.GetDocumentTablesAsync(request.WorkspaceId, doc.Id, request.TableNumberingMode, ct).ConfigureAwait(false);
 
@@ -185,6 +195,7 @@ public sealed partial class AcademicDocumentCompiler(
             .ToList();
 
         // Compile citations & bibliography strictly for the exported scope
+        RecordPhase("load_assets_and_references");
         var allDocAnchors = await db.DocumentCitationAnchors
             .AsNoTracking()
             .Where(a => a.WorkspaceId == request.WorkspaceId && a.ResearchDocumentId == doc.Id)
@@ -335,7 +346,7 @@ public sealed partial class AcademicDocumentCompiler(
         foreach (var sec in scopedSections)
         {
             var blocks = rawBlocksBySectionId[sec.Id];
-            blocks = FigureCrossReferences.Resolve(blocks, lofReport.Entries.ToDictionary(f => f.Id, f => f.FigureNumberLabel)).ToList();
+            blocks = FigureCrossReferences.Resolve(blocks, lofReport.Entries.ToDictionary(f => f.Id, f => f.FigureNumberLabel), completeTableLabels).ToList();
             blocks = ManuscriptSanitizationAndCitationResolver.StripDuplicateLeadingHeading(blocks, sec.DisplayNumber, sec.Title).ToList();
             blocks = ManuscriptSanitizationAndCitationResolver.GroupConsecutiveListBlocks(blocks).ToList();
             var rewrittenBlocks = RewriteBlocksForCitationStyle(blocks, anchorById, anchorsByGroupKey, refById, activeNumberMap, yearSuffixMap, effectiveStyle);
@@ -357,7 +368,7 @@ public sealed partial class AcademicDocumentCompiler(
                 }
             }
             var plain = string.Join("\n\n", plainParts);
-            var fullHeading = string.IsNullOrWhiteSpace(sec.DisplayNumber) ? sec.Title : $"{sec.DisplayNumber} {sec.Title}";
+            var fullHeading = TemplateHierarchyEngine.FormatSectionHeading(sec.Title, sec.DisplayNumber);
 
             compiledSections.Add(new CompiledSectionItem(
                 sec.Id,
@@ -374,6 +385,7 @@ public sealed partial class AcademicDocumentCompiler(
         }
 
         // Pre-Export Validation (integrates ManuscriptReviewService + institutional template compliance + decision governance + hierarchy integrity)
+        RecordPhase("format_citations_and_sections");
         var validation = await BuildValidationReportAsync(
             request, profile, doc.Title, activeTemplate, starter, includeCover, includeRefs, includeWatermark, allActiveSections, compiledSections, scopedFigures, scopedTables, scopedAnchors, bibliography, refById, ct)
             .ConfigureAwait(false);
@@ -385,9 +397,11 @@ public sealed partial class AcademicDocumentCompiler(
             { Issues = validation.Issues.Concat(explanationWarnings).ToArray(), WarningCount = validation.WarningCount + explanationWarnings.Length };
 
         // Deterministic Two-Pass Academic Pagination
+        RecordPhase("readiness_validation");
         var (pages, tocEntries, finalFigures, finalTables, finalSections) = PaginateDocument(
             profile, request, includeCover, includeToc, includeLof, includeLot, includeRefs, includeWatermark,
             compiledSections, scopedFigures, scopedTables, bibliography, completeTableLabels);
+        RecordPhase("pagination");
 
         var docRevision = Math.Max(1, doc.Sections.Sum(s => s.ConcurrencyVersion));
 
@@ -433,7 +447,7 @@ public sealed partial class AcademicDocumentCompiler(
             {
                 CollectDescendants(allSections, root.Id, list);
             }
-            var label = string.IsNullOrWhiteSpace(root.DisplayNumber) ? root.Title : $"{root.DisplayNumber} {root.Title}";
+            var label = TemplateHierarchyEngine.FormatSectionHeading(root.Title, root.DisplayNumber);
             return (DocumentHierarchyHelper.OrderHierarchically(list), $"Section: {label}");
         }
 
@@ -443,7 +457,7 @@ public sealed partial class AcademicDocumentCompiler(
                 ?? throw new InvalidOperationException("Selected export chapter was not found.");
             var list = new List<ResearchDocumentSection> { root };
             CollectDescendants(allSections, root.Id, list);
-            var label = string.IsNullOrWhiteSpace(root.DisplayNumber) ? root.Title : $"{root.DisplayNumber} {root.Title}";
+            var label = TemplateHierarchyEngine.FormatSectionHeading(root.Title, root.DisplayNumber);
             return (DocumentHierarchyHelper.OrderHierarchically(list), $"Chapter: {label}");
         }
 
@@ -932,6 +946,12 @@ public sealed partial class AcademicDocumentCompiler(
         var (pageW, pageH) = GetPageDimensionsPt(profile.PaperSize, profile.Orientation == PageOrientationKind.Landscape);
         var usableH = pageH - (profile.MarginTopInches + profile.MarginBottomInches) * 72.0 - 48.0; // reserve header/footer
         var usableW = pageW - (profile.MarginLeftInches + profile.MarginRightInches) * 72.0;
+        var tableFonts = PdfSystemFontResolver.TryResolve(AcademicFontNormalizer.Normalize(profile.FontFamily));
+        double MeasureTableText(string text, string fontKey, double size)
+        {
+            if (tableFonts is null) return text.Length * size * (fontKey == "/F2" ? 0.58 : 0.48);
+            return (fontKey == "/F2" ? tableFonts.Bold : fontKey == "/F3" ? tableFonts.Italic : tableFonts.Regular).MeasureWidthPt(text, size);
+        }
 
         // Pass 1: Build preliminary pages (with placeholder TOC/LOF/LOT) + main pages to discover exact page numbers
         var prelimPages = new List<CompiledDocumentPage>();
@@ -997,7 +1017,7 @@ public sealed partial class AcademicDocumentCompiler(
                 "List of Figures", profile.HeaderText, profile.FooterText, includeWatermark, []));
         }
 
-        if (includeLot && tables.Count > 0)
+        if (includeLot && (tables.Count > 0 || sections.Any(s => s.Blocks.Any(b => b.BlockType == "table" && b.TableRows is { Count: > 0 }))))
         {
             lotPageIndexInPrelim = prelimPages.Count;
             prelimPages.Add(new CompiledDocumentPage(
@@ -1030,6 +1050,32 @@ public sealed partial class AcademicDocumentCompiler(
         }
 
         var updatedSections = new List<CompiledSectionItem>();
+        void PaginateRichText(string kind, IReadOnlyList<StructuredInlineRun> runs, double size, double spacing,
+            double after, string alignment, double firstIndent = 0, double continuationIndent = 0)
+        {
+            var lines = AcademicRichTextLayout.Wrap(runs, usableW, size, spacing, MeasureTableText, firstIndent, continuationIndent);
+            var pageLines = new List<CompiledTextLine>();
+            void AddFragment(bool last)
+            {
+                if (pageLines.Count == 0) return;
+                curBlocks.Add(new(kind, string.Join("\n", pageLines.Select(l => string.Concat(l.Runs.Select(r => r.Text)))),
+                    Alignment: alignment, FontSizePt: size, SpaceAfterPt: last ? after : 0, TextLines: pageLines.ToArray()));
+                pageLines.Clear();
+            }
+            foreach (var line in lines)
+            {
+                if (line.HeightPt > usableH) throw new InvalidOperationException("A text line is taller than the printable page. Review the selected typography.");
+                if (curY + line.HeightPt + after > usableH && (curBlocks.Count > 0 || pageLines.Count > 0))
+                {
+                    AddFragment(false);
+                    FlushMainPage();
+                }
+                pageLines.Add(line);
+                curY += line.HeightPt;
+            }
+            AddFragment(true);
+            curY += after;
+        }
         var updatedFigures = new List<CompiledFigureItem>();
         var updatedTables = new List<CompiledTableItem>();
 
@@ -1050,6 +1096,9 @@ public sealed partial class AcademicDocumentCompiler(
 
             // Keep heading with at least 48pt of following content
             var headingH = sec.NestingLevel == 0 ? 34.0 : 24.0;
+            var measuredHeadingFont = sec.NestingLevel switch { 0 => profile.BodyFontSizePt + 3, 1 => profile.BodyFontSizePt + 1.5, _ => profile.BodyFontSizePt + 0.5 };
+            headingH = Math.Max(headingH, AcademicPdfExporter.WrapCellText(sec.FullHeading, usableW,
+                measuredHeadingFont, "/F2", MeasureTableText).Count * measuredHeadingFont * 1.25 + 8);
             if (curY + headingH + 48.0 > usableH && curBlocks.Count > 0)
             {
                 FlushMainPage();
@@ -1105,75 +1154,64 @@ public sealed partial class AcademicDocumentCompiler(
 
                 var effectiveW = tbl.IsLandscapeRecommended ? (pageH - (profile.MarginLeftInches + profile.MarginRightInches) * 72.0) : usableW;
                 var effectiveH = tbl.IsLandscapeRecommended ? (pageW - (profile.MarginTopInches + profile.MarginBottomInches) * 72.0 - 48.0) : usableH;
-                var colCount = Math.Max(1, tbl.Headers.Count);
-                var colW = Math.Max(40.0, effectiveW / colCount);
-                const double cellFontPt = 8.5;
-                const double cellLineH = 11.5;
-                var headerMaxLines = tbl.Headers.Count == 0 ? 1 : tbl.Headers.Max(h => EstimateTableCellLines(h, colW - 8.0, cellFontPt));
-                var headerHeightPt = Math.Max(22.0, headerMaxLines * cellLineH + 8.0);
+                var widths = AcademicTableLayout.ColumnWidths(tbl, effectiveW);
+                var numericColumns = AcademicTableLayout.NumericColumns(tbl);
+                var headerLines = AcademicTableLayout.WrapCells(tbl.Headers, widths, true, MeasureTableText);
+                var headerHeightPt = AcademicTableLayout.Height(headerLines.Max(h => h.Count), header: true);
                 var hasCaption = !string.IsNullOrWhiteSpace(tbl.FormattedLabel) || !string.IsNullOrWhiteSpace(tbl.Caption);
-                var captionAllowance = hasCaption ? 22.0 : 4.0;
-
-                // Precompute per-row heights matching PDF multi-line cell wrapping
-                var rowHeights = new List<double>(Math.Max(1, tbl.Rows.Count));
-                if (tbl.Rows.Count == 0)
-                {
-                    rowHeights.Add(20.0);
-                }
-                else
-                {
-                    foreach (var row in tbl.Rows)
-                    {
-                        var maxLines = 1;
-                        for (var c = 0; c < colCount; c++)
-                        {
-                            var val = c < row.Count ? row[c] : string.Empty;
-                            var lines = EstimateTableCellLines(val, colW - 8.0, cellFontPt);
-                            if (lines > maxLines) maxLines = lines;
-                        }
-                        // Cap single-row height at 85% of page height to prevent infinite pagination loops
-                        var h = Math.Min(effectiveH * 0.85, Math.Max(20.0, maxLines * cellLineH + 8.0));
-                        rowHeights.Add(h);
-                    }
-                }
-
-                var totalRows = rowHeights.Count;
+                var captionText = $"{tbl.FormattedLabel} (continued): {tbl.Caption}";
+                var captionAllowance = hasCaption
+                    ? AcademicPdfExporter.WrapCellText(captionText, effectiveW, profile.BodyFontSizePt - 1,
+                        "/F2", MeasureTableText).Count * (profile.BodyFontSizePt - 1) * 1.2 + 4 : 0;
+                var wrappedRows = tbl.Rows.Select(r => AcademicTableLayout.WrapCells(r, widths, false, MeasureTableText)).ToArray();
+                var totalRows = wrappedRows.Length;
                 var rowCursor = 0;
+                var lineCursor = 0;
 
-                while (rowCursor < totalRows)
+                // Empty tables still display their headers. Oversized rows are split by measured
+                // line ranges and their remaining lines stay in this same logical row on the next page.
+                do
                 {
                     var available = effectiveH - curY - headerHeightPt - captionAllowance - 12.0;
-                    if (available < rowHeights[rowCursor] && curBlocks.Count > 0)
+                    var nextRowHeight = rowCursor < totalRows
+                        ? AcademicTableLayout.Height(wrappedRows[rowCursor].Max(c => c.Count) - lineCursor) : 0;
+                    if (available < Math.Min(nextRowHeight, effectiveH - headerHeightPt - captionAllowance - 12) && curBlocks.Count > 0)
                     {
                         FlushMainPage(tbl.IsLandscapeRecommended);
                         available = effectiveH - headerHeightPt - captionAllowance - 12.0;
                     }
+                    if (available < AcademicTableLayout.Height(1))
+                        throw new InvalidOperationException("Table headers or caption leave no room for a readable table row. Shorten them or adjust the page layout.");
 
-                    // Greedily pack as many complete rows as fit in the remaining vertical budget (always at least 1 row)
-                    var rowsThatFit = 0;
+                    var firstRow = rowCursor;
+                    var fragments = new List<CompiledTableRowFragment>();
                     var consumedRowsH = 0.0;
-                    while (rowCursor + rowsThatFit < totalRows)
+                    while (rowCursor < totalRows)
                     {
-                        var nextH = rowHeights[rowCursor + rowsThatFit];
-                        if (rowsThatFit > 0 && consumedRowsH + nextH > available)
-                        {
-                            break;
-                        }
-                        consumedRowsH += nextH;
-                        rowsThatFit++;
+                        var row = wrappedRows[rowCursor];
+                        var remaining = row.Max(c => c.Count) - lineCursor;
+                        var fitLines = (int)Math.Floor((available - consumedRowsH - 8) / AcademicTableLayout.LineHeightPt);
+                        if (fitLines < 1 || (fragments.Count > 0 && AcademicTableLayout.Height(remaining) > available - consumedRowsH)) break;
+                        var take = Math.Min(remaining, fitLines);
+                        fragments.Add(new CompiledTableRowFragment(rowCursor, lineCursor, take,
+                            row.Select(c => (IReadOnlyList<string>)c.Skip(lineCursor).Take(take).ToArray()).ToArray()));
+                        consumedRowsH += AcademicTableLayout.Height(take);
+                        lineCursor += take;
+                        if (lineCursor < row.Max(c => c.Count)) break;
+                        rowCursor++;
+                        lineCursor = 0;
                     }
-                    rowsThatFit = Math.Max(1, rowsThatFit);
 
                     string captionPrefix;
                     if (!string.IsNullOrWhiteSpace(tbl.FormattedLabel))
                     {
-                        captionPrefix = rowCursor == 0
+                        captionPrefix = firstRow == 0 && fragments.FirstOrDefault()?.StartLine is not > 0
                             ? $"{tbl.FormattedLabel}: {tbl.Caption}".TrimEnd(':', ' ')
                             : $"{tbl.FormattedLabel} (continued): {tbl.Caption}".TrimEnd(':', ' ');
                     }
                     else if (!string.IsNullOrWhiteSpace(tbl.Caption))
                     {
-                        captionPrefix = rowCursor == 0 ? tbl.Caption : $"{tbl.Caption} (continued)";
+                        captionPrefix = firstRow == 0 && fragments.FirstOrDefault()?.StartLine is not > 0 ? tbl.Caption : $"{tbl.Caption} (continued)";
                     }
                     else
                     {
@@ -1182,15 +1220,15 @@ public sealed partial class AcademicDocumentCompiler(
 
                     curBlocks.Add(new CompiledPageBlock(
                         "table", captionPrefix, Bold: true, FontSizePt: profile.BodyFontSizePt - 1.0, SpaceAfterPt: 10.0,
-                        Table: placedTbl, TableStartRowIndex: rowCursor, TableRowCount: rowsThatFit));
+                        Table: placedTbl, TableStartRowIndex: firstRow, TableRowCount: fragments.Count,
+                        TableLayout: new CompiledTablePageLayout(widths, headerLines, fragments, numericColumns, rowCursor >= totalRows)));
                     curY += captionAllowance + headerHeightPt + consumedRowsH + 10.0;
-                    rowCursor += rowsThatFit;
 
                     if (rowCursor < totalRows)
                     {
                         FlushMainPage(tbl.IsLandscapeRecommended);
                     }
-                }
+                } while (rowCursor < totalRows);
 
                 if (tbl.IsLandscapeRecommended)
                 {
@@ -1289,6 +1327,8 @@ public sealed partial class AcademicDocumentCompiler(
                     var subHeadingKind = effectiveLevel <= 1 ? "heading2" : "heading3";
                     var subHeadingFont = effectiveLevel <= 1 ? profile.BodyFontSizePt + 1.5 : profile.BodyFontSizePt + 0.5;
                     var subHeadingH = subHeadingFont * 1.4 + 12.0;
+                    subHeadingH = Math.Max(subHeadingH, AcademicPdfExporter.WrapCellText(headingText, usableW,
+                        subHeadingFont, "/F2", MeasureTableText).Count * subHeadingFont * 1.25 + 6);
 
                     // Keep-with-next: avoid stranding an internal subheading at the very bottom of a page
                     if (curY + subHeadingH + 44.0 > usableH && curBlocks.Count > 0)
@@ -1315,19 +1355,8 @@ public sealed partial class AcademicDocumentCompiler(
                     {
                         var itemText = string.Concat(blk.ListItems[li].Select(r => r.Text));
                         if (string.IsNullOrWhiteSpace(itemText)) continue;
-                        var line = (isNumbered ? $"{li + 1}. " : "• ") + itemText;
-                        var estHeight = EstimateParagraphHeightPt(line, profile.BodyFontSizePt, profile.LineSpacing, usableW - 18.0) + 4.0;
-                        if (curY + estHeight > usableH && curBlocks.Count > 0)
-                        {
-                            FlushMainPage();
-                        }
-                        curBlocks.Add(new CompiledPageBlock(
-                            "paragraph", line,
-                            Alignment: "Left",
-                            FontSizePt: profile.BodyFontSizePt,
-                            SpaceAfterPt: 4.0,
-                            IndentLevel: 1));
-                        curY += estHeight;
+                        PaginateRichText("paragraph", [new(isNumbered ? $"{li + 1}. " : "• "), .. blk.ListItems[li]],
+                            profile.BodyFontSizePt, profile.LineSpacing, 4, "Left", 18, 18);
                     }
                     continue;
                 }
@@ -1335,18 +1364,8 @@ public sealed partial class AcademicDocumentCompiler(
                 var text = blk.Runs is { Count: > 0 } ? string.Concat(blk.Runs.Select(r => r.Text)) : string.Empty;
                 if (string.IsNullOrWhiteSpace(text)) continue;
 
-                var estHeightP = EstimateParagraphHeightPt(text, profile.BodyFontSizePt, profile.LineSpacing, usableW) + profile.ParagraphSpacingAfterPt;
-                if (curY + estHeightP > usableH && curBlocks.Count > 0)
-                {
-                    FlushMainPage();
-                }
-
-                curBlocks.Add(new CompiledPageBlock(
-                    "paragraph", text,
-                    Alignment: blk.Alignment ?? "Justify",
-                    FontSizePt: profile.BodyFontSizePt,
-                    SpaceAfterPt: profile.ParagraphSpacingAfterPt));
-                curY += estHeightP;
+                PaginateRichText("paragraph", blk.Runs!, profile.BodyFontSizePt, profile.LineSpacing,
+                    profile.ParagraphSpacingAfterPt, blk.Alignment ?? "Justify", blk.LeftIndentPt, blk.LeftIndentPt);
             }
 
             // Render linked Figures for this section (keeping caption + image together)
@@ -1380,13 +1399,8 @@ public sealed partial class AcademicDocumentCompiler(
 
             foreach (var entry in bibliography)
             {
-                var h = EstimateParagraphHeightPt(entry.FormattedReference, profile.BodyFontSizePt - 0.5, 1.25, usableW) + 6.0;
-                if (curY + h > usableH && curBlocks.Count > 0)
-                {
-                    FlushMainPage();
-                }
-                curBlocks.Add(new CompiledPageBlock("reference", entry.FormattedReference, FontSizePt: profile.BodyFontSizePt - 0.5, SpaceAfterPt: 6.0));
-                curY += h;
+                PaginateRichText("reference", entry.Runs ?? [new(entry.FormattedReference)], profile.BodyFontSizePt - 0.5,
+                    1.25, 6, "Left", continuationIndent: 18);
             }
         }
 
@@ -1432,6 +1446,23 @@ public sealed partial class AcademicDocumentCompiler(
             prelimPages[lotPageIndexInPrelim] = prelimPages[lotPageIndexInPrelim] with { Blocks = lotBlocks };
         }
 
+        // Reflow filled preliminary indexes after main pagination. Their growth shifts physical
+        // destinations only; Arabic main-page numbers and object occurrences remain unchanged.
+        var originalPrelimCount = prelimPages.Count;
+        var expandedPrelim = AcademicPreliminaryPagination.Reflow(prelimPages, profile, usableW, usableH, MeasureTableText);
+        var pageShift = expandedPrelim.Count - originalPrelimCount;
+        for (var i = 0; i < tocEntries.Count; i++)
+            if (tocEntries[i].PhysicalPageIndex > originalPrelimCount)
+                tocEntries[i] = tocEntries[i] with { PhysicalPageIndex = tocEntries[i].PhysicalPageIndex + pageShift };
+        var roman = profile.PreliminaryStartPage;
+        prelimPages.Clear();
+        foreach (var page in expandedPrelim)
+            prelimPages.Add(page with { PhysicalPageIndex = prelimPages.Count + 1,
+                FormattedPageNumber = page.IsCoverPage ? string.Empty : ToRoman(roman++),
+                Blocks = page.Blocks.Select(b => b.TargetPhysicalPageIndex > originalPrelimCount
+                    ? b with { TargetPhysicalPageIndex = b.TargetPhysicalPageIndex + pageShift } : b).ToArray() });
+        for (var i = 0; i < mainPages.Count; i++)
+            mainPages[i] = mainPages[i] with { PhysicalPageIndex = mainPages[i].PhysicalPageIndex + pageShift };
         var allPages = new List<CompiledDocumentPage>(prelimPages.Count + mainPages.Count);
         allPages.AddRange(prelimPages);
         allPages.AddRange(mainPages);

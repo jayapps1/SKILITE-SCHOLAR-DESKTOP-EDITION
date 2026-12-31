@@ -33,7 +33,7 @@ namespace SkiliteScholar.Tests.Export;
 /// and TrueType Embedded Unicode PDF Export (verified via PdfPig text extraction and font resource inspection).
 /// Also generates the 14-file Mandatory Sample Export Package under D:\SkiliteScholarDesktop\TestOutputs\Phase7B5E_SampleExports.
 /// </summary>
-public sealed class Phase7B5EPreviewExportProductionTests
+public sealed partial class Phase7B5EPreviewExportProductionTests
 {
     private static readonly string SampleOutputDir = Path.Combine(
         @"D:\SkiliteScholarDesktop", "TestOutputs", "Phase7B5E_SampleExports");
@@ -375,6 +375,10 @@ public sealed class Phase7B5EPreviewExportProductionTests
         public required CurrentUserContext UserContext { get; init; }
         public required IAcademicDocumentCompiler Compiler { get; init; }
         public required IDocumentExportOrchestrator Orchestrator { get; init; }
+        public required IResearchDocumentService DocumentService { get; init; }
+        public required IDocumentVersionService VersionService { get; init; }
+        public required SkiliteScholar.Application.Templates.IResearchTemplateService TemplateService { get; init; }
+        public required IUnifiedReferenceLibraryService ReferenceLibrary { get; init; }
 
         public static async Task<DsamsExportHarness> CreateAsync(IsolatedStorageScope scope)
         {
@@ -592,6 +596,10 @@ public sealed class Phase7B5EPreviewExportProductionTests
                 UncitedRefId = rUncited.Id,
                 UserContext = userCtx,
                 Compiler = sp.GetRequiredService<IAcademicDocumentCompiler>(),
+                DocumentService = sp.GetRequiredService<IResearchDocumentService>(),
+                VersionService = sp.GetRequiredService<IDocumentVersionService>(),
+                TemplateService = sp.GetRequiredService<SkiliteScholar.Application.Templates.IResearchTemplateService>(),
+                ReferenceLibrary = sp.GetRequiredService<IUnifiedReferenceLibraryService>(),
                 Orchestrator = sp.GetRequiredService<IDocumentExportOrchestrator>()
             };
         }

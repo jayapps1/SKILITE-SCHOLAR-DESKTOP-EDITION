@@ -5251,6 +5251,12 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                     b.Property<int>("NestingLevel")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int?>("OutlineOverrides")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid?>("OutlineRemovalId")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("ParentSectionId")
                         .HasColumnType("TEXT");
 
@@ -5307,6 +5313,9 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DocumentStateSnapshotJson")
                         .HasColumnType("TEXT");
 
                     b.Property<bool>("IsProtected")
@@ -6247,6 +6256,9 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                             b1.Property<double>("ParagraphSpacingAfterPt")
                                 .HasColumnType("REAL")
                                 .HasColumnName("FmtParagraphSpacingAfterPt");
+
+                            b1.Property<string>("RequirementsJson")
+                                .HasColumnType("TEXT");
 
                             b1.Property<string>("TextAlignment")
                                 .IsRequired()

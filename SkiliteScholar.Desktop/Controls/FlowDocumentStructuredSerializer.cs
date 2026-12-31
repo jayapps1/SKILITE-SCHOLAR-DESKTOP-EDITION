@@ -16,13 +16,20 @@ namespace SkiliteScholar.Desktop.Controls;
 public static class FlowDocumentStructuredSerializer
 {
     private sealed record FigureReferenceTag(Guid Id);
+    private sealed record TableReferenceTag(Guid Id);
     public static void RefreshFigureReferenceLabels(FlowDocument document, IReadOnlyDictionary<Guid, string> labels)
+        => RefreshObjectReferenceLabels(document, labels, null);
+    public static void RefreshTableReferenceLabels(FlowDocument document, IReadOnlyDictionary<Guid, string> labels)
+        => RefreshObjectReferenceLabels(document, null, labels);
+    private static void RefreshObjectReferenceLabels(FlowDocument document, IReadOnlyDictionary<Guid, string>? figures,
+        IReadOnlyDictionary<Guid, string>? tables)
     {
         var changes = new List<(Run Run, string Label)>();
         void Inlines(InlineCollection inlines)
         {
             foreach (var inline in inlines)
-                if (inline is Run { Tag: FigureReferenceTag figure } run) changes.Add((run, labels.GetValueOrDefault(figure.Id, "[Missing figure]")));
+                if (inline is Run { Tag: FigureReferenceTag figure } run && figures is not null) changes.Add((run, figures.GetValueOrDefault(figure.Id, "[Missing figure]")));
+                else if (inline is Run { Tag: TableReferenceTag table } tableRun && tables is not null) changes.Add((tableRun, tables.GetValueOrDefault(table.Id, "[Missing table]")));
                 else if (inline is Span span) Inlines(span.Inlines);
         }
         void Blocks(BlockCollection blocks)
@@ -388,6 +395,7 @@ public static class FlowDocumentStructuredSerializer
             run.Background ??= new SolidColorBrush(Color.FromArgb(40, 37, 99, 235));
         }
         else if (r.FigureAnchorId.HasValue) run.Tag = new FigureReferenceTag(r.FigureAnchorId.Value);
+        else if (r.TableAnchorId.HasValue) run.Tag = new TableReferenceTag(r.TableAnchorId.Value);
 
         return run;
     }
@@ -626,7 +634,8 @@ public static class FlowDocumentStructuredSerializer
             case Run run when !string.IsNullOrEmpty(run.Text):
                 Guid? anchorId = run.Tag is Guid g ? g : null;
                 target.Add(new StructuredInlineRun(run.Text, isBold, isItalic, isUnder, ff, fs, fg, bg, anchorId, isStrike, isSup, isSub,
-                    FigureAnchorId: (run.Tag as FigureReferenceTag)?.Id));
+                    FigureAnchorId: (run.Tag as FigureReferenceTag)?.Id,
+                    TableAnchorId: (run.Tag as TableReferenceTag)?.Id));
                 break;
             case LineBreak:
                 target.Add(new StructuredInlineRun("\n", isBold, isItalic, isUnder, ff, fs, fg, bg, null, isStrike, isSup, isSub));

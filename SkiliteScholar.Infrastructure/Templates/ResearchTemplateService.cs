@@ -612,10 +612,21 @@ public sealed class ResearchTemplateService(
         }
 
         var storedFile = target.StoredFileName;
+        var sectionIds = await context.ResearchTemplateSections.Where(s => s.ResearchTemplateId == templateId)
+            .Select(s => s.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
+        if (await context.ResearchDocuments.AnyAsync(d => d.WorkspaceId == workspaceId && d.ActiveTemplateId == templateId, cancellationToken).ConfigureAwait(false) ||
+            await context.ResearchDocumentSections.AnyAsync(s => s.TemplateSectionId.HasValue && sectionIds.Contains(s.TemplateSectionId.Value), cancellationToken).ConfigureAwait(false) ||
+            await context.ResearchDocumentVersions.AnyAsync(v => v.WorkspaceId == workspaceId && v.DocumentStateSnapshotJson != null &&
+                v.DocumentStateSnapshotJson.Contains(templateId.ToString()), cancellationToken).ConfigureAwait(false))
+            throw new InvalidOperationException("This template is retained by a manuscript or recovery checkpoint. Archive it to keep those dependencies recoverable.");
+        if (!string.IsNullOrWhiteSpace(storedFile) && Path.GetFileName(storedFile) != storedFile)
+            throw new InvalidOperationException("The retained template filename is invalid; no file or template was deleted.");
+        var sharedOriginal = !string.IsNullOrWhiteSpace(storedFile) && await context.ResearchTemplates.AnyAsync(
+            t => t.WorkspaceId == workspaceId && t.Id != templateId && t.StoredFileName == storedFile, cancellationToken).ConfigureAwait(false);
         context.ResearchTemplates.Remove(target);
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        if (!string.IsNullOrWhiteSpace(storedFile))
+        if (!string.IsNullOrWhiteSpace(storedFile) && !sharedOriginal)
         {
             var wsRoot = workspaceStorageService.GetWorkspaceRootPath(researcherId, workspaceId);
             var fullPath = Path.Combine(wsRoot, "Templates", storedFile);
@@ -953,7 +964,15 @@ public sealed class ResearchTemplateService(
         f.LineSpacing, f.ParagraphSpacingAfterPt, f.TextAlignment, f.PageSize, f.PageOrientation,
         f.MarginTopCm, f.MarginBottomCm, f.MarginLeftCm, f.MarginRightCm,
         f.EnableChapterNumbering, f.EnableSectionNumbering, f.CitationStyle,
-        f.NumberFiguresByChapter, f.NumberTablesByChapter);
+        f.NumberFiguresByChapter, f.NumberTablesByChapter)
+        { Requirements = ReadFormattingRequirements(f.RequirementsJson) };
+
+    private static IReadOnlyList<FormattingRequirementDto> ReadFormattingRequirements(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return [];
+        try { return System.Text.Json.JsonSerializer.Deserialize<List<FormattingRequirementDto>>(json) ?? []; }
+        catch (System.Text.Json.JsonException) { return []; }
+    }
 
     private static TemplateFormattingOptions FromFormattingDto(TemplateFormattingDto d)
     {
@@ -983,6 +1002,10 @@ public sealed class ResearchTemplateService(
         target.CitationStyle = src.CitationStyle;
         target.NumberFiguresByChapter = src.NumberFiguresByChapter;
         target.NumberTablesByChapter = src.NumberTablesByChapter;
+        if (src.Requirements.Count > 200 || src.Requirements.Any(r => r.Field.Length > 100 || r.Value.Length > 200 ||
+            r.SourceLocation.Length > 200 || r.SourceText.Length > 1000 || !Enum.IsDefined(r.Origin)))
+            throw new InvalidOperationException("Formatting requirement provenance exceeds its supported bounds.");
+        target.RequirementsJson = src.Requirements.Count == 0 ? null : System.Text.Json.JsonSerializer.Serialize(src.Requirements);
     }
 
     private static SectionGuidanceDto ToGuidanceDto(TemplateSectionGuidance g) => new(

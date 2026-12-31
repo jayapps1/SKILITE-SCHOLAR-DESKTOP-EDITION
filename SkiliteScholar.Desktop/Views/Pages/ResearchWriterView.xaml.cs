@@ -42,6 +42,7 @@ public partial class ResearchWriterView : UserControl
             _vm.InsertLiveCitationRunRequested -= OnInsertLiveCitationRunRequested;
             _vm.RefreshLiveCitationRunsRequested -= OnRefreshLiveCitationRunsRequested;
             _vm.RefreshLiveFigureReferencesRequested -= OnRefreshLiveFigureReferencesRequested;
+            _vm.RefreshLiveTableReferencesRequested -= OnRefreshLiveTableReferencesRequested;
             _vm.RemoveLiveCitationRunRequested -= OnRemoveLiveCitationRunRequested;
         }
 
@@ -57,6 +58,7 @@ public partial class ResearchWriterView : UserControl
             _vm.InsertLiveCitationRunRequested += OnInsertLiveCitationRunRequested;
             _vm.RefreshLiveCitationRunsRequested += OnRefreshLiveCitationRunsRequested;
             _vm.RefreshLiveFigureReferencesRequested += OnRefreshLiveFigureReferencesRequested;
+            _vm.RefreshLiveTableReferencesRequested += OnRefreshLiveTableReferencesRequested;
             _vm.RemoveLiveCitationRunRequested += OnRemoveLiveCitationRunRequested;
             ApplyPaperAppearance();
             ApplyZoom();
@@ -74,6 +76,7 @@ public partial class ResearchWriterView : UserControl
             _vm.InsertLiveCitationRunRequested -= OnInsertLiveCitationRunRequested;
             _vm.RefreshLiveCitationRunsRequested -= OnRefreshLiveCitationRunsRequested;
             _vm.RefreshLiveFigureReferencesRequested -= OnRefreshLiveFigureReferencesRequested;
+            _vm.RefreshLiveTableReferencesRequested -= OnRefreshLiveTableReferencesRequested;
             _vm.RemoveLiveCitationRunRequested -= OnRemoveLiveCitationRunRequested;
         }
     }
@@ -121,6 +124,13 @@ public partial class ResearchWriterView : UserControl
     {
         _suppressEditorTextChanged = true;
         try { FlowDocumentStructuredSerializer.RefreshFigureReferenceLabels(EditorRichTextBox.Document, labels); }
+        finally { _suppressEditorTextChanged = false; }
+    }
+
+    private void OnRefreshLiveTableReferencesRequested(object? sender, IReadOnlyDictionary<Guid, string> labels)
+    {
+        _suppressEditorTextChanged = true;
+        try { FlowDocumentStructuredSerializer.RefreshTableReferenceLabels(EditorRichTextBox.Document, labels); }
         finally { _suppressEditorTextChanged = false; }
     }
 

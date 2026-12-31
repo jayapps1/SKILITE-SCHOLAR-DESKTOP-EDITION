@@ -32,7 +32,7 @@ namespace SkiliteScholar.Tests.Citations;
 /// policies (PreserveGlobalNumbering vs RenumberWithinSelection), structured italic bibliography runs,
 /// 0-AI style switching, restart persistence, dropdown parity, and reproducible performance timing.
 /// </summary>
-public sealed class Phase7B5CCitationBibliographyEngineTests
+public sealed partial class Phase7B5CCitationBibliographyEngineTests
 {
     private readonly CitationFormattingEngine _engine = new();
 

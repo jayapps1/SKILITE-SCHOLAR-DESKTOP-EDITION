@@ -353,8 +353,12 @@ public sealed partial class ReferenceMetadataParser : IReferenceMetadataParser
             var title = FirstRis(current, "TI") ?? FirstRis(current, "T1");
             var rawAuthors = GetAllRis(current, "AU").Concat(GetAllRis(current, "A1")).ToList();
             var rawEditors = GetAllRis(current, "ED").Concat(GetAllRis(current, "A2")).Concat(GetAllRis(current, "A3")).ToList();
-            var authors = rawAuthors.Select((a, idx) => ParseSingleAuthor(a, idx, isEditor: false)).ToList();
-            authors.AddRange(rawEditors.Select((e, idx) => ParseSingleAuthor(e, authors.Count + idx, isEditor: true)));
+            // A trailing comma explicitly denotes a corporate author in RIS/EndNote interchange.
+            // Convert that declaration to the existing corporate-author parser marker; do not guess from names.
+            static string RisAuthor(string value) => value.TrimEnd().EndsWith(',')
+                ? "{" + value.Trim().TrimEnd(',') + "}" : value;
+            var authors = rawAuthors.Select((a, idx) => ParseSingleAuthor(RisAuthor(a), idx, isEditor: false)).ToList();
+            authors.AddRange(rawEditors.Select((e, idx) => ParseSingleAuthor(RisAuthor(e), authors.Count + idx, isEditor: true)));
             var year = TryExtractYear(FirstRis(current, "PY") ?? FirstRis(current, "Y1") ?? FirstRis(current, "DA"));
 
             var sp = FirstRis(current, "SP");
@@ -1046,6 +1050,9 @@ public sealed partial class ReferenceMetadataParser : IReferenceMetadataParser
         "RPRT" => AcademicSourceType.TechnicalReport,
         "GOVDOC" => AcademicSourceType.GovernmentReport,
         "ELEC" or "WEB" => AcademicSourceType.Website,
+        "DATA" => AcademicSourceType.Dataset,
+        "STAND" => AcademicSourceType.Standard,
+        "COMP" => AcademicSourceType.SoftwareDocumentation,
         _ => AcademicSourceType.Other
     };
 }

@@ -86,7 +86,12 @@ public sealed class AcademicPdfExporter : IPdfDocumentExporter
 
         string EncodeText(string text, string fontKey)
         {
-            if (ttFonts is null) return $"({PdfEsc(text)})";
+            if (ttFonts is null)
+            {
+                if (text.Any(c => c is < ' ' or > '~'))
+                    throw new InvalidOperationException("Unicode PDF text requires an available embeddable font. Choose a compatible installed font; existing output was preserved.");
+                return $"({PdfEsc(text)})";
+            }
             var f = fontKey == "/F2" ? ttFonts.Bold : fontKey == "/F3" ? ttFonts.Italic : ttFonts.Regular;
             return f.EncodeToPdfHex(text);
         }
@@ -219,8 +224,11 @@ public sealed class AcademicPdfExporter : IPdfDocumentExporter
                         DrawWrappedText(sb, blk.Text, marginL, ref cursorY, usableW, blk.FontSizePt, 1.2, "/F2", "Left", bottomLimit, 0.08, 0.13, 0.22, EncodeText, MeasureText);
                         cursorY -= 4.0;
                     }
-                    DrawPdfTable(sb, blk.Table, blk.TableStartRowIndex, blk.TableRowCount, marginL, ref cursorY, usableW, bottomLimit, EncodeText, MeasureText);
-                    if (blk.TableStartRowIndex + blk.TableRowCount >= blk.Table.Rows.Count && !string.IsNullOrWhiteSpace(blk.Table.SourceAttribution))
+                    DrawPdfTable(sb, blk.Table, blk.TableStartRowIndex, blk.TableRowCount, marginL, ref cursorY, usableW, bottomLimit, EncodeText, MeasureText, blk.TableLayout);
+                    var finalTableFragment = blk.TableLayout is null
+                        ? blk.TableStartRowIndex + blk.TableRowCount >= blk.Table.Rows.Count
+                        : blk.TableLayout.IsFinalSlice;
+                    if (finalTableFragment && !string.IsNullOrWhiteSpace(blk.Table.SourceAttribution))
                     {
                         cursorY -= 3.0;
                         DrawWrappedText(sb, blk.Table.SourceAttribution, marginL, ref cursorY, usableW, Math.Max(8.0, blk.FontSizePt - 1.5), 1.15, "/F3", "Left", bottomLimit, 0.35, 0.42, 0.50, EncodeText, MeasureText);
@@ -256,6 +264,11 @@ public sealed class AcademicPdfExporter : IPdfDocumentExporter
 
                     cursorY = rowY - blk.SpaceAfterPt - 2.0;
                 }
+                else if (blk.TextLines is not null)
+                {
+                    DrawRichTextLines(sb, blk, marginL, ref cursorY, usableW, bottomLimit, EncodeText, MeasureText);
+                    cursorY -= blk.SpaceAfterPt;
+                }
                 else
                 {
                     var font = blk.Bold ? "/F2" : blk.Italic ? "/F3" : "/F1";
@@ -286,13 +299,14 @@ public sealed class AcademicPdfExporter : IPdfDocumentExporter
 
         // Build PDF Outlines (Bookmarks) from TOC entries
         var outlineItemIds = new List<int>();
-        foreach (var toc in snapshot.TocEntries.Where(t => t.PhysicalPageIndex >= 1 && t.PhysicalPageIndex <= pageObjIds.Length))
+        var validOutlineEntries = snapshot.TocEntries.Where(t => t.PhysicalPageIndex >= 1 && t.PhysicalPageIndex <= pageObjIds.Length).ToArray();
+        foreach (var toc in validOutlineEntries)
         {
             outlineItemIds.Add(ReserveObj());
         }
         for (var i = 0; i < outlineItemIds.Count; i++)
         {
-            var toc = snapshot.TocEntries[i];
+            var toc = validOutlineEntries[i];
             var targetPageObj = pageObjIds[Math.Clamp(toc.PhysicalPageIndex - 1, 0, pageObjIds.Length - 1)];
             var prev = i > 0 ? $" /Prev {outlineItemIds[i - 1]} 0 R" : string.Empty;
             var next = i + 1 < outlineItemIds.Count ? $" /Next {outlineItemIds[i + 1]} 0 R" : string.Empty;
@@ -302,6 +316,8 @@ public sealed class AcademicPdfExporter : IPdfDocumentExporter
         // Finalize embedded TrueType Type0 CIDFont objects now that all used glyphs & widths are known
         if (ttFonts is not null)
         {
+            if (ttFonts.Regular.MissingGlyphCount + ttFonts.Bold.MissingGlyphCount + ttFonts.Italic.MissingGlyphCount > 0)
+                throw new InvalidOperationException("The selected PDF font cannot represent every character. Choose a compatible font before exporting; no characters were silently replaced and existing output was preserved.");
             void EmitEmbeddedFont(int type0ObjId, TrueTypePdfFont font)
             {
                 var compressedTtf = ZlibCompress(font.RawBytes);
@@ -387,12 +403,50 @@ public sealed class AcademicPdfExporter : IPdfDocumentExporter
         }
     }
 
+    private static void DrawRichTextLines(StringBuilder sb, CompiledPageBlock block, double leftX,
+        ref double cursorY, double width, double bottomLimit, Func<string, string, string> encode,
+        Func<string, string, double, double> measure)
+    {
+        foreach (var line in block.TextLines!)
+        {
+            if (cursorY - line.HeightPt < bottomLimit)
+                throw new InvalidOperationException("A compiled text fragment exceeds the printable PDF page. Review layout and recompile; existing output was preserved.");
+            var maxFont = line.Runs.Count == 0 ? block.FontSizePt : line.Runs.Max(r => r.FontSizePt ?? block.FontSizePt);
+            var baseline = cursorY - maxFont;
+            var lineWidth = line.Runs.Sum(r => measure(r.Text, AcademicRichTextLayout.FontKey(r), AcademicRichTextLayout.FontSize(r, block.FontSizePt)));
+            var x = leftX + line.LeftIndentPt;
+            if (block.Alignment == "Center") x += Math.Max(0, (width - line.LeftIndentPt - lineWidth) / 2);
+            else if (block.Alignment == "Right") x += Math.Max(0, width - line.LeftIndentPt - lineWidth);
+            foreach (var run in line.Runs)
+            {
+                var size = AcademicRichTextLayout.FontSize(run, block.FontSizePt);
+                var font = AcademicRichTextLayout.FontKey(run);
+                var runWidth = measure(run.Text, font, size);
+                var y = baseline + (run.Superscript ? maxFont * 0.3 : run.Subscript ? -maxFont * 0.2 : 0);
+                sb.AppendLine(Invariant($"q 0.06 0.09 0.16 rg BT {font} {size:F2} Tf {x:F2} {y:F2} Td {encode(run.Text, font)} Tj ET Q"));
+                if (run.Underline || run.Strikethrough)
+                {
+                    var strokeY = run.Strikethrough ? y + size * 0.3 : y - 1.5;
+                    sb.AppendLine(Invariant($"q 0.06 0.09 0.16 RG 0.5 w {x:F2} {strokeY:F2} m {x + runWidth:F2} {strokeY:F2} l S Q"));
+                }
+                x += runWidth;
+            }
+            cursorY -= line.HeightPt;
+        }
+    }
+
     private static void DrawPdfTable(
         StringBuilder sb, CompiledTableItem tbl, int startRow, int rowCount,
         double leftX, ref double cursorY, double usableW, double bottomLimit,
         Func<string, string, string> encodeText,
-        Func<string, string, double, double> measureText)
+        Func<string, string, double, double> measureText,
+        CompiledTablePageLayout? layout = null)
     {
+        if (layout is not null)
+        {
+            DrawMeasuredTable(sb, layout, leftX, ref cursorY, bottomLimit, encodeText, measureText);
+            return;
+        }
         var colCount = Math.Max(1, tbl.Headers.Count);
         var colW = usableW / colCount;
         const double cellFontPt = 8.5;
@@ -445,17 +499,7 @@ public sealed class AcademicPdfExporter : IPdfDocumentExporter
             var availableH = cursorY - bottomLimit;
             if (rowH > availableH)
             {
-                // Always render at least the first row of a slice (clipping extra lines safely if oversized) so no row silently vanishes
-                if (r > startRow || availableH < 18.0) break;
-                var maxFitLines = Math.Max(1, (int)((availableH - cellPadY * 2) / cellLineH));
-                for (var c = 0; c < colCount; c++)
-                {
-                    if (wrappedRow[c].Count > maxFitLines)
-                    {
-                        wrappedRow[c] = wrappedRow[c].Take(maxFitLines).ToList();
-                    }
-                }
-                rowH = Math.Max(18.0, maxFitLines * cellLineH + cellPadY * 2);
+                throw new InvalidOperationException("Table exceeds its compiled page. Recompile the document before exporting; no cell text was discarded.");
             }
 
             var y = cursorY - rowH;
@@ -482,11 +526,49 @@ public sealed class AcademicPdfExporter : IPdfDocumentExporter
         }
     }
 
+    private static void DrawMeasuredTable(StringBuilder sb, CompiledTablePageLayout layout,
+        double leftX, ref double cursorY, double bottomLimit, Func<string, string, string> encode,
+        Func<string, string, double, double> measure)
+    {
+        var yCursor = cursorY;
+        void DrawRow(IReadOnlyList<IReadOnlyList<string>> cells, int lines, bool header, int sourceRow)
+        {
+            var height = AcademicTableLayout.Height(lines, header);
+            if (yCursor - height < bottomLimit)
+                throw new InvalidOperationException("Measured table fragment exceeds the page. Adjust page layout and compile again; export has preserved the existing output.");
+            var y = yCursor - height;
+            var width = layout.ColumnWidthsPt.Sum();
+            var fill = header ? "0.08 0.13 0.22" : sourceRow % 2 == 1 ? "0.97 0.98 0.99" : "1 1 1";
+            sb.AppendLine(Invariant($"q {fill} rg {leftX:F2} {y:F2} {width:F2} {height:F2} re f Q"));
+            var x = leftX;
+            for (var c = 0; c < layout.ColumnWidthsPt.Count; c++)
+            {
+                var font = header ? "/F2" : "/F1";
+                var color = header ? "1 1 1" : "0.06 0.09 0.16";
+                var cell = c < cells.Count ? cells[c] : [];
+                for (var li = 0; li < cell.Count; li++)
+                {
+                    var textX = x + AcademicTableLayout.PaddingPt;
+                    if (!header && layout.NumericColumns[c])
+                        textX = x + layout.ColumnWidthsPt[c] - AcademicTableLayout.PaddingPt - measure(cell[li], font, AcademicTableLayout.FontSizePt);
+                    var textY = yCursor - AcademicTableLayout.PaddingPt - (li + 1) * AcademicTableLayout.LineHeightPt + 2.5;
+                    sb.AppendLine(Invariant($"q {color} rg BT {font} {AcademicTableLayout.FontSizePt:F1} Tf {textX:F2} {textY:F2} Td {encode(cell[li], font)} Tj ET Q"));
+                }
+                sb.AppendLine(Invariant($"q 0.80 0.84 0.88 RG 0.5 w {x:F2} {y:F2} {layout.ColumnWidthsPt[c]:F2} {height:F2} re S Q"));
+                x += layout.ColumnWidthsPt[c];
+            }
+            yCursor = y;
+        }
+        DrawRow(layout.HeaderLines, layout.HeaderLines.Max(c => c.Count), true, 0);
+        foreach (var row in layout.Rows) DrawRow(row.CellLines, row.LineCount, false, row.SourceRowIndex);
+        cursorY = yCursor;
+    }
+
     /// <summary>
     /// Wraps cell text across multiple lines within <paramref name="maxW"/>, hard-breaking long
     /// unbroken tokens (such as DOIs, URLs, or technical identifiers) so cells never overflow columns.
     /// </summary>
-    private static List<string> WrapCellText(
+    internal static List<string> WrapCellText(
         string? raw, double maxW, double fontPt, string fontKey,
         Func<string, string, double, double> measureText)
     {
