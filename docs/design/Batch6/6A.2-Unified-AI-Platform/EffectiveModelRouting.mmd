@@ -1,0 +1,17 @@
+flowchart TD
+    A[Researcher requests AI operation] --> B[Identify researcher, workspace, and AiTaskRole]
+    B --> C[Determine required capabilities]
+    C --> D{Explicit independent assignment?}
+    D -->|Yes| E[Resolve assigned connection and model]
+    D -->|No| F[Resolve GeneralGenerationDefault / GeneralEmbeddingDefault]
+    E --> G[Validate active access method boundary]
+    F --> G
+    G --> H[Validate model capabilities & system instruction support]
+    H --> I{Compatible?}
+    I -->|No| J[Return actionable error + configuration guidance]
+    I -->|Yes| K[Validate consent, context budget, and usage limits]
+    K --> L[Capture immutable request configuration]
+    L --> M[Execute provider adapter with exact resolved ModelId]
+    M --> N[Record usage attributed to actual ModelId]
+    N --> O[Update model-specific, capability-specific health]
+    O --> P[Broadcast IAiConfigurationChangeNotifier sync]

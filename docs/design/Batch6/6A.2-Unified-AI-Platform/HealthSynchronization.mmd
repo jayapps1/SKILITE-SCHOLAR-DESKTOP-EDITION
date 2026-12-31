@@ -1,0 +1,13 @@
+flowchart TD
+    A[Refresh All OR Actual Provider Request] --> B[Test Connection & Paginated Discovery]
+    A --> C[Balance/Quota Check where officially supported]
+    A --> D[Reload Local Usage by Provider, Model, Operation]
+    A --> E[Refresh Skilite Cloud Status & Entitlement]
+    B --> F[Authoritative AiProviderHealthService]
+    C --> F
+    D --> F
+    E --> F
+    F --> G[Model-Scoped & Capability-Scoped Readiness]
+    G --> H[Connection / Generation / Embeddings / ImageGen / Vision]
+    H --> I[Broadcast IAiConfigurationChangeNotifier]
+    I --> J[Sync AI Providers, General Settings, Research Writer]

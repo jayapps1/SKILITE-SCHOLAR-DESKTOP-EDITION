@@ -1,0 +1,13 @@
+flowchart TD
+    A[General AI Configuration Tab] --> B[AI Access Method: Personal API / Skilite Cloud AI / Local AI]
+    A --> C[Default Generation Provider & Confirmed-Compatible Model]
+    A --> D[Default Embedding Provider & Compatible Model]
+    A --> E[Collapsed Advanced Technical Configuration + Restore Recommended]
+    B --> F[Save and Apply Configuration]
+    C --> F
+    D --> F
+    E --> F
+    F --> G[Persist GeneralGenerationDefault & GeneralEmbeddingDefault]
+    G --> H[Increment ConfigurationRevision & Notify Modules]
+    H --> I[Preserve Explicit Independent Task Assignments]
+    H --> J[Sync General Settings, Research Writer, AI Assistant, Health & Usage]

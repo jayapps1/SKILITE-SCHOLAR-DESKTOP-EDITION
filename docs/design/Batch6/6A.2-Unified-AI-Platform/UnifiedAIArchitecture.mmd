@@ -1,0 +1,21 @@
+flowchart TD
+    A[Skilite Scholar Research Modules] --> B[Unified AI Request Coordinator]
+    C[General AI Configuration] --> D[Authoritative Configuration Service]
+    E[Independent AI Task Routing] --> D
+    F[Saved Provider Connections] --> D
+    G[Dynamic Model Catalogue] --> H[Model Capability Registry]
+    D --> I[Effective Model Resolver]
+    H --> I
+    B --> I
+    I --> J[Capability and Security Validation]
+    J --> K[Context and Usage Budget Validation]
+    K --> L{Authorised Access Method}
+    L --> M[Personal API]
+    L --> N[Managed Skilite Cloud AI]
+    L --> O[Local AI]
+    M --> P[Provider Adapters]
+    N --> P
+    O --> P
+    P --> Q[Validated AI Result]
+    P --> R[Usage and Health Services]
+    R --> S[Application-wide Status Synchronization]

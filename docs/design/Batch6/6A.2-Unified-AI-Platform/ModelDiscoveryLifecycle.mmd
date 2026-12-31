@@ -1,0 +1,10 @@
+flowchart TD
+    A[Configured Provider Connection] --> B[Authenticated Paginated Discovery]
+    B --> C{Discovery succeeded?}
+    C -->|No| D[Preserve prior valid catalogue & report partial failure]
+    C -->|Yes| E[Normalize ModelId & record LiveProviderDiscovery provenance]
+    E --> F[Classify capabilities: Text, SystemInstructions, Embeddings, Vision, ImageGen]
+    F --> G[Tag ConfirmedCompatible vs UnverifiedExperimental vs Unsupported]
+    G --> H[Update Authoritative Catalogue while preserving valid user selections]
+    H --> I[Refresh General, Embedding, ImageGen, and Task Routing selectors]
+    I --> J[Notify application interfaces]

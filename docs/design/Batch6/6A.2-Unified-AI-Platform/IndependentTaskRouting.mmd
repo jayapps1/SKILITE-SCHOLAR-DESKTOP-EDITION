@@ -1,0 +1,12 @@
+flowchart TD
+    A[Independent AI Task Routing Tab] --> B[Writing and Research]
+    A --> C[Visual Intelligence]
+    A --> D[Research Data and Evidence]
+    B --> E[Task Row: Use General Default OR Custom Provider + Compatible Model]
+    C --> E
+    D --> E
+    E --> F{Assignment Mode}
+    F -->|Use General Default| G[Inherits GeneralGenerationDefault / GeneralEmbeddingDefault]
+    F -->|Custom Provider and Model| H[Capability-Validated Explicit AiModelAssignment]
+    H --> I[Preserved When General Configuration Changes]
+    E --> J[Reset Task / Reset All Assignments to General Defaults]
