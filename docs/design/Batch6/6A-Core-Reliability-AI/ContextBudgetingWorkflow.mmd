@@ -1,0 +1,12 @@
+flowchart TD
+    Start["AI Request Initiated\n(Section Draft / Assistant / Continuation)"] --> Resolve["Resolve Active Model Capabilities\n(Context Window, Max Output, Protocol Overhead)"]
+    Resolve --> Calc["Compute Effective Input Budget\n(min(ModelWindow - OutputReserve - Overhead, ExplicitCap))"]
+    Calc --> Collect["Assemble Candidate Context\n(Essential + Optional Categories)"]
+    Collect --> Dedup["Remove Duplicate Passages &\nRepeated Instructions"]
+    Dedup --> Essential["Reserve Essential Context\n(Instruction, Target Section, Integrity Rules,\nApproved Framework, Required Evidence)"]
+    Essential --> CheckEss{"Essential <= Effective Budget?"}
+    CheckEss -->|"No"| Block["Block Before Provider Call\nPreserve Draft + Emit Actionable\nAiRequestDiagnosticsDto"]
+    CheckEss -->|"Yes"| Optional["Add Prioritized Optional Context\n(Academic Passages -> Project Evidence ->\nRelated Writing -> Recent Turns)"]
+    Optional --> FinalGate{"Final Prompt <= Effective Budget?"}
+    FinalGate -->|"No"| Block
+    FinalGate -->|"Yes"| Send["Send to Authorized Provider +\nRecord Redacted Request Diagnostics"]

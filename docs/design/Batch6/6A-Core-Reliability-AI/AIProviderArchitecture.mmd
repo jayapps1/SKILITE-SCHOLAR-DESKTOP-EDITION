@@ -1,0 +1,13 @@
+flowchart TD
+    UI["AI-Enabled Modules\n(Writer, Assistant, Starter, Questionnaires, Diagrams, Citations, RAG)"]
+    UI -->|"TaskRole + WorkspaceId + Optional Override"| Coord["AiExecutionService\n(Central Request Coordinator)"]
+    Coord --> Auth["ICurrentUserContext & IFeatureAccessPolicy\n(Researcher Isolation, Lock, Guest Gate)"]
+    Coord --> Mode["Active AI Access Method\n(Personal API vs Skilite Cloud AI)"]
+    Mode -->|"Personal API"| PersonalRoute["IAiModelRoutingService\n(Enabled Personal Profiles Only;\nIndependent Gen & Emb Defaults)"]
+    Mode -->|"Skilite Cloud AI"| CloudRoute["IAiModelRoutingService\n(SkiliteCloudManaged Profile Only;\nServer Entitlement Required)"]
+    PersonalRoute --> Cap["IAiCapabilityValidator\n(Gen / Emb / Vision / Context Window)"]
+    CloudRoute --> Cap
+    Cap --> Policy["IAiRequestPolicy & IAiProviderHealthService\n(Local Limits, Warning Thresholds, Health State)"]
+    Policy --> Factory["IAiProviderFactory\n(OpenAI, Gemini, Anthropic, OpenAI-Compat, Ollama, SkiliteCloud)"]
+    Factory --> Usage["IAiUsageService & Health Telemetry\n(Per-Researcher, Per-Provider, Separate Personal vs Cloud)"]
+    PersonalRoute -. "No Silent Fallback" .-> CloudRoute

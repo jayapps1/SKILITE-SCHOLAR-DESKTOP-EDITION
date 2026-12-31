@@ -1,0 +1,18 @@
+flowchart TD
+    Req["Delete Workspace Requested"] --> Impact["Load WorkspaceDeletionImpactDto\n(Sections, Words, Sources, Questionnaires, Files, Cloud Sync)"]
+    Impact --> Confirm["Confirmation Dialog\n(Impact Summary, Archive Instead, Keep Files Option,\nTOTP or Guest DELETE Verification)"]
+    Confirm -->|"Cancel / Archive"| EndSafe["Workspace Preserved"]
+    Confirm -->|"Confirm Delete"| Guard["Re-check Researcher Ownership,\nSession Unlock & Concurrent-Delete Lock"]
+    Guard --> Auth["Verify Fresh TOTP / Guest Confirmation"]
+    Auth --> Tx["Begin SQLite Transaction\n(PRAGMA foreign_keys = ON)"]
+    Tx --> Leaf["Delete Leaf Restrict-FK Dependents\n(GoogleResponseRevisions -> GoogleCollectionConflicts ->\nGoogleCollectionOperations -> GoogleQuestionnairePublications ->\nGooglePublicationBatchReceipts -> ResearchSynchronizationReceipts)"]
+    Leaf --> Mid["Delete Remaining Workspace-Scoped Records\n(Sync Mappings, Model Assignments, Receipts, Anchors, Versions)"]
+    Mid --> Root["Remove Workspace Root Row\n(Cascades Remaining Owned Subtrees)"]
+    Root --> SessionCheck{"Same Unlocked Researcher?"}
+    SessionCheck -->|"No"| Rollback["Rollback Transaction\nZero Data Lost"]
+    SessionCheck -->|"Yes"| Commit["Commit Transaction"]
+    Commit --> Cache["Invalidate Memory & Disk Caches +\nClear Active Workspace Context"]
+    Cache --> Files{"Keep Files on Disk?"}
+    Files -->|"Yes"| DoneKeep["Success (Files Preserved)"]
+    Files -->|"No"| DelDir["Delete Owner-Scoped Workspace Folder\n(Handle Locked Files Gracefully)"]
+    DelDir --> Done["Success + Refresh Workspace Library"]
