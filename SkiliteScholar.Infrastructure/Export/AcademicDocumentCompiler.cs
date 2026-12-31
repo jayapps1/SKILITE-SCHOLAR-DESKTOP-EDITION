@@ -1163,6 +1163,10 @@ public sealed partial class AcademicDocumentCompiler(
                 var captionAllowance = hasCaption
                     ? AcademicPdfExporter.WrapCellText(captionText, effectiveW, profile.BodyFontSizePt - 1,
                         "/F2", MeasureTableText).Count * (profile.BodyFontSizePt - 1) * 1.2 + 4 : 0;
+                var sourceFontPt = Math.Max(8.0, profile.BodyFontSizePt - 2.5);
+                var sourceAllowance = !string.IsNullOrWhiteSpace(tbl.SourceAttribution)
+                    ? 3.0 + AcademicPdfExporter.WrapCellText(tbl.SourceAttribution, effectiveW, sourceFontPt,
+                        "/F3", MeasureTableText).Count * sourceFontPt * 1.15 : 0;
                 var wrappedRows = tbl.Rows.Select(r => AcademicTableLayout.WrapCells(r, widths, false, MeasureTableText)).ToArray();
                 var totalRows = wrappedRows.Length;
                 var rowCursor = 0;
@@ -1172,13 +1176,13 @@ public sealed partial class AcademicDocumentCompiler(
                 // line ranges and their remaining lines stay in this same logical row on the next page.
                 do
                 {
-                    var available = effectiveH - curY - headerHeightPt - captionAllowance - 12.0;
+                    var available = effectiveH - curY - headerHeightPt - captionAllowance - sourceAllowance - 12.0;
                     var nextRowHeight = rowCursor < totalRows
                         ? AcademicTableLayout.Height(wrappedRows[rowCursor].Max(c => c.Count) - lineCursor) : 0;
-                    if (available < Math.Min(nextRowHeight, effectiveH - headerHeightPt - captionAllowance - 12) && curBlocks.Count > 0)
+                    if (available < Math.Min(nextRowHeight, effectiveH - headerHeightPt - captionAllowance - sourceAllowance - 12) && curBlocks.Count > 0)
                     {
                         FlushMainPage(tbl.IsLandscapeRecommended);
-                        available = effectiveH - headerHeightPt - captionAllowance - 12.0;
+                        available = effectiveH - headerHeightPt - captionAllowance - sourceAllowance - 12.0;
                     }
                     if (available < AcademicTableLayout.Height(1))
                         throw new InvalidOperationException("Table headers or caption leave no room for a readable table row. Shorten them or adjust the page layout.");
@@ -1191,8 +1195,9 @@ public sealed partial class AcademicDocumentCompiler(
                         var row = wrappedRows[rowCursor];
                         var remaining = row.Max(c => c.Count) - lineCursor;
                         var fitLines = (int)Math.Floor((available - consumedRowsH - 8) / AcademicTableLayout.LineHeightPt);
-                        if (fitLines < 1 || (fragments.Count > 0 && AcademicTableLayout.Height(remaining) > available - consumedRowsH)) break;
                         var take = Math.Min(remaining, fitLines);
+                        if (fitLines < 1 || AcademicTableLayout.Height(take) > available - consumedRowsH ||
+                            (fragments.Count > 0 && AcademicTableLayout.Height(remaining) > available - consumedRowsH)) break;
                         fragments.Add(new CompiledTableRowFragment(rowCursor, lineCursor, take,
                             row.Select(c => (IReadOnlyList<string>)c.Skip(lineCursor).Take(take).ToArray()).ToArray()));
                         consumedRowsH += AcademicTableLayout.Height(take);
@@ -1218,11 +1223,12 @@ public sealed partial class AcademicDocumentCompiler(
                         captionPrefix = string.Empty;
                     }
 
+                    var isFinalSlice = rowCursor >= totalRows;
                     curBlocks.Add(new CompiledPageBlock(
                         "table", captionPrefix, Bold: true, FontSizePt: profile.BodyFontSizePt - 1.0, SpaceAfterPt: 10.0,
                         Table: placedTbl, TableStartRowIndex: firstRow, TableRowCount: fragments.Count,
-                        TableLayout: new CompiledTablePageLayout(widths, headerLines, fragments, numericColumns, rowCursor >= totalRows)));
-                    curY += captionAllowance + headerHeightPt + consumedRowsH + 10.0;
+                        TableLayout: new CompiledTablePageLayout(widths, headerLines, fragments, numericColumns, isFinalSlice)));
+                    curY += captionAllowance + headerHeightPt + consumedRowsH + (isFinalSlice ? sourceAllowance : 0) + 10.0;
 
                     if (rowCursor < totalRows)
                     {
@@ -1243,12 +1249,18 @@ public sealed partial class AcademicDocumentCompiler(
             void PaginateFigure(CompiledFigureItem figure)
             {
                 if (!renderedFigureIds.Add(figure.FigureAnchorId)) return;
-                var height = ComputeFigureRenderHeightPt(figure.WidthPx, figure.HeightPx, usableW) + 38.0;
+                var captionFontPt = profile.BodyFontSizePt - 1.0;
+                var captionText = $"{figure.FormattedLabel}: {figure.Caption}";
+                var captionH = AcademicPdfExporter.WrapCellText(captionText, usableW, captionFontPt, "/F2", MeasureTableText).Count * captionFontPt * 1.2;
+                var sourceFontPt = Math.Max(8.5, captionFontPt - 1.5);
+                var sourceH = !string.IsNullOrWhiteSpace(figure.SourceAttribution)
+                    ? AcademicPdfExporter.WrapCellText(figure.SourceAttribution, usableW, sourceFontPt, "/F3", MeasureTableText).Count * sourceFontPt * 1.15 : 0;
+                var height = ComputeFigureRenderHeightPt(figure.WidthPx, figure.HeightPx, usableW) + 20.0 + captionH + sourceH;
                 if (curY + height > usableH && curBlocks.Count > 0) FlushMainPage(figure.IsLandscapeRecommended);
                 var placed = figure with { PageNumber = arabicNum };
                 updatedFigures.Add(placed);
-                curBlocks.Add(new CompiledPageBlock("figure", $"{figure.FormattedLabel}: {figure.Caption}", Bold: true,
-                    Alignment: "Center", FontSizePt: profile.BodyFontSizePt - 1.0, SpaceAfterPt: 10.0, Figure: placed));
+                curBlocks.Add(new CompiledPageBlock("figure", captionText, Bold: true,
+                    Alignment: "Center", FontSizePt: captionFontPt, SpaceAfterPt: 10.0, Figure: placed));
                 curY += height;
             }
 

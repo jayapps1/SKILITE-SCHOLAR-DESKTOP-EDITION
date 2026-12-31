@@ -28,11 +28,17 @@ public sealed class ResearchSynchronizationMigrationTests
             var rq = new ResearchQuestion { Id = question, ResearchStarterId = starter.Id, QuestionText = "Preserved research question?", CreatedUtc = DateTime.UtcNow, UpdatedUtc = DateTime.UtcNow };
             rq.SetRelatedObjectiveIds([objective]); starter.Questions.Add(rq); db.ResearchStarters.Add(starter);
             var doc = new ResearchDocument { Id = Guid.NewGuid(), WorkspaceId = workspace.Id, Title = workspace.Title, CreatedUtc = DateTime.UtcNow, UpdatedUtc = DateTime.UtcNow };
-            doc.Sections.Add(new() { Id = section, ResearchDocumentId = doc.Id, Title = "Institutional research purpose", StructuredContentJson = "{\"version\":1,\"blocks\":[]}",
-                PlainTextSnapshot = "PRESERVED ACCEPTED MANUSCRIPT", ConcurrencyVersion = 7, CreatedUtc = DateTime.UtcNow, UpdatedUtc = DateTime.UtcNow });
             db.ResearchDocuments.Add(doc);
             db.ResearchAlignmentRevisions.Add(new() { Id = revision, WorkspaceId = workspace.Id, ResearcherId = actor, Reason = "Preserved historical approval", SnapshotJson = "{\"prior\":\"synthetic canonical context\"}", CreatedUtc = DateTime.UtcNow });
             await db.SaveChangesAsync();
+            var now = DateTime.UtcNow;
+            await db.Database.ExecuteSqlInterpolatedAsync($@"INSERT INTO ResearchDocumentSections
+                (Id, ResearchDocumentId, Title, DisplayNumber, Classification, DisplayOrder, NestingLevel,
+                 ContentFormatVersion, StructuredContentJson, PlainTextSnapshot, WordCount, CharacterCount,
+                 CompletionStatus, IsArchivedByTemplateSync, CitationProvenanceJson, CreatedUtc, UpdatedUtc, ConcurrencyVersion)
+                VALUES ({section}, {doc.Id}, {"Institutional research purpose"}, {""}, {0}, {0}, {0},
+                        {1}, {"{\"version\":1,\"blocks\":[]}"}, {"PRESERVED ACCEPTED MANUSCRIPT"}, {0}, {0},
+                        {0}, {false}, {"[]"}, {now}, {now}, {7})");
         }
         await using (var db = scope.ContextFactory.CreateDbContext())
         {

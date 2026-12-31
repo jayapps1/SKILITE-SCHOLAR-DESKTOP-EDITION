@@ -267,12 +267,20 @@ public sealed partial class DocumentVersionService(
         return new RestoreVersionResultDto(true, restoredVer.Id, preBackup.Id, restoredCount, unresolvedCount, warnings);
     }
 
+    /// <summary>
+    /// Atomically restores a full-document checkpoint (hierarchy, prose, citations, active template,
+    /// export profile, and figure/table metadata) while capturing a protected pre-restore backup
+    /// inside the same database transaction. Any failure or session change before commit rolls back
+    /// both the manuscript changes and the uncommitted pre-restore backup record.
+    /// </summary>
     public async Task<RestoreVersionResultDto> RestoreDocumentVersionAsync(
         Guid workspaceId,
         Guid versionId,
         CancellationToken cancellationToken = default)
     {
         await AuthorizeWorkspaceAsync(workspaceId, requireWritable: true, cancellationToken).ConfigureAwait(false);
+        var owner = currentUser.ResearcherId;
+        var session = currentUser.ActiveSessionId;
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
         var version = await db.ResearchDocumentVersions.AsNoTracking()
@@ -317,8 +325,9 @@ public sealed partial class DocumentVersionService(
                 if (await db.ResearchDocumentSections.AnyAsync(s => s.Id == snap.SectionId, cancellationToken).ConfigureAwait(false))
                     throw new InvalidOperationException("A historical section identity belongs to another document.");
                 sec = new ResearchDocumentSection { Id = snap.SectionId, ResearchDocumentId = doc.Id, CreatedUtc = utcNow };
-                doc.Sections.Add(sec);
                 db.ResearchDocumentSections.Add(sec);
+                // EF tracking fix-up may already attach the child to the loaded document collection.
+                if (!doc.Sections.Any(s => s.Id == sec.Id)) doc.Sections.Add(sec);
             }
             if (snap.Structure is { } structure)
             {
@@ -391,7 +400,10 @@ public sealed partial class DocumentVersionService(
             doc.FormattingJson = state.FormattingJson;
             doc.CitationStyle = state.CitationStyle;
             if (state.Version >= 3)
+            {
+                await ValidateHistoricalObjectOwnershipAsync(db, doc, state, cancellationToken).ConfigureAwait(false);
                 await RestoreObjectAnchorsAsync(db, doc, state, existingRefIds, warnings, cancellationToken).ConfigureAwait(false);
+            }
         }
         else warnings.Add("Legacy checkpoint: hierarchy, active template and formatting were not captured; existing values were retained.");
         foreach (var a in snapAnchors.Where(x => existingSecIds.Contains(x.SectionId)))
@@ -429,6 +441,8 @@ public sealed partial class DocumentVersionService(
         doc.ConcurrencyVersion++;
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        if (currentUser.ResearcherId != owner || currentUser.ActiveSessionId != session || currentUser.IsLocked)
+            throw new UnauthorizedAccessException("The researcher session changed. Document restoration was rolled back.");
         await restoreTransaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         memoryCache?.InvalidateWorkspace(workspaceId);
         await citationService.RefreshInlineCitationsAsync(workspaceId, cancellationToken).ConfigureAwait(false);

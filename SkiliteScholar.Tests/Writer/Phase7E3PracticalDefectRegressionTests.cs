@@ -602,9 +602,9 @@ public sealed class Phase7E3PracticalDefectRegressionTests
 
         foreach (var (label, chapterCount, parasPerSection) in new[]
         {
-            ("50p", 5, 16),
-            ("100p", 8, 22),
-            ("200p", 12, 30)
+            ("50p", 5, 19),
+            ("100p", 8, 26),
+            ("200p", 12, 36)
         })
         {
             using var scope = new IsolatedStorageScope();

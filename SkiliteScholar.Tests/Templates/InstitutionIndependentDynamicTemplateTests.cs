@@ -188,7 +188,7 @@ public sealed class InstitutionIndependentDynamicTemplateTests
 
         // ===== INSTITUTION 1: 4-Chapter Harvard Proposal (Roman Numerals + Lettered Subsections) =====
         var uccPdf = BuildPdf(Path.Combine(scope.RootDirectory, "Inst1_Harvard_Proposal.pdf"),
-            ["UNIVERSITY OF CAPE COAST", "SCHOOL OF PHYSICAL SCIENCES", "POSTGRADUATE PROPOSAL TEMPLATE", "All references must follow Harvard referencing style.", "Abstract"],
+            ["UNIVERSITY OF CAPE COAST", "SCHOOL OF PHYSICAL SCIENCES", "POSTGRADUATE PROPOSAL TEMPLATE", "All references must follow Harvard (Cite Them Right) referencing style.", "Abstract"],
             ["CHAPTER I", "INTRODUCTION", "a. Problem Statement", "b. Research Objectives", "CHAPTER II", "PRELIMINARY LITERATURE", "CHAPTER III", "PROPOSED METHODOLOGY", "CHAPTER IV", "WORK PLAN AND BUDGET", "References"]);
         var prev1 = await pdfImporter.InspectPdfAsync(uccPdf);
         Assert.True(prev1.Succeeded);
