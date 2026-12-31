@@ -418,8 +418,21 @@ public sealed partial class SectionAiDraftService(
             };
 
         EnsureGenerationActor(originatingResearcherId, generationSession);
-        if (!AcademicWritingPolicy.FitsInputBudget(systemPrompt, userPrompt, request.MaxInputTokenBudget))
-            return FailedPreview(request, bridge.SectionHeading, "The required context exceeds your input budget. Narrow the selection or context before retrying; no generation request was sent.", utcNow);
+        var modelContextWindow = selectedProfile?.Models.FirstOrDefault(m => m.ModelId == effectiveModelId)?.MaxContextTokens;
+        var effectiveInputBudget = AiContextBudgetCalculator.ComputeEffectiveInputBudget(
+            request.MaxInputTokenBudget, defaultContractBudget: 7000, modelContextWindow, maxTokens);
+        if (!AcademicWritingPolicy.FitsInputBudget(systemPrompt, userPrompt, effectiveInputBudget))
+        {
+            var estTokens = AiContextBudgetCalculator.EstimateTokens(systemPrompt, userPrompt);
+            var contributors = new List<AiContextContributorDto>
+            {
+                new("System & academic policy", AiContextBudgetCalculator.EstimateTokens(systemPrompt, null), true, true),
+                new("Section context & evidence", AiContextBudgetCalculator.EstimateTokens(null, userPrompt), true, true)
+            };
+            return FailedPreview(request, bridge.SectionHeading,
+                AiContextBudgetCalculator.BuildOversizedBudgetMessage(estTokens, effectiveInputBudget, maxTokens, effectiveModelId, contributors),
+                utcNow);
+        }
         var componentGenerationClaim = researchStructure is null ? null : await ClaimComponentGenerationAsync(request,
             researchStructure.Context.Fingerprint, sectionMeta.ConcurrencyVersion, selectedProfile?.Id, effectiveModelId, cancellationToken).ConfigureAwait(false);
         if (componentGenerationClaim?.Completed is { } completedGeneration) return completedGeneration;
@@ -856,8 +869,17 @@ public sealed partial class SectionAiDraftService(
             maxTokens = Math.Min(maxTokens, remaining);
         }
         EnsureGenerationActor(workspace.OwnerResearcherId, continuationSession);
-        if (!AcademicWritingPolicy.FitsInputBudget(continuationSystemPrompt, contUserSb.ToString(), request.OriginalRequest.MaxInputTokenBudget))
-            return existing with { ErrorMessage = "Continuation context exceeds your input budget. Narrow the scope before retrying; your draft is unchanged." };
+        var contContextWindow = selectedProfile?.Models.FirstOrDefault(m => m.ModelId == effectiveModelId)?.MaxContextTokens;
+        var contEffectiveBudget = AiContextBudgetCalculator.ComputeEffectiveInputBudget(
+            request.OriginalRequest.MaxInputTokenBudget, defaultContractBudget: 7000, contContextWindow, maxTokens);
+        if (!AcademicWritingPolicy.FitsInputBudget(continuationSystemPrompt, contUserSb.ToString(), contEffectiveBudget))
+        {
+            var estTokens = AiContextBudgetCalculator.EstimateTokens(continuationSystemPrompt, contUserSb.ToString());
+            return existing with
+            {
+                ErrorMessage = AiContextBudgetCalculator.BuildOversizedBudgetMessage(estTokens, contEffectiveBudget, maxTokens, effectiveModelId)
+            };
+        }
         var temperature = request.OriginalRequest.WritingStyle == AcademicWritingStyle.TechnicalDocumentation ? 0.25f : 0.4f;
 
         AiGenerationResponse aiResponse;

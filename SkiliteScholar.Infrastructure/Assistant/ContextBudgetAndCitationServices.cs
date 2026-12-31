@@ -47,9 +47,19 @@ public sealed class ContextBudgetService : IContextBudgetService
         }
 
         // 1. Academic evidence gets highest priority after core project/section context.
+        //    Deduplicate identical normalized passages before counting tokens so repeated content never bloats budget.
         var keptAcademic = new List<EvidenceReferenceDto>();
+        var seenAcademicPassages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var ev in academicEvidence)
         {
+            var normalizedPassage = Regex.Replace(ev.RetrievedPassage ?? string.Empty, @"\s+", " ").Trim();
+            if (!string.IsNullOrEmpty(normalizedPassage) && !seenAcademicPassages.Add(normalizedPassage))
+            {
+                trimmed = true;
+                excluded.Add($"Removed duplicate academic passage from \"{ev.SourceTitle}\" ({ev.LocationLabel}) to preserve context budget.");
+                continue;
+            }
+
             var cost = EstimateTokens(ev.RetrievedPassage) + 45;
             if (used + cost <= budget)
             {
@@ -63,10 +73,18 @@ public sealed class ContextBudgetService : IContextBudgetService
             }
         }
 
-        // 2. Selected project evidence next.
+        // 2. Selected project evidence next (deduplicated by EvidenceId).
         var keptProject = new List<RagProjectEvidenceRecord>();
+        var seenProjectIds = new HashSet<Guid>();
         foreach (var pe in projectEvidence)
         {
+            if (!seenProjectIds.Add(pe.EvidenceId))
+            {
+                trimmed = true;
+                excluded.Add($"Removed duplicate project evidence \"{pe.Title}\" to preserve context budget.");
+                continue;
+            }
+
             var cost = EstimateTokens(pe.ExtractedTextPreview ?? pe.Description ?? pe.Title) + EstimateTokens(pe.VisualContextSummary ?? "") + 35;
             if (used + cost <= budget)
             {

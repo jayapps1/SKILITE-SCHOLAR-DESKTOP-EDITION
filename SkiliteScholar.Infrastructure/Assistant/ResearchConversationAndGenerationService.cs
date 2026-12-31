@@ -269,11 +269,21 @@ public sealed class ResearchConversationAndGenerationService(
                 assembled.ProviderReadinessMessage ?? "No AI provider is configured for text generation. Open AI Providers to configure a personal, local, or Skilite Cloud provider.");
         }
 
-        // 2. Build strictly delimited prompt bundle.
+        // 2. Build strictly delimited prompt bundle and evaluate model-aware effective input budget.
         var prompt = promptBuilder.BuildPrompt(assembled);
-        if (prompt.EstimatedTokens > request.MaxInputTokenBudget)
+        var effectiveInputBudget = SkiliteScholar.Application.AI.AiContextBudgetCalculator.ComputeEffectiveInputBudget(
+            request.MaxInputTokenBudget, defaultContractBudget: 6000, modelContextWindowTokens: null, reservedOutputTokens: 2048);
+        if (prompt.EstimatedTokens > effectiveInputBudget)
+        {
+            var contributors = new List<SkiliteScholar.Application.AI.AiContextContributorDto>
+            {
+                new("System instructions", SkiliteScholar.Application.AI.AiContextBudgetCalculator.EstimateTokens(prompt.SystemPrompt, null), true, true),
+                new("Research context & prompt", SkiliteScholar.Application.AI.AiContextBudgetCalculator.EstimateTokens(null, prompt.UserPrompt), true, true)
+            };
             return new ResearchGenerationOutcome(false, null, null, assembled, null,
-                "Required context exceeds your input budget. Narrow the request or exclude optional context before sending; no generation call was made.");
+                SkiliteScholar.Application.AI.AiContextBudgetCalculator.BuildOversizedBudgetMessage(
+                    prompt.EstimatedTokens, effectiveInputBudget, 2048, assembled.ConfiguredModelId, contributors));
+        }
 
         // 3. Persist the user message first.
         var utcNow = timeProvider.GetUtcNow().UtcDateTime;
