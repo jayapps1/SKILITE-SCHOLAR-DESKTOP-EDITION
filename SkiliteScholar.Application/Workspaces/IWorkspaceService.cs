@@ -59,7 +59,25 @@ public sealed record WorkspaceDeletionResult(
     bool FilesPreservedByUser,
     bool FilesDeletedCompletely,
     int RemainingLockedFiles,
-    string? ErrorMessage);
+    string? ErrorMessage,
+    string? DiagnosticReferenceId = null);
+
+/// <summary>
+/// Actual counts of workspace-owned records and storage displayed in the deletion confirmation dialog.
+/// </summary>
+public sealed record WorkspaceDeletionImpactDto(
+    Guid WorkspaceId,
+    string WorkspaceTitle,
+    int DocumentSectionCount,
+    int DocumentWordCount,
+    int AcademicSourceCount,
+    int QuestionnaireCount,
+    int RespondentCount,
+    int FigureCount,
+    int TableCount,
+    int VersionCount,
+    long LocalStorageBytes,
+    bool IsCloudSyncEnabled);
 
 /// <summary>
 /// Manages researcher-scoped workspace directories safely under <c>Workspaces\{ResearcherId}\{WorkspaceId}\</c>.
@@ -104,6 +122,14 @@ public interface IWorkspaceService
         string freshTotpCode,
         bool keepWorkspaceFiles = false,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Computes actual workspace dependency counts for the deletion confirmation dialog.
+    /// </summary>
+    Task<WorkspaceDeletionImpactDto?> GetDeletionImpactAsync(
+        Guid workspaceId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<WorkspaceDeletionImpactDto?>(null);
 
     Task SyncWorkspaceContextAsync(bool restoreLastOpened = false, CancellationToken cancellationToken = default);
 

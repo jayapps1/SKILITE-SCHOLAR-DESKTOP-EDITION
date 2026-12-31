@@ -248,6 +248,9 @@ public sealed partial class WorkspacesViewModel : PageViewModel
     [ObservableProperty]
     public partial string? DeleteError { get; set; }
 
+    [ObservableProperty]
+    public partial string? DeletionImpactSummary { get; set; }
+
     public bool IsGuestSession => _currentUser?.IsGuest == true;
 
     /// <summary>
@@ -542,11 +545,49 @@ public sealed partial class WorkspacesViewModel : PageViewModel
         ConfirmPermanentDeletionChecked = false;
         DeleteTotpInput = string.Empty;
         DeleteError = null;
+        DeletionImpactSummary = "Loading workspace contents…";
         OnPropertyChanged(nameof(IsGuestSession));
         OnPropertyChanged(nameof(DeleteVerificationLabel));
         OnPropertyChanged(nameof(DeleteVerificationHint));
         OnPropertyChanged(nameof(CanConfirmPermanentDelete));
         IsDeletePanelOpen = true;
+        _ = LoadDeletionImpactAsync(item.Id);
+    }
+
+    private async Task LoadDeletionImpactAsync(Guid workspaceId)
+    {
+        try
+        {
+            var impact = await _workspaceService.GetDeletionImpactAsync(workspaceId);
+            if (DeletingWorkspace?.Id != workspaceId) return;
+            if (impact is null)
+            {
+                DeletionImpactSummary = null;
+                return;
+            }
+
+            var sizeMb = impact.LocalStorageBytes / (1024.0 * 1024.0);
+            var sizeLabel = impact.LocalStorageBytes < 1024 * 1024
+                ? $"{Math.Max(0, impact.LocalStorageBytes / 1024.0):F1} KB"
+                : $"{sizeMb:F2} MB";
+            var cloudLabel = impact.IsCloudSyncEnabled
+                ? "Cloud-synced (local removal disconnects sync; remote cloud backups remain untouched)"
+                : "Local only (no cloud connectivity required)";
+
+            DeletionImpactSummary =
+                $"• {impact.DocumentSectionCount} manuscript section(s) ({impact.DocumentWordCount:N0} words)\n" +
+                $"• {impact.AcademicSourceCount} academic source(s) · {impact.QuestionnaireCount} questionnaire(s) ({impact.RespondentCount} responses)\n" +
+                $"• {impact.FigureCount} figure(s) · {impact.TableCount} table(s) · {impact.VersionCount} saved version(s)\n" +
+                $"• Local storage: {sizeLabel} · {cloudLabel}";
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not load deletion impact summary for workspace {WorkspaceId}", workspaceId);
+            if (DeletingWorkspace?.Id == workspaceId)
+            {
+                DeletionImpactSummary = null;
+            }
+        }
     }
 
     [RelayCommand]
@@ -557,6 +598,7 @@ public sealed partial class WorkspacesViewModel : PageViewModel
         ConfirmPermanentDeletionChecked = false;
         DeleteTotpInput = string.Empty;
         DeleteError = null;
+        DeletionImpactSummary = null;
     }
 
     [RelayCommand]
@@ -617,11 +659,12 @@ public sealed partial class WorkspacesViewModel : PageViewModel
         await RunBusyAsync(async () =>
         {
             result = await _workspaceService.DeletePermanentlyAsync(target.Id, rawInput, KeepWorkspaceFilesOnDelete);
-        }, "Deleting workspace…", "Could not delete the workspace.", _logger);
+        }, "Deleting workspace…", "Could not delete the workspace. Your workspace data was preserved; check the message below or archive the workspace instead.", _logger);
 
         DeleteTotpInput = string.Empty;
         if (result is null)
         {
+            DeleteError ??= ErrorMessage ?? "Could not delete the workspace. Your workspace data was preserved; you can archive it instead or retry.";
             return;
         }
 

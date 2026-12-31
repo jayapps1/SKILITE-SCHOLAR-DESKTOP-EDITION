@@ -350,7 +350,16 @@
                         <!-- Persistent Permanent Data-Loss Warning -->
                         <TextBlock Style="{StaticResource Text.Body}" Foreground="{DynamicResource Brush.ErrorText}"
                                    Text="This action permanently deletes the local workspace, Research Starter, templates, sources, citations, drafts, diagrams, literature matrices, and version history. It cannot be undone."
-                                   TextWrapping="Wrap" Margin="0,0,0,12" />
+                                   TextWrapping="Wrap" Margin="0,0,0,10" />
+
+                        <!-- Actual Workspace Contents Summary (Batch 6A UX-01 / Design A4) -->
+                        <Border Style="{StaticResource Panel.Inset}" Padding="10" Margin="0,0,0,10"
+                                Visibility="{Binding DeletionImpactSummary, Converter={StaticResource NullToVisibility}}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Text.BodyStrong}" Text="This workspace contains" Margin="0,0,0,4" />
+                                <TextBlock Style="{StaticResource Text.Caption}" Text="{Binding DeletionImpactSummary}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
 
                         <!-- Non-destructive alternatives (Archive & Cloud Backup) -->
                         <Border Style="{StaticResource Panel.Inset}" Padding="10" Margin="0,0,0,12">
