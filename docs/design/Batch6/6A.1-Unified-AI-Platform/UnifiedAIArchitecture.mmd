@@ -1,0 +1,12 @@
+flowchart TD
+    Modules["All AI Modules\n(Writer, Assistant, Starter, Questionnaires, Diagrams, Citations, RAG)"]
+    Modules --> Exec["AiExecutionService\n(Central Request Coordinator)"]
+    Exec --> Mode{"Active Access Method"}
+    Mode -->|"Personal API"| Pers["Enabled Personal Profiles\n(OpenAI, Gemini, Anthropic, DeepSeek,\nOpenRouter, Groq, Mistral, Custom)"]
+    Mode -->|"Local AI"| Loc["Enabled Local AI Profile\n(Ollama Loopback Runtime)"]
+    Mode -->|"Skilite Cloud AI"| Cloud["SkiliteCloudManaged Profile\n(Server Entitlement Verified)"]
+    Pers --> Rank["Capability Filter &\nRecommended Model Selection"]
+    Loc --> Rank
+    Cloud --> Rank
+    Rank --> Adapters["Verified Provider Adapters\n(Native Gemini, Native Anthropic,\nOpenAI-Compatible, OllamaLocal, Cloud)"]
+    Adapters --> Health["AiProviderHealthService\n(Independent Connection, Generation,\nEmbedding & Balance Readiness)"]

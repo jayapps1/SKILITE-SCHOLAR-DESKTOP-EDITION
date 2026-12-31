@@ -1,0 +1,7 @@
+flowchart TD
+    Select["Select Local AI (Ollama)"] --> Endpoint["Validate Loopback Endpoint\n(Default: http://localhost:11434)"]
+    Endpoint --> Detect["GET /api/tags\n(Non-Billable Runtime Detection)"]
+    Detect -->|"Unreachable"| Guide["Actionable Offline Guidance\n(Install Ollama + Pull Model;\nManual Research Unblocked)"]
+    Detect -->|"Available"| Filter["Split Installed Models:\nGeneration vs Embedding\n(nomic / bge / embed)"]
+    Filter --> Gen["POST /api/chat\n(Unary or NDJSON Streaming,\nZero External Transmission)"]
+    Filter --> Emb["POST /api/embed\n(Local Vectors, Zero API Cost)"]

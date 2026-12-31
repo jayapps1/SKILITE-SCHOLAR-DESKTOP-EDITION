@@ -1,0 +1,8 @@
+flowchart LR
+    Sidebar["Sidebar Navigation"]
+    Sidebar --> AiProviders["AI Providers & Health\n(Sole Authoritative AI Config)"]
+    Sidebar --> Settings["General Settings\n(Read-Only AI Summary +\nAccount, Theme, Storage, Cloud Link)"]
+    Sidebar --> Billing["Plans & Billing\n(Subscriptions, Paystack, Credits)"]
+    Settings -->|"Open AI Providers"| AiProviders
+    Writer["Research Writer\n(Compact AI Status Bar)"] -->|"Manage AI"| AiProviders
+    AiProviders -->|"Plans & Billing"| Billing

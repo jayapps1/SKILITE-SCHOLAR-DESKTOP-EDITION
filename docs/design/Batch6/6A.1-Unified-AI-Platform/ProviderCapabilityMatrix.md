@@ -1,0 +1,14 @@
+# Batch 6A.1 — Provider Capability & Verification Matrix
+
+| Provider | Adapter | Auth | Model Discovery | Text Gen | Streaming | Embeddings | Vision | Structured JSON | Context / Output Limits | Usage Reporting | Balance / Quota | Local Exec | Verification Status |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **OpenAI** | `OpenAiNative` | Bearer API key | `GET /models` | Yes | SSE | Yes (`/embeddings`) | Yes (`4o`/vision) | `json_object` | 128K / 16K | Measured | Unavailable via API key | No | Implemented + Mocked contract verified |
+| **Google Gemini** | `GeminiNative` | `x-goog-api-key` | `GET /models` | Yes (`:generateContent`) | Unary (fallback) | Yes (`:embedContent`) | Yes (`inlineData`) | `responseMimeType` | From API (`1M` / `8K`) | Measured (`usageMetadata`) | Unavailable via API key | No | Implemented + Mocked HTTP 400/200 contract verified; live key pending researcher |
+| **Anthropic Claude** | `AnthropicNative` | `x-api-key` + `anthropic-version` | `GET /models` | Yes (`/messages`) | Unary (fallback) | **Unsupported** (explicit error) | Yes (`base64`) | Prompt-guided | 200K / 8K | Measured (`usage`) | Unavailable via API key | No | Implemented + Mocked contract verified |
+| **DeepSeek** | `OpenAiCompatible` | Bearer API key | `GET /models` | Yes | SSE | No | No | `json_object` | 64K / 8K | Measured | **Supported** (`GET /user/balance`) | No | Implemented + Mocked contract verified |
+| **OpenRouter** | `OpenAiCompatible` | Bearer API key | `GET /models` | Yes | SSE | No | Model-dependent | `json_object` | Model-dependent | Measured | **Supported** (`GET /auth/key`) | No | Implemented + Mocked contract verified |
+| **Groq** | `OpenAiCompatible` | Bearer API key | `GET /models` | Yes | SSE | No | No | `json_object` | 128K / 8K | Measured | Unavailable via API key | No | Implemented + Mocked contract verified |
+| **Mistral AI** | `OpenAiCompatible` | Bearer API key | `GET /models` | Yes | SSE | Yes (`mistral-embed`) | No | `json_object` | 128K / 8K | Measured | Unavailable via API key | No | Implemented + Mocked contract verified |
+| **Ollama (Local)** | `OllamaLocal` | None (loopback) | `GET /api/tags` | Yes (`/api/chat`) | NDJSON | Yes (`/api/embed`) | Yes (`llava`/vision) | Prompt-guided | Model-dependent (conservative default) | Measured (`eval_count`) | Local runtime ($0) | **Yes** | Implemented + Mocked contract verified |
+| **Custom OpenAI-Compat** | `OpenAiCompatible` | Optional Bearer | Best-effort `GET /models` | Yes | SSE | Endpoint-dependent | Model-dependent | `json_object` | Unknown (conservative) | When returned | Unavailable | Optional loopback | Implemented + Mocked contract verified |
+| **Skilite Cloud AI** | `SkiliteCloudManaged` | Cloud Session | Server allowed list | Yes | Unary | Yes | Unsupported (explicit) | Yes | 128K / 4K | Server-authoritative | **Server-authoritative** | No | Implemented + Cloud integration tests verified |
