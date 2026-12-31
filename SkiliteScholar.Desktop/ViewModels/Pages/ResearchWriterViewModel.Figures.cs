@@ -14,6 +14,7 @@ namespace SkiliteScholar.Desktop.ViewModels.Pages;
 /// </summary>
 public sealed partial class ResearchWriterViewModel
 {
+    public event EventHandler<IReadOnlyDictionary<Guid, string>>? RefreshLiveFigureReferencesRequested;
     public ObservableCollection<DiagramArtifactDto> WorkspaceDiagrams { get; } = [];
     public ObservableCollection<DocumentFigureAnchorDto> SectionFigures { get; } = [];
     public ObservableCollection<DocumentTableAnchorDto> DocumentTables { get; } = [];
@@ -34,15 +35,19 @@ public sealed partial class ResearchWriterViewModel
 
     private async Task LoadFiguresAndDiagramsAsync(Guid workspaceId)
     {
+        var scope = CaptureVisualScope();
         try
         {
             var diagrams = await _diagramStudioService.ListForWorkspaceAsync(workspaceId);
+            if (!VisualScopeCurrent(scope)) return;
             WorkspaceDiagrams.Clear();
             foreach (var d in diagrams) WorkspaceDiagrams.Add(d);
             SelectedDiagramToInsert ??= WorkspaceDiagrams.FirstOrDefault();
 
             var lof = await _documentFigureService.BuildListOfFiguresAsync(workspaceId);
+            if (!VisualScopeCurrent(scope)) return;
             ListOfFiguresPreviewText = lof.FormattedListText;
+            RefreshLiveFigureReferencesRequested?.Invoke(this, lof.Entries.ToDictionary(f => f.Id, f => f.FigureNumberLabel));
 
             SectionFigures.Clear();
             if (SelectedSectionId.HasValue)
@@ -56,6 +61,7 @@ public sealed partial class ResearchWriterViewModel
             if (_activeDocumentId.HasValue)
             {
                 var tables = await _documentTableService.GetDocumentTablesAsync(workspaceId, _activeDocumentId.Value);
+                if (!VisualScopeCurrent(scope)) return;
                 DocumentTables.Clear();
                 foreach (var t in tables) DocumentTables.Add(t);
                 ListOfTablesPreviewText = tables.Count == 0
@@ -101,19 +107,37 @@ public sealed partial class ResearchWriterViewModel
     private async Task SyncFigureToLatestAsync(DocumentFigureAnchorDto? fig)
     {
         if (IsReadOnly || fig is null || _workspaceContext.Current is null || !SelectedSectionId.HasValue) return;
-        await _documentFigureService.UpdateFigureCaptionOrSyncAsync(_workspaceContext.Current.Id, fig.Id, syncToLatestRevision: true);
-        await LoadSectionInternalAsync(_workspaceContext.Current.Id, SelectedSectionId.Value);
-        await LoadFiguresAndDiagramsAsync(_workspaceContext.Current.Id);
-        _notifications.ShowSuccess("Figure updated", $"Synchronized {fig.FigureNumberLabel} to Revision {fig.LatestDiagramRevision}.");
+        var scope = CaptureVisualScope();
+        if (!await _dialogService.ConfirmAsync("Replace inserted figure revision?",
+            $"Replace {fig.FigureNumberLabel} revision {fig.SyncedDiagramRevision} with revision {fig.LatestDiagramRevision}? Review the latest image in Diagram Studio first. Existing explanatory prose will remain and may need review.",
+            "Replace Figure", "Keep Current") || !VisualScopeCurrent(scope)) return;
+        await _documentFigureService.UpdateFigureCaptionOrSyncAsync(scope.Workspace, fig.Id, syncToLatestRevision: true,
+            expectedSyncedRevision: fig.SyncedDiagramRevision, expectedLatestDiagramRevision: fig.LatestDiagramRevision);
+        if (!VisualScopeCurrent(scope)) return;
+        await LoadSectionInternalAsync(scope.Workspace, scope.Section!.Value, preserveStagedVisuals: true);
+        _notifications.ShowSuccess("Figure updated", $"Updated {fig.FigureNumberLabel}. Review the stored explanation against its current image.");
+    }
+
+    [RelayCommand]
+    private async Task ConfirmFigureExplanationReviewedAsync(DocumentFigureAnchorDto? figure)
+    {
+        var scope = CaptureVisualScope();
+        if (figure is null || !figure.RequiresExplanationReview || !VisualScopeCurrent(scope)) return;
+        if (!await _dialogService.ConfirmAsync("Confirm explanation review", "Have you checked that this explanation accurately describes the currently inserted visual revision?",
+            "Mark Reviewed", "Keep Pending") || !VisualScopeCurrent(scope)) return;
+        await _documentFigureService.UpdateFigureCaptionOrSyncAsync(scope.Workspace, figure.Id, newExplanation: figure.AcademicExplanation,
+            syncToLatestRevision: false, expectedSyncedRevision: figure.SyncedDiagramRevision);
+        if (VisualScopeCurrent(scope)) await LoadFiguresAndDiagramsAsync(scope.Workspace);
     }
 
     [RelayCommand]
     private async Task RemoveSectionFigureAsync(DocumentFigureAnchorDto? fig)
     {
         if (IsReadOnly || fig is null || _workspaceContext.Current is null || !SelectedSectionId.HasValue) return;
-        await _documentFigureService.RemoveFigureAsync(_workspaceContext.Current.Id, fig.Id);
-        await LoadSectionInternalAsync(_workspaceContext.Current.Id, SelectedSectionId.Value);
-        await LoadFiguresAndDiagramsAsync(_workspaceContext.Current.Id);
+        var scope = CaptureVisualScope();
+        await _documentFigureService.RemoveFigureAsync(scope.Workspace, fig.Id);
+        if (!VisualScopeCurrent(scope)) return;
+        await LoadSectionInternalAsync(scope.Workspace, scope.Section!.Value, preserveStagedVisuals: true);
         _notifications.ShowSuccess("Figure removed", "Removed linked figure and recalculated figure numbering.");
     }
 

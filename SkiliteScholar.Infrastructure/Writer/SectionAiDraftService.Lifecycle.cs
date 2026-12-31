@@ -32,10 +32,10 @@ public sealed partial class SectionAiDraftService
         var selected = new List<StructuredInlineRun>(); var offset = 0;
         foreach (var run in original)
         {
-            if (run.CitationAnchorId.HasValue && offset < start + length && offset + run.Text.Length > start)
+            if ((run.CitationAnchorId.HasValue || run.FigureAnchorId.HasValue) && offset < start + length && offset + run.Text.Length > start)
             {
                 if (offset < start || offset + run.Text.Length > start + length)
-                    throw new InvalidOperationException("The selection cuts through a citation. Select the complete citation and passage.");
+                    throw new InvalidOperationException("The selection cuts through a citation or figure reference. Select the complete reference and passage.");
                 selected.Add(run);
             }
             offset += run.Text.Length;
@@ -43,7 +43,7 @@ public sealed partial class SectionAiDraftService
         IReadOnlyList<StructuredInlineRun> result = replacement;
         foreach (var group in selected.GroupBy(r => r.Text, StringComparer.Ordinal))
         {
-            if (group.Key.Length == 0 || group.Select(r => r.CitationAnchorId).Distinct().Count() != 1)
+            if (group.Key.Length == 0 || group.Select(r => (r.CitationAnchorId, r.FigureAnchorId)).Distinct().Count() != 1)
                 throw new InvalidOperationException("Citation identity is ambiguous in this selection. Review the citations before applying.");
             var plain = string.Concat(result.Select(r => r.Text));
             var positions = new List<int>(); var next = 0;

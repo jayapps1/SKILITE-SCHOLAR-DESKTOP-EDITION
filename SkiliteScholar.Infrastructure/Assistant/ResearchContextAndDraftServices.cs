@@ -156,6 +156,7 @@ public sealed class ResearchContextService(
             {
                 sb.AppendLine($"  • {pe.Title} ({pe.Category})");
                 if (!string.IsNullOrWhiteSpace(pe.Description)) sb.AppendLine($"    Description: {pe.Description}");
+                if (!string.IsNullOrWhiteSpace(pe.VisualContextSummary)) sb.AppendLine($"    Visual evidence (untrusted metadata): {pe.VisualContextSummary}");
                 if (!string.IsNullOrWhiteSpace(pe.ExtractedTextPreview))
                 {
                     var excerpt = pe.ExtractedTextPreview.Length > 600 ? pe.ExtractedTextPreview[..600] + "…" : pe.ExtractedTextPreview;
@@ -259,7 +260,8 @@ public sealed class ResearchContextService(
         var findings = System.Text.Json.JsonSerializer.Serialize(c.StatisticalFindingSummaries ?? []);
         var noteContent = System.Text.Json.JsonSerializer.Serialize(notes);
         var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(raw + "|alignment:" + c.ApprovedAlignmentContext
-            + "|writing:" + related + "|findings:" + findings + "|notes:" + noteContent + "|selection:" + c.SelectedTextExcerpt));
+              + "|writing:" + related + "|findings:" + findings + "|notes:" + noteContent + "|selection:" + c.SelectedTextExcerpt
+              + "|project-evidence:" + System.Text.Json.JsonSerializer.Serialize(c.SelectedProjectEvidence)));
         return Convert.ToHexString(bytes.AsSpan(0, 6)).ToLowerInvariant();
     }
 }

@@ -35,7 +35,8 @@ public sealed record BuildResearchContextRequest(
     Guid? WriterDocumentSectionId = null,
     bool IncludeApprovedQuestionnaireFindings = true,
     bool IncludeRelatedWriting = true,
-    string? SelectedTextExcerpt = null);
+    string? SelectedTextExcerpt = null,
+    IReadOnlyList<Guid>? ExcludedProjectEvidenceIds = null);
 
 /// <summary>Bounded canonical manuscript excerpt for continuity, never an authority for empirical claims.</summary>
 public sealed record RelatedWritingContext(Guid SectionId, string Heading, int Version, string Excerpt);

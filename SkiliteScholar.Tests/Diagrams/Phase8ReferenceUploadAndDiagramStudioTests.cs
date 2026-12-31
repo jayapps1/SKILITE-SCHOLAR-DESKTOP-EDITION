@@ -25,7 +25,7 @@ using Xunit;
 
 namespace SkiliteScholar.Tests.Diagrams;
 
-public sealed class Phase8ReferenceUploadAndDiagramStudioTests
+public sealed partial class Phase8ReferenceUploadAndDiagramStudioTests
 {
     private sealed class DirectDbTemplateService(IDbContextFactory<ScholarDbContext> dbFactory) : IResearchTemplateService
     {
@@ -66,11 +66,14 @@ public sealed class Phase8ReferenceUploadAndDiagramStudioTests
     private sealed class FakeAiGen : IAiGenerationService
     {
         public int CallCount { get; private set; }
+        public string? ResponseOverride { get; set; }
+        public string? CapturedUserPrompt { get; private set; }
         public Task<AiGenerationResponse> GenerateTextAsync(
             string systemInstruction, string userPrompt, Guid? workspaceId = null, string? modelOverride = null,
             int? maxOutputTokens = null, float? temperature = null, bool expectJsonObject = false, CancellationToken ct = default)
         {
             CallCount++;
+            CapturedUserPrompt = userPrompt;
             const string json = """
                 {
                   "title": "Proposed Micro-Layered Desktop Architecture",
@@ -88,7 +91,7 @@ public sealed class Phase8ReferenceUploadAndDiagramStudioTests
                 }
                 """;
             return Task.FromResult(new AiGenerationResponse(
-                true, Guid.NewGuid(), json, "req_diag", modelOverride ?? "gpt-4o-mini",
+                true, Guid.NewGuid(), ResponseOverride ?? json, "req_diag", modelOverride ?? "gpt-4o-mini",
                 310, 140, AiUsageMeasurementKind.Estimated, 0.0007m, null, 40, AiErrorCategory.None, null, DateTime.UtcNow));
         }
     }

@@ -34,6 +34,11 @@ public enum DiagramType
     ResearchMethodologyFlowchart = 22,
     ResearchProcessDiagram = 23,
     GanttChart = 24,
+    OtherAcademicIllustration = 25,
+    OrganisationalChart = 26,
+    StudyAreaMap = 27,
+    InterfacePrototype = 28,
+    ApplicationScreenshot = 29,
 
     // Charts & Data Visualization
     BarChart = 30,
@@ -123,7 +128,8 @@ public sealed class DiagramRevision
 /// <summary>
 /// Dynamic link between a ResearchDocumentSection and an editable DiagramArtifact.
 /// Powers automatic Figure numbering (Continuous or Chapter-based), cross-references,
-/// List of Figures, and automatic preview updates when the source diagram is edited.
+/// List of Figures, and explicit synchronization of approved visual revisions. Saving
+/// the source diagram does not authorize changing an existing manuscript occurrence.
 /// </summary>
 public sealed class DocumentFigureAnchor
 {
@@ -138,6 +144,9 @@ public sealed class DocumentFigureAnchor
     public string CrossReferenceKey { get; set; } = string.Empty;
     public string Caption { get; set; } = string.Empty;
     public string? AcademicExplanation { get; set; }
+    /// <summary>Revision explicitly used or reviewed for the stored explanation. Null legacy
+    /// provenance is treated as requiring review when an explanation is present.</summary>
+    public int? ExplanationDiagramRevision { get; set; }
     public string? SourceAttribution { get; set; }
     public Guid? SupportingReferenceId { get; set; }
 

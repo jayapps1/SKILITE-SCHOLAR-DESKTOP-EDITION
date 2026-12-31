@@ -545,7 +545,11 @@ public sealed class Phase7B5EPreviewExportProductionTests
             await SaveRich(appA, [new StructuredBlock("paragraph", "Justify", Runs: [new StructuredInlineRun("Checklist of fixture deployment parameters and database backup schedules.")])]);
 
             // Seed 1 valid 4x4 RGB PNG Figure & 1 Academic Table so both LOF and LOT are verified in DOCX and PDF!
-            var pngPath = Path.Combine(scope.RootDirectory, "dsams_arch.png");
+            // Export fidelity fixtures use the same owned storage contract as production.
+            // Foreign/invalid persisted paths are covered separately by recovery/isolation tests.
+            var pngRelativePath = Path.Combine("Diagrams", "dsams_arch.png");
+            var pngPath = Path.Combine(scope.Paths.GetWorkspaceDirectory(userId, wsId), pngRelativePath);
+            Directory.CreateDirectory(Path.GetDirectoryName(pngPath)!);
             await File.WriteAllBytesAsync(pngPath, BuildMinimalValidRgbPng(40, 24));
             await using (var db = scope.ContextFactory.CreateDbContext())
             {
@@ -554,7 +558,7 @@ public sealed class Phase7B5EPreviewExportProductionTests
                 {
                     Id = diagId, WorkspaceId = wsId, Title = "DSAMS Three-Tier Architecture",
                     DiagramType = DiagramType.SystemArchitecture,
-                    RenderedPngRelativePath = pngPath, CreatedUtc = now, UpdatedUtc = now
+                    RenderedPngRelativePath = pngRelativePath, CreatedUtc = now, UpdatedUtc = now
                 });
                 db.DocumentFigureAnchors.Add(new DocumentFigureAnchor
                 {

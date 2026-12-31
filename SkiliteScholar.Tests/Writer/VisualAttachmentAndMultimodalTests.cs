@@ -39,7 +39,7 @@ namespace SkiliteScholar.Tests.Writer;
 /// offline numbered figure insertion, DOCX image embedding, round-trip figure identity,
 /// quick commands (/image, /figure, /interface), and text-only regression.
 /// </summary>
-public sealed class VisualAttachmentAndMultimodalTests
+public sealed partial class VisualAttachmentAndMultimodalTests
 {
     private static readonly byte[] ValidPngA = Convert.FromBase64String(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");

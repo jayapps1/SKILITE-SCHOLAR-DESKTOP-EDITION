@@ -18,7 +18,14 @@ public enum VisualEvidenceClassification
     StatisticalChart = 11,
     TestingEvidence = 12,
     ConceptualFramework = 13,
-    OtherVisualEvidence = 14
+    OtherVisualEvidence = 14,
+    StateMachineDiagram = 15,
+    TheoreticalFramework = 16,
+    ResearchMethodologyFlowchart = 17,
+    ResearchProcessDiagram = 18,
+    OrganisationalChart = 19,
+    StudyAreaMap = 20,
+    ResearchPhotograph = 21
 }
 
 public enum VisualEvidenceStatus
@@ -66,7 +73,12 @@ public sealed record DraftVisualAttachmentDto(
     Guid? LinkedObjectiveId = null,
     Guid? LinkedEvidenceId = null,
     string AdditionalInstructions = "",
-    bool ContainsPotentialPiiWarning = false);
+    bool ContainsPotentialPiiWarning = false,
+    Guid? OriginalSourceEvidenceId = null,
+    string? ExternalSourceLink = null,
+    string? AccessibilityDescription = null,
+    int? FigureInsertionBlockIndex = null,
+    int? OriginalSourcePageNumber = null);
 
 /// <summary>
 /// Structured figure insertion proposal returned alongside an AI draft preview.
@@ -82,7 +94,8 @@ public sealed record ProposedFigureInsertionDto(
     string FullLocalPath,
     VisualEvidenceClassification Classification,
     VisualEvidenceStatus EvidenceStatus,
-    bool IsSelectedForInsertion = true);
+    bool IsSelectedForInsertion = true,
+    int? ProposedBlockIndex = null);
 
 public sealed record VisualAttachmentValidationResult(
     bool IsValid,
@@ -102,10 +115,33 @@ public sealed record VisualEvidenceLibraryItemDto(
     string ContentSha256,
     string FullLocalPath,
     string RelativeWorkspacePath,
-    DateTime CreatedUtc);
+    DateTime CreatedUtc,
+    VisualEvidenceMetadata? VisualMetadata = null,
+    int ConcurrencyVersion = 1);
+
+/// <summary>Metadata on one existing ProjectEvidence identity. Section ids refer to the canonical
+/// document hierarchy, not a chapter number; source and representation remain independently preserved.</summary>
+public sealed record VisualEvidenceMetadata(
+    int Version,
+    VisualEvidenceClassification Classification,
+    bool ClassificationApproved,
+    VisualEvidenceStatus EvidenceStatus,
+    IReadOnlyList<Guid> SectionIds,
+    Guid? OriginalSourceEvidenceId = null,
+    string? ExternalSourceLink = null,
+    string? AccessibilityDescription = null,
+    string? ExportRepresentationRelativePath = null,
+    string? ExportRepresentationSha256 = null,
+    int ExportWidthPx = 0,
+    int ExportHeightPx = 0,
+    int? OriginalSourcePageNumber = null);
 
 public interface IVisualAttachmentService
 {
+    Task SetSectionAssociationAsync(Guid workspaceId, Guid evidenceId, Guid sectionId, bool attach, CancellationToken ct = default);
+    Task UpdateVisualMetadataAsync(Guid workspaceId, Guid evidenceId, string title, string? description,
+        VisualEvidenceMetadata metadata, int expectedVersion, CancellationToken ct = default);
+    Task RegisterDerivedPngAsync(Guid workspaceId, Guid evidenceId, byte[] pngBytes, CancellationToken ct = default);
     Task<VisualAttachmentValidationResult> ValidateAndStageFileAsync(
         Guid workspaceId,
         string sourceFilePath,
@@ -119,7 +155,7 @@ public interface IVisualAttachmentService
         byte[] pngBytes,
         string? suggestedFileName = null,
         VisualEvidenceClassification classification = VisualEvidenceClassification.ApplicationScreenshot,
-        VisualEvidenceStatus status = VisualEvidenceStatus.ImplementedSystem,
+        VisualEvidenceStatus status = VisualEvidenceStatus.ProposedDesign,
         CancellationToken ct = default);
 
     Task<IReadOnlyList<VisualEvidenceLibraryItemDto>> ListImageEvidenceForWorkspaceAsync(

@@ -80,6 +80,7 @@ internal static class AppHost
         services.AddPage<SourcesEvidenceView, SourcesEvidenceViewModel>(AppRoutes.SourcesEvidence);
         services.AddPage<AiAssistantView, AiAssistantViewModel>(AppRoutes.AiAssistant);
         services.AddPage<ResearchWriterView, ResearchWriterViewModel>(AppRoutes.ResearchWriter);
+        services.AddSingleton<VisualSectionSelection>();
         services.AddPage<DiagramStudioView, DiagramStudioViewModel>(AppRoutes.DiagramStudio);
         services.AddPage<LiteratureMatrixView, LiteratureMatrixViewModel>(AppRoutes.LiteratureMatrix);
         services.AddPage<QuestionnairesDataView, QuestionnairesDataViewModel>(AppRoutes.QuestionnairesData);

@@ -67,6 +67,15 @@ public sealed partial class NativeDiagramRenderingEngine : IDiagramRenderingEngi
 
     public DiagramDefinitionModel CreateStarterTemplate(DiagramType type) => type switch
     {
+        DiagramType.ConceptualFramework or DiagramType.TheoreticalFramework => new(1, type, DiagramLayoutDirection.LeftToRight,
+            [new("concept_a", "Research concept A", "rectangle"), new("concept_b", "Research concept B", "rectangle")],
+            [new("concept_relation", "concept_a", "concept_b", "Proposed relationship - verify against approved model")]),
+        DiagramType.ResearchMethodologyFlowchart or DiagramType.ResearchProcessDiagram => new(1, type, DiagramLayoutDirection.TopToBottom,
+            [new("design", "Design study", "rounded"), new("collect", "Collect authorised evidence", "rounded"), new("analyse", "Analyse and interpret evidence", "rounded")],
+            [new("step_1", "design", "collect"), new("step_2", "collect", "analyse")]),
+        DiagramType.UmlActivity or DiagramType.UmlState => new(1, type, DiagramLayoutDirection.TopToBottom,
+            [new("initial", "Initial state", "state"), new("next", "Next state or activity", "state"), new("final", "Final state", "state")],
+            [new("transition_1", "initial", "next", "Review transition"), new("transition_2", "next", "final", "Review transition")]),
         DiagramType.UmlUseCase => new(1, type, DiagramLayoutDirection.LeftToRight,
         [
             new("actor_1", "Researcher", "actor", "Primary Actor"),
@@ -173,6 +182,8 @@ public sealed partial class NativeDiagramRenderingEngine : IDiagramRenderingEngi
             var pts = definition.ChartPoints ?? [];
             if (pts.Count == 0) errors.Add("Charts and Gantt timelines require at least one real data point.");
             if (pts.Count > MaxChartPointsLimit) errors.Add($"Chart exceeds maximum limit of {MaxChartPointsLimit} data points.");
+            if (pts.Any(p => !double.IsFinite(p.Value) || p.SecondaryValue.HasValue && !double.IsFinite(p.SecondaryValue.Value)))
+                errors.Add("Chart coordinates must be finite values.");
             if (definition.DiagramType == DiagramType.GanttChart && pts.Any(point => !double.IsFinite(point.Value)
                 || point.Value < 0 || (point.SecondaryValue.HasValue && !double.IsFinite(point.SecondaryValue.Value))
                 || point.Label.Length > 2000)) errors.Add("Gantt tasks require finite, non-negative durations and labels within the local renderer limit.");
@@ -208,6 +219,9 @@ public sealed partial class NativeDiagramRenderingEngine : IDiagramRenderingEngi
                 if (string.IsNullOrWhiteSpace(n.Id)) errors.Add("Every diagram node must have a non-empty Id.");
                 else if (!nodeIds.Add(n.Id)) errors.Add($"Duplicate node Id detected: '{n.Id}'.");
                 if (string.IsNullOrWhiteSpace(n.Label)) warnings.Add($"Node '{n.Id}' has an empty label.");
+                if (n.Id.Length > 100 || n.Label.Length > 2000 || (n.Attributes?.Sum(a => a.Length) ?? 0) > 10_000
+                    || (n.Methods?.Sum(m => m.Length) ?? 0) > 10_000)
+                    errors.Add("Node content exceeds the bounded local renderer limits.");
             }
 
             foreach (var e in definition.Edges)
@@ -222,6 +236,21 @@ public sealed partial class NativeDiagramRenderingEngine : IDiagramRenderingEngi
             {
                 warnings.Add("Use Case diagram should use 'actor' and 'oval' shapes for proper UML notation.");
             }
+            if (definition.DiagramType == DiagramType.UmlUseCase &&
+                (!definition.Nodes.Any(n => n.Shape == "actor") || !definition.Nodes.Any(n => n.Shape == "oval")))
+                warnings.Add("Review use-case notation: both actors and use cases are expected. Confirm the system boundary and associations.");
+            if (definition.DiagramType == DiagramType.UmlClass && definition.Nodes.Any(n => n.Shape != "class"))
+                warnings.Add("Review class notation: use class compartments and check attributes, operations and relationship multiplicities.");
+            if (definition.DiagramType is DiagramType.EntityRelationshipDiagram or DiagramType.DatabaseSchema)
+            {
+                if (definition.Nodes.Any(n => n.Attributes is not { Count: > 0 })) warnings.Add("Some entities have no supplied attributes. Verify the model against the approved schema; missing keys are not inferred.");
+                if (definition.Edges.Any(e => string.IsNullOrWhiteSpace(e.SourceMultiplicity) && string.IsNullOrWhiteSpace(e.TargetMultiplicity) && string.IsNullOrWhiteSpace(e.Label)))
+                    warnings.Add("Some data relationships have no documented cardinality. Add only schema-supported multiplicities.");
+            }
+            if (definition.DiagramType == DiagramType.DataFlowDiagram)
+                warnings.Add("Review DFD entities, processes, stores, labelled flows and decomposition level. A rendered connected-box model does not establish conventional DFD compliance.");
+            if (definition.DiagramType is DiagramType.ConceptualFramework or DiagramType.TheoreticalFramework)
+                warnings.Add("Review conceptual relationships against the approved research model. Arrows do not establish causation or empirical support.");
         }
 
         return new DiagramValidationResult(errors.Count == 0, errors, warnings);

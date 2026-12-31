@@ -474,7 +474,8 @@ public sealed partial class ResearchWriterViewModel
             ResearchComponentIntent: SelectedResearchComponentIntent.Value,
             ResearchComponentPurpose: SelectedResearchComponentPurpose.Value == ResearchComponentScope.Unconfirmed ? null : SelectedResearchComponentPurpose.Value,
             ResearchGenerationOperationId: Guid.NewGuid(),
-            MaxCumulativeOutputTokens: CumulativeOutputTokenBudget);
+            MaxCumulativeOutputTokens: CumulativeOutputTokenBudget,
+            ExcludedVisualEvidenceIds: _excludedVisualEvidenceIds.ToArray());
     }
 
     private void DisplayPreview(SectionAiDraftPreviewDto preview)
@@ -482,6 +483,7 @@ public sealed partial class ResearchWriterViewModel
         if (preview.OriginatingResearcherId != Guid.Empty && (_currentUser.ResearcherId != preview.OriginatingResearcherId || _currentUser.IsLocked)) return;
         ClearWriterResearchReview();
         CurrentAiPreview = preview;
+        ShowVisualPlacementProposals(preview);
         HasCurrentAiPreview = preview.Succeeded;
         ShowCreditTopUpCta = preview.RequiresCreditTopUp;
 
@@ -593,6 +595,7 @@ public sealed partial class ResearchWriterViewModel
             // Consumes ZERO additional AI generation credits!
             cancellationToken.ThrowIfCancellationRequested();
             if (!IsCurrent()) return;
+            var priorVisualContent = _loadedSection?.Content;
             var updated = await _sectionAiDraftService.ApplyPreviewToSectionAsync(new ApplyDraftPreviewRequest(
                 preview.WorkspaceId,
                 preview.SectionId,
@@ -606,6 +609,8 @@ public sealed partial class ResearchWriterViewModel
                 IdempotencyKey: preview.PreviewId,
                 ResearchComponentApproval: _pendingResearchApproval), cancellationToken);
             if (!IsCurrent()) return;
+            AdjustAcceptedFigureSuggestions(preview, mode, priorVisualContent);
+            UpdateFigurePlacementLocations(updated);
             await RecordWriterResearchAcceptanceAsync(preview, _pendingResearchApproval);
 
             if (SelectedSectionId == updated.Id)

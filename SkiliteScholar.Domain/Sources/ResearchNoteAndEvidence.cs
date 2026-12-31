@@ -58,6 +58,9 @@ public sealed class ProjectEvidence
     public string? SecretWarningSummary { get; set; }
 
     public string? ExtractedTextPreview { get; set; }
+    /// <summary>Optional versioned visual provenance and stable document-section associations.
+    /// Original bytes remain in managed storage; this is metadata on the existing evidence identity.</summary>
+    public string? VisualMetadataJson { get; set; }
     public int? ImageWidth { get; set; }
     public int? ImageHeight { get; set; }
 

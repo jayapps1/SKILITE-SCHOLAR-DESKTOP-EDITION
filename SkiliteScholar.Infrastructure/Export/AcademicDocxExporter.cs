@@ -202,6 +202,8 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
 
                 // 3. Main Document Chapters & Sections (Arabic numerals)
                 var figBySec = snapshot.Figures.GroupBy(f => f.SectionId).ToDictionary(g => g.Key, g => g.ToList());
+                var figById = snapshot.Figures.ToDictionary(f => f.FigureAnchorId);
+                var emittedFigures = new HashSet<Guid>();
                 var tblBySec = snapshot.Tables.GroupBy(t => t.SectionId).ToDictionary(g => g.Key, g => g.ToList());
                 var firstChapter = true;
 
@@ -232,7 +234,13 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
 
                     foreach (var blk in sec.Blocks)
                     {
-                        if (blk.BlockType == "image") continue;
+                        if (blk.BlockType == "image")
+                        {
+                            if (blk.Image?.FigureAnchorId is { } figureId && figById.TryGetValue(figureId, out var inlineFigure)
+                                && inlineFigure.SectionId == sec.SectionId && emittedFigures.Add(figureId))
+                                AppendCompiledFigure(mainPart, body, inlineFigure, p, embedRoundTrip, ref drawingId, ref bookmarkId);
+                            continue;
+                        }
 
                         // Phase 7B.6C + 7B.7: Export inline structured tables as native editable Word <w:tbl> elements.
                         // Deduplicate by stable TableAnchorId first so two independently owned tables with identical
@@ -357,22 +365,8 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
                     {
                         foreach (var fig in secFigs)
                         {
-                            if (fig.PngBytes is { Length: > 0 })
-                            {
-                                AppendEmbeddedPng(mainPart, body, fig.PngBytes, fig.WidthPx, fig.HeightPx, fig.Caption, ref drawingId);
-                            }
-                            var figCaptionPara = CreateBodyParagraph($"{fig.FormattedLabel}: {fig.Caption}", p, JustificationValues.Center, bold: true, keepNext: false);
-                            if (embedRoundTrip)
-                            {
-                                WrapParagraphWithBookmark(figCaptionPara, BuildBookmarkName("sk_fig", fig.FigureAnchorId), ref bookmarkId);
-                            }
-                            body.AppendChild(figCaptionPara);
-                            if (!string.IsNullOrWhiteSpace(fig.SourceAttribution))
-                            {
-                                var figSrcPara = CreateBodyParagraph(fig.SourceAttribution, p, JustificationValues.Center, italic: true, fontSizeOverridePt: p.BodyFontSizePt - 1.5);
-                                if (embedRoundTrip) WrapParagraphWithBookmark(figSrcPara, BuildBookmarkName("sk_src", fig.FigureAnchorId), ref bookmarkId);
-                                body.AppendChild(figSrcPara);
-                            }
+                            if (emittedFigures.Add(fig.FigureAnchorId))
+                                AppendCompiledFigure(mainPart, body, fig, p, embedRoundTrip, ref drawingId, ref bookmarkId);
                         }
                     }
 
@@ -787,9 +781,27 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
         return table;
     }
 
+    private static void AppendCompiledFigure(MainDocumentPart mainPart, Body body, CompiledFigureItem figure,
+        DocumentExportProfileDto profile, bool editable, ref uint drawingId, ref int bookmarkId)
+    {
+        if (figure.PngBytes is { Length: > 0 })
+            AppendEmbeddedPng(mainPart, body, figure.PngBytes, figure.WidthPx, figure.HeightPx, figure.Caption, ref drawingId);
+        var caption = CreateBodyParagraph($"{figure.FormattedLabel}: {figure.Caption}", profile, JustificationValues.Center, bold: true, keepNext: false);
+        WrapParagraphWithBookmark(caption, BuildBookmarkName("sk_fig", figure.FigureAnchorId), ref bookmarkId);
+        body.AppendChild(caption);
+        if (!string.IsNullOrWhiteSpace(figure.SourceAttribution))
+        {
+            var attribution = CreateBodyParagraph(figure.SourceAttribution, profile, JustificationValues.Center, italic: true,
+                fontSizeOverridePt: profile.BodyFontSizePt - 1.5);
+            if (editable) WrapParagraphWithBookmark(attribution, BuildBookmarkName("sk_src", figure.FigureAnchorId), ref bookmarkId);
+            body.AppendChild(attribution);
+        }
+    }
+
     private static void AppendEmbeddedPng(MainDocumentPart mainPart, Body body, byte[] pngBytes, int wPx, int hPx, string altText, ref uint drawingId)
     {
-        var imagePart = mainPart.AddImagePart(ImagePartType.Png);
+        var isJpeg = SkiliteScholar.Infrastructure.Writer.VisualRasterMetadata.TryReadJpeg(pngBytes, out _, out _, out _);
+        var imagePart = mainPart.AddImagePart(isJpeg ? ImagePartType.Jpeg : ImagePartType.Png);
         using (var ms = new MemoryStream(pngBytes))
         {
             imagePart.FeedData(ms);
@@ -994,6 +1006,10 @@ public sealed class AcademicDocxExporter : IDocxDocumentExporter
                 para.AppendChild(new BookmarkStart { Id = bmIdStr, Name = bmName });
                 para.AppendChild(run);
                 para.AppendChild(new BookmarkEnd { Id = bmIdStr });
+            }
+            else if (r.FigureAnchorId.HasValue)
+            {
+                para.AppendChild(new Hyperlink(run) { Anchor = BuildBookmarkName("sk_fig", r.FigureAnchorId.Value) });
             }
             else
             {

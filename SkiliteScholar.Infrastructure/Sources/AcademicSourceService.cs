@@ -1228,7 +1228,7 @@ public sealed class AcademicSourceService(
             .AsNoTracking()
             .Where(e => e.WorkspaceId == workspaceId &&
                         e.LifecycleStatus == SourceLifecycleStatus.Active &&
-                        e.IncludeInAiContext)
+                        e.IncludeInAiContext && !e.ContainsLikelySecrets)
             .OrderBy(e => e.Title)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -1243,7 +1243,19 @@ public sealed class AcademicSourceService(
             ExtractedTextPreview: e.ExtractedTextPreview,
             LinkedObjectiveId: e.LinkedObjectiveId,
             LinkedTemplateSectionId: e.LinkedTemplateSectionId,
-            ContainsLikelySecrets: e.ContainsLikelySecrets)).ToList();
+            ContainsLikelySecrets: e.ContainsLikelySecrets,
+            IsVisualEvidence: e.MimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase),
+            AssociatedDocumentSectionIds: SkiliteScholar.Infrastructure.Writer.VisualAttachmentService.ReadVisualMetadata(e.VisualMetadataJson)?.SectionIds,
+            VisualContextSummary: FormatVisualContextMetadata(e.VisualMetadataJson),
+            AssetRevisionHash: e.ContentHash + ":" + e.ConcurrencyVersion)).ToList();
+    }
+
+    private static string? FormatVisualContextMetadata(string? json)
+    {
+        var metadata = SkiliteScholar.Infrastructure.Writer.VisualAttachmentService.ReadVisualMetadata(json);
+        return metadata is null ? null : $"Classification: {metadata.Classification}; Status: {metadata.EvidenceStatus}; "
+            + $"Original source evidence: {metadata.OriginalSourceEvidenceId}; Declared source page: {metadata.OriginalSourcePageNumber}; Accessibility description: {metadata.AccessibilityDescription}. "
+            + "Metadata only: this text does not establish that a model inspected the actual image.";
     }
 
     // ==================== HELPERS ====================

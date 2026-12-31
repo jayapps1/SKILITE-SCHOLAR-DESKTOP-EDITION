@@ -1,0 +1,936 @@
+﻿{
+    "FrozenUtc":  "2026-12-31T07:58:00.7295504Z",
+    "Basis":  "Final complete Release build-final-complete.log: zero warnings/errors; final unfiltered tests run without rebuild/restore",
+    "SourceCount":  66,
+    "Source":  [
+                   {
+                       "Path":  "SkiliteScholar.Application/AI/AiProviderPrivacy.cs",
+                       "Sha256":  "99fa0ff8661cfee8e417e8a4bed436336c24a084f81481c3d9a2f992e85af881"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Application/Assistant/AssistantContracts.cs",
+                       "Sha256":  "ce7888fe026f34b0289790425d1d7359520f07bd5828da6299cb67d5422246c3"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Application/Diagrams/DiagramClassification.cs",
+                       "Sha256":  "73203195ee04771e3ed517932ec686b4ff89081b9e1cc5e5dae557e6ad9280a9"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Application/Diagrams/DiagramContracts.cs",
+                       "Sha256":  "6aa7dcd7290e3faf792bdb7778f6532b3b1134107492683215ef52e191b773a0"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Application/Diagrams/VisualSectionRecommendations.cs",
+                       "Sha256":  "0a7b28a8341c00d46096255b9d2ec03737fe6e8bb6e6a3c56171794133f8576d"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Application/Sources/SourcesContracts.cs",
+                       "Sha256":  "7d3348e0a936d8b4d0acc86158a172ce56c109a18d7bf0f14812b774f7cdf59b"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Application/Writer/AcademicFigureCaption.cs",
+                       "Sha256":  "6604180ba06c2826537a832cf5b8bcdcd22a386f160de77da03fa015ce2573a0"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Application/Writer/FigureCrossReferences.cs",
+                       "Sha256":  "911b3c2cb711011261f1f66a16ae74e45a5a11ee14dfd5e1efac2fa5dc491b00"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Application/Writer/FigurePlacementReview.cs",
+                       "Sha256":  "a2a2d6a494bfe0b14c068232aa91495680822ecd71f57a6f88d9954bc04f0307"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Application/Writer/VisualAttachmentContracts.cs",
+                       "Sha256":  "5e77dedb98c547ebedb9b743a1be6dd2ec1ff4488ff5e525b5c537d8f1da7a5f"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Application/Writer/VisualFigurePreservation.cs",
+                       "Sha256":  "816c841151b99c4e1df03272045f06abdd0f617b3757ecaaf9e9042c46a5ef46"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Application/Writer/WriterAiDraftContracts.cs",
+                       "Sha256":  "19105a6e553571877337867c8aad40b5c1e9c9e7c4a9ba4bc80632fd309144fe"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Application/Writer/WriterContracts.cs",
+                       "Sha256":  "1d54ee4cd1db9d4332f74a08b7c9d63314bfab1522dd386ba9ce15a31bf17ba2"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Desktop.Tests/Batch4DiagramStudioTests.cs",
+                       "Sha256":  "3451ac9a91328bd062a4d029f20845b8a342229ae79855c948faa28b6f64ae72"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Desktop/Controls/FlowDocumentStructuredSerializer.cs",
+                       "Sha256":  "8920cfd1a94af9ed90fd01d7a1f6e4c7d36fba46334b0c29cba972daa1390c82"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Desktop/Hosting/AppHost.cs",
+                       "Sha256":  "532f126f104973f65f0b299c00cb1cbf9611f2c65e9dc95783c4675117e44964"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Desktop/Services/VisualRepresentationPreparation.cs",
+                       "Sha256":  "6f974a2cf88fb457ca44867ec8128d5b7f8fffd6b950b30c5599275517f4f7fe"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Desktop/Services/VisualSectionSelection.cs",
+                       "Sha256":  "c85f38c2e862e06ac03dd29076a22f8f82c5087bc61e60cf0edf3f1c8a759517"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Desktop/SkiliteScholar.Desktop.csproj",
+                       "Sha256":  "fdfe7b0259f0017f272b069e497ec6d3da93e5704f846fb65f4e3d75e8284bb8"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Desktop/ViewModels/Pages/DiagramStudioViewModel.cs",
+                       "Sha256":  "ed37b13f17c9508f3aed821eb65ee2e751bdeb44a8993809b65960e787f15d5e"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Desktop/ViewModels/Pages/DiagramStudioViewModel.Scope.cs",
+                       "Sha256":  "427ee6c40672af3fbfd9eeacd1d90a2e0761deeb60f3ea6f5a6906f6d87733d2"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Desktop/ViewModels/Pages/DiagramStudioViewModel.VisualLibrary.cs",
+                       "Sha256":  "1762c885b23ccdefec954760390f20520f6da232755599fd79522d8aeb3144f8"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Desktop/ViewModels/Pages/ResearchWriterViewModel.AiDraft.cs",
+                       "Sha256":  "8a634eda12dea5ff904c90c5ec9312e2a37a5bf62df5ae218e15098dfc33be77"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Desktop/ViewModels/Pages/ResearchWriterViewModel.cs",
+                       "Sha256":  "e1119c699de5985c3d7e1adbf0c6873023d19eb0070845ae337b526762758b3f"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Desktop/ViewModels/Pages/ResearchWriterViewModel.Figures.cs",
+                       "Sha256":  "907f49c6545e6e05f529c09945fa04f7122ed17a4526410e0e12b564c1854c96"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Desktop/ViewModels/Pages/ResearchWriterViewModel.VisualAttachments.cs",
+                       "Sha256":  "e91adbc4fe55cbd4c4bb581fb52502ffbc5dc7bea6d977d71bdd52b124b3ee8a"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Desktop/Views/Pages/DiagramStudioView.xaml",
+                       "Sha256":  "0e9d44522e19b4e9c2fbc94a28391437d17c8b9bd29a93fc3d79bddcdd40384d"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Desktop/Views/Pages/DiagramStudioView.xaml.cs",
+                       "Sha256":  "cd9c787db2d84d4538e184bbcb4dbafc68ec4c5bdf96a3cccb43851b0b0b50cb"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Desktop/Views/Pages/ResearchWriterView.xaml",
+                       "Sha256":  "95cf4cfc2ae8063da9db307ddd84cc3afa6cbeb19cec29a1da11259080d1b061"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Desktop/Views/Pages/ResearchWriterView.xaml.cs",
+                       "Sha256":  "9cdc1e4cc1864ebbb9e83f6a754e8bd94171302bfd5ac66d6820c2e3703eecc6"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Domain/Diagrams/DiagramEntities.cs",
+                       "Sha256":  "33d68075b47ced40094263edf79e855132f78f9716ce3af89bdb5a6122ff1f62"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Domain/Sources/ResearchNoteAndEvidence.cs",
+                       "Sha256":  "1a960162aeea7a596f4dbff04d0da8994a97623482d17ec0a7123069b9f6115b"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Infrastructure/Assistant/ContextBudgetAndCitationServices.cs",
+                       "Sha256":  "4208d20025e9b32c3e3bb32bd95993a8cb117a113d9500099812dada51a85329"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Infrastructure/Assistant/ResearchContextAndDraftServices.cs",
+                       "Sha256":  "379ee889e48f23f8968800f895693b84415f7072d80f9fdd0503736de57f8770"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Infrastructure/Assistant/ResearchContextEngine.cs",
+                       "Sha256":  "6c14c489a020a2cfed5c0b69d20cdea3b1bad9f18ba3633c6a55063a9904f90d"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Infrastructure/Diagrams/DiagramStudioService.cs",
+                       "Sha256":  "308d8decfa6fdb39d73544222bc2ed02014833a8b759cf8eb50c3192c7e7bcf7"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Infrastructure/Diagrams/DocumentFigureService.cs",
+                       "Sha256":  "3d452b670640ef2d27ff2b3e0826a4f0ce87799c17c9e396d53b7790f99207b8"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Infrastructure/Diagrams/NativeDiagramRenderingEngine.cs",
+                       "Sha256":  "7b801c0679c11c28038c37e0d393e25a5f30d0fa896199b0de7ae5640d749aa9"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Infrastructure/Export/AcademicDocumentCompiler.cs",
+                       "Sha256":  "933e6e40362a66eb0ad4f4ddf3c66a8eb96a5a98b1d07ad339e225a3e7ee631b"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Infrastructure/Export/AcademicDocxExporter.cs",
+                       "Sha256":  "1b5c8bf2c1eaff6648973c3106df19ea9932a4dfb32029563d853dd1a4056868"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Infrastructure/Export/AcademicPdfExporter.cs",
+                       "Sha256":  "aaa286662c57c8bb8b05a3a5dec94211896e2b3c384761029beb5dd5fc839583"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Infrastructure/Export/DocxRoundTripService.cs",
+                       "Sha256":  "963f54f56a6f7a105b7a2ce4f8dc9882775bc50202187fd10f6fe448ea5d59e7"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Infrastructure/Persistence/Migrations/20261231022438_AddVisualEvidenceMetadata.cs",
+                       "Sha256":  "777d22a12c39227b80c979dffd89068656ba25938693d4000e3f637f4849fd1e"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Infrastructure/Persistence/Migrations/20261231022438_AddVisualEvidenceMetadata.Designer.cs",
+                       "Sha256":  "07320a965162800a68b081f6d1cf14d474d78be1dace11bdac17bf5ec7fc90ee"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Infrastructure/Persistence/Migrations/20261231030316_AddFigureExplanationProvenance.cs",
+                       "Sha256":  "06ac84da1de7ab85d3a0aba39e240f2725cbccb0d3bebdf64b07e412b742a674"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Infrastructure/Persistence/Migrations/20261231030316_AddFigureExplanationProvenance.Designer.cs",
+                       "Sha256":  "dd4a8dfd93db37c9125beabd8b199a9c2ce35a80e406913777e4d490fd21d516"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Infrastructure/Persistence/Migrations/ScholarDbContextModelSnapshot.cs",
+                       "Sha256":  "a0f466060254289486ceb32e616c670009ac7fd8f1c9f27116fa6df56d2cab92"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Infrastructure/Sources/AcademicSourceService.cs",
+                       "Sha256":  "3415234639b4647986edad488d279b51a3482692f4578be0eb32c273c2f1a81f"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Infrastructure/Sources/EvidenceImportLease.cs",
+                       "Sha256":  "228d9f3528d28b4395e9835e306dda7508fa4d48b0bf67491662ad89e8c1b89d"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Infrastructure/Sources/ProjectEvidenceService.cs",
+                       "Sha256":  "348b066d124e53b636b29966a03fe9ae6c5ae0d4a68931bf54950f8595ccfddc"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Infrastructure/Writer/ManuscriptReviewService.cs",
+                       "Sha256":  "ef1866a811ed5859cbcc6546750ebfede23f9812473285b9c55dde3a432eb99f"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Infrastructure/Writer/SectionAiDraftService.cs",
+                       "Sha256":  "6ce800c567f435a4031ced81ee28167ac9da732b178d0b4d3be3f1d836dd9c37"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Infrastructure/Writer/SectionAiDraftService.Lifecycle.cs",
+                       "Sha256":  "0db2ec313ce00fb0cc40e65f23860fdd87f9bf52e41faff58786b4027521ac1e"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Infrastructure/Writer/SectionAiDraftService.Visuals.cs",
+                       "Sha256":  "61e6eac1474df2407b5119a7cfe8041bb914068447a3e91044002a68cc0663d1"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Infrastructure/Writer/VisualAssetSafety.cs",
+                       "Sha256":  "db633cbf28757fb2f8110b9eb5c68fe04046711a925a54ab93be64c513e82da2"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Infrastructure/Writer/VisualAttachmentService.cs",
+                       "Sha256":  "f8e488c35a8b13d90f15fd90f60479e52c5db38192dd454656043962377aa261"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Infrastructure/Writer/VisualRasterMetadata.cs",
+                       "Sha256":  "4869c6a6d1a0d40eb3d549d9cad45a1786be01caf8973e0f284f1cc1090d052d"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Tests/Diagrams/Phase8ReferenceUploadAndDiagramStudioTests.Batch4.cs",
+                       "Sha256":  "3f60e1ac128ba290905293aae38f1eddb2a835e0d1a14ee05d867defdcf188ef"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Tests/Diagrams/Phase8ReferenceUploadAndDiagramStudioTests.cs",
+                       "Sha256":  "971eacbeffcf6b546f667823849aee2ee0de6ac903b0113a7e4822d412ebd7dc"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Tests/Export/Phase7B5EPreviewExportProductionTests.cs",
+                       "Sha256":  "ba3f79440c000cbced9ce7e588b8d04aa09e02f043c2c01bcc3875ca03199573"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Tests/Sources/SourcesAndEvidenceTests.Batch4.cs",
+                       "Sha256":  "676e4413a41e073c79b092ebec5279e4c3d7b857bf3f76711581aaaf641d289e"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Tests/Sources/SourcesAndEvidenceTests.cs",
+                       "Sha256":  "2a87dc190bc381d09e97f7a639b9cbdcfcea329dac8210f806a12535e629ebea"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Tests/Writer/Batch4VisualContractTests.cs",
+                       "Sha256":  "98e8646bb7208ffd4f6dfc2f627fca373ab67e653e9a1475e41c016458a2ca76"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Tests/Writer/Batch4VisualGenerationTests.cs",
+                       "Sha256":  "0422d4723bcfc5a98fdf54a8fc8427d9440d3b209a017fb0ff8985a4cd5ec58f"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Tests/Writer/VisualAttachmentAndMultimodalTests.Batch4.cs",
+                       "Sha256":  "905b2646375b989253c2bf1e77188d41db2f191a150c3a912fc31defcfd2834f"
+                   },
+                   {
+                       "Path":  "SkiliteScholar.Tests/Writer/VisualAttachmentAndMultimodalTests.cs",
+                       "Sha256":  "2732a00960469873fcdbc94cf138d2ff28800fd76d4fcb2be61d7cc642555aeb"
+                   }
+               ],
+    "VerifiedUtc":  "2026-12-31T08:15:24.9829077Z",
+    "FinalResults":  {
+                         "Application":  917,
+                         "Desktop":  96,
+                         "Cloud":  34,
+                         "Passed":  1047,
+                         "Failed":  0,
+                         "Skipped":  0,
+                         "PreservedOriginalExecutions":  992,
+                         "AddedExecutions":  55,
+                         "ComparisonSha256":  "f3a15aab3e431a144b509e37341c866a1f029ba4f993de19c168107308b85b6f"
+                     },
+    "Build":  {
+                  "Command":  "dotnet build SkiliteScholar.sln -c Release --no-restore",
+                  "Warnings":  0,
+                  "Errors":  0,
+                  "Log":  "build-final-complete.log"
+              },
+    "EfModelConsistency":  "No pending model changes; ef-verified-final.log",
+    "VerificationSettingsSha256":  "1c0e3a58139e7bca877119d01a73f4da4b7f062b087c789a1af21f302cb5ba2f",
+    "Acceptance":  {
+                       "OriginalRowsPreserved":  30,
+                       "TotalPendingRows":  43,
+                       "TestedCommitAndDateBlank":  true,
+                       "RegisterSha256":  "db95fe450c37241ec2df56a3f6a973b005636d7fae3d37415b3696b92e1f335f"
+                   },
+    "ReceiptCount":  42,
+    "Receipts":  [
+                     {
+                         "Label":  "Baseline/Desktop",
+                         "Disposition":  "Focused or earlier candidate; not final certification",
+                         "Executions":  91,
+                         "Passed":  91,
+                         "NonPassing":  0,
+                         "Sha256":  "ddc38fc92fb47c0df0835e95938a8c65107f33231f7f1ac3e0b29c931dc76364"
+                     },
+                     {
+                         "Label":  "Baseline/Cloud",
+                         "Disposition":  "Focused or earlier candidate; not final certification",
+                         "Executions":  34,
+                         "Passed":  34,
+                         "NonPassing":  0,
+                         "Sha256":  "b877647cbf6b4c36a3be2fab4d599995166423009a0bec29a974a5dadbae2a85"
+                     },
+                     {
+                         "Label":  "Baseline/Application",
+                         "Disposition":  "Retained failed run",
+                         "Executions":  867,
+                         "Passed":  859,
+                         "NonPassing":  8,
+                         "Sha256":  "0b3bb1dd7523df30e39bcb50d0d0360a019465bcaf2bff5ea45024b2c91fa196"
+                     },
+                     {
+                         "Label":  "BaselineNormalProfile/Cloud",
+                         "Disposition":  "Passing original baseline",
+                         "Executions":  34,
+                         "Passed":  34,
+                         "NonPassing":  0,
+                         "Sha256":  "954a463b312361262300a91893c67420fc4dbe0099b2f857bd75db47444a8e36"
+                     },
+                     {
+                         "Label":  "BaselineNormalProfile/Desktop",
+                         "Disposition":  "Passing original baseline",
+                         "Executions":  91,
+                         "Passed":  91,
+                         "NonPassing":  0,
+                         "Sha256":  "0051cc60a075d44e044526c8b938fe1cdb8865495a6feeed573b0b135d1c4f74"
+                     },
+                     {
+                         "Label":  "BaselineNormalProfile/Application",
+                         "Disposition":  "Passing original baseline",
+                         "Executions":  867,
+                         "Passed":  867,
+                         "NonPassing":  0,
+                         "Sha256":  "4ea8fec03757d3d09e73199fa22cef863f5d389932d9db893efbcee594f36f5b"
+                     },
+                     {
+                         "Label":  "FailedPreflightTimingCandidate/Desktop",
+                         "Disposition":  "Retained failed run",
+                         "Executions":  96,
+                         "Passed":  96,
+                         "NonPassing":  0,
+                         "Sha256":  "3265894b814508e710bdcacd3c02cc7ddf0bc21b222fd78f2b0997d043b0a6e8"
+                     },
+                     {
+                         "Label":  "FailedPreflightTimingCandidate/Application",
+                         "Disposition":  "Retained failed run",
+                         "Executions":  917,
+                         "Passed":  916,
+                         "NonPassing":  1,
+                         "Sha256":  "f2fa21a9f9a02ecb5eb880cddc8f7f38a17e8bf021a77ae33a90c60f5f748f18"
+                     },
+                     {
+                         "Label":  "FailedPreflightTimingCandidate/Cloud",
+                         "Disposition":  "Retained failed run",
+                         "Executions":  34,
+                         "Passed":  34,
+                         "NonPassing":  0,
+                         "Sha256":  "1220bc8176e95f189571cd73758ddf981c14073c50ff60b3a00c97502d89f218"
+                     },
+                     {
+                         "Label":  "FailedRecoveryCandidate/Desktop",
+                         "Disposition":  "Retained failed run",
+                         "Executions":  96,
+                         "Passed":  96,
+                         "NonPassing":  0,
+                         "Sha256":  "a8811afce4ac1f68443ce9d69b997cf1b563695a6797990fb4fc6fd555f58801"
+                     },
+                     {
+                         "Label":  "FailedRecoveryCandidate/Application",
+                         "Disposition":  "Retained failed run",
+                         "Executions":  916,
+                         "Passed":  911,
+                         "NonPassing":  5,
+                         "Sha256":  "7264330d885fb156dba044b73462c4c674cdb4caef650cada17db43f36e9e06c"
+                     },
+                     {
+                         "Label":  "FailedRecoveryCandidate/Cloud",
+                         "Disposition":  "Retained failed run",
+                         "Executions":  34,
+                         "Passed":  34,
+                         "NonPassing":  0,
+                         "Sha256":  "7455d283bbbbffaf90eba598595f0c2bde0889bda35dd583906d98b567357427"
+                     },
+                     {
+                         "Label":  "FinalCandidate/Desktop",
+                         "Disposition":  "Accepted unfiltered final",
+                         "Executions":  96,
+                         "Passed":  96,
+                         "NonPassing":  0,
+                         "Sha256":  "0d82272ccee693cd87c61fcadf3d4054fdcaba89965d3f27150b64eeeb159575"
+                     },
+                     {
+                         "Label":  "FinalCandidate/Application",
+                         "Disposition":  "Accepted unfiltered final",
+                         "Executions":  917,
+                         "Passed":  917,
+                         "NonPassing":  0,
+                         "Sha256":  "0b761f64990a5c29e84b4fd6eadefceca2e583e7bd3a113fec85feb599e5ee0a"
+                     },
+                     {
+                         "Label":  "FinalCandidate/Cloud",
+                         "Disposition":  "Accepted unfiltered final",
+                         "Executions":  34,
+                         "Passed":  34,
+                         "NonPassing":  0,
+                         "Sha256":  "3a9c918bd8433cedd9d53334cfcaf0e14eb247657d0d42db01b9e1ca2ab17b62"
+                     },
+                     {
+                         "Label":  "FinalFocusedClosure/NoMatchingCases",
+                         "Disposition":  "Focused or earlier candidate; not final certification",
+                         "Executions":  0,
+                         "Passed":  0,
+                         "NonPassing":  0,
+                         "Sha256":  "5ae003db295c51bbb8bb5abdd91fe7ea89d136f154b5fed86858afad96636424"
+                     },
+                     {
+                         "Label":  "FinalFocusedClosure/Desktop",
+                         "Disposition":  "Focused or earlier candidate; not final certification",
+                         "Executions":  96,
+                         "Passed":  96,
+                         "NonPassing":  0,
+                         "Sha256":  "5472c28ae9b13774111de11bf4ea2fc44f0f680ea5a75c42e38c5ab798d7a914"
+                     },
+                     {
+                         "Label":  "FinalFocusedClosure/Application",
+                         "Disposition":  "Focused or earlier candidate; not final certification",
+                         "Executions":  1,
+                         "Passed":  1,
+                         "NonPassing":  0,
+                         "Sha256":  "4c7b7888aed551b84e217a2b07f6df07ffcea4aec04d166416255237570e521c"
+                     },
+                     {
+                         "Label":  "FocusedCandidate/Desktop",
+                         "Disposition":  "Retained failed run",
+                         "Executions":  4,
+                         "Passed":  3,
+                         "NonPassing":  1,
+                         "Sha256":  "8889c97d7ccac0c9c4fd6e752af3601b80ea3d6bd07fe70b6d1f5a5a065d993b"
+                     },
+                     {
+                         "Label":  "FocusedCandidate/NoMatchingCases",
+                         "Disposition":  "Focused or earlier candidate; not final certification",
+                         "Executions":  0,
+                         "Passed":  0,
+                         "NonPassing":  0,
+                         "Sha256":  "2c8e45d1f4d706ca0eee3aa4db98ace141aa27c2d2a5b74c8389626b863005f1"
+                     },
+                     {
+                         "Label":  "FocusedCandidate/Application",
+                         "Disposition":  "Retained failed run",
+                         "Executions":  46,
+                         "Passed":  44,
+                         "NonPassing":  2,
+                         "Sha256":  "1ccfbef4882f406583a5e6e48c7efdaf06b04bf76588c1df847935a0f04e04dc"
+                     },
+                     {
+                         "Label":  "FocusedCorrected/NoMatchingCases",
+                         "Disposition":  "Focused or earlier candidate; not final certification",
+                         "Executions":  0,
+                         "Passed":  0,
+                         "NonPassing":  0,
+                         "Sha256":  "f84453e7b7eb2d367e7e45105dcfbb180269cd4f2ebd2a1b3f02867f76d84f8e"
+                     },
+                     {
+                         "Label":  "FocusedCorrected/Application",
+                         "Disposition":  "Focused or earlier candidate; not final certification",
+                         "Executions":  46,
+                         "Passed":  46,
+                         "NonPassing":  0,
+                         "Sha256":  "acb366bf0b12d7792db76da3dbc962ca619c1d123778e5963f05ec46293a3fe0"
+                     },
+                     {
+                         "Label":  "FocusedCorrected/Desktop",
+                         "Disposition":  "Focused or earlier candidate; not final certification",
+                         "Executions":  4,
+                         "Passed":  4,
+                         "NonPassing":  0,
+                         "Sha256":  "117ac48396cc0c8bbe199bf516b93d39f50975c341b862fe209626a2df811cff"
+                     },
+                     {
+                         "Label":  "FocusedEmptySectionCompatibility/Application",
+                         "Disposition":  "Focused or earlier candidate; not final certification",
+                         "Executions":  49,
+                         "Passed":  49,
+                         "NonPassing":  0,
+                         "Sha256":  "64e130a5fa0ff334dab8d613c8649ba0133ef6561b4a6f8908d8f644bc478dd6"
+                     },
+                     {
+                         "Label":  "FocusedLegacyCompatibility/Application",
+                         "Disposition":  "Focused or earlier candidate; not final certification",
+                         "Executions":  56,
+                         "Passed":  56,
+                         "NonPassing":  0,
+                         "Sha256":  "2fb4ff2a5d6f2a22b1540bc95e41df5cafb13f8f47fd71873a0f8199d47d5090"
+                     },
+                     {
+                         "Label":  "FocusedPreflightTiming/Application",
+                         "Disposition":  "Focused or earlier candidate; not final certification",
+                         "Executions":  1,
+                         "Passed":  1,
+                         "NonPassing":  0,
+                         "Sha256":  "9369db438a4c255279efc007e630c175c1348b75ba869db6ade02200bbff903c"
+                     },
+                     {
+                         "Label":  "FocusedPrivacyCandidate/NoMatchingCases",
+                         "Disposition":  "Focused or earlier candidate; not final certification",
+                         "Executions":  0,
+                         "Passed":  0,
+                         "NonPassing":  0,
+                         "Sha256":  "6da0460760e3a9845c3200b20f89fa0ab9e3875a3c8d88473bafc3b51c9dea36"
+                     },
+                     {
+                         "Label":  "FocusedPrivacyCandidate/Application",
+                         "Disposition":  "Retained failed run",
+                         "Executions":  54,
+                         "Passed":  51,
+                         "NonPassing":  3,
+                         "Sha256":  "9b967eac6adb9604ee80bb4a6022e8b1c7cc93c9b45f13ff565434dca6ce0a3a"
+                     },
+                     {
+                         "Label":  "FocusedPrivacyCandidate/Desktop",
+                         "Disposition":  "Focused or earlier candidate; not final certification",
+                         "Executions":  5,
+                         "Passed":  5,
+                         "NonPassing":  0,
+                         "Sha256":  "edd42d8220e72a081c05ccf7eb8cdd9774dd566d622c2b2c8004c62137d4a033"
+                     },
+                     {
+                         "Label":  "FocusedRecoveryCompatibility/Application",
+                         "Disposition":  "Focused or earlier candidate; not final certification",
+                         "Executions":  59,
+                         "Passed":  59,
+                         "NonPassing":  0,
+                         "Sha256":  "67defd4a081cc869178b7534a4d2a8654e362242055a458cc204b179ab7eeaab"
+                     },
+                     {
+                         "Label":  "FocusedVisionCandidate/NoMatchingCases",
+                         "Disposition":  "Focused or earlier candidate; not final certification",
+                         "Executions":  0,
+                         "Passed":  0,
+                         "NonPassing":  0,
+                         "Sha256":  "db923ace5a458b4825bf3d21f19930908e44df413ff33f91fffce4ecb9f104b8"
+                     },
+                     {
+                         "Label":  "FocusedVisionCandidate/Application",
+                         "Disposition":  "Retained failed run",
+                         "Executions":  53,
+                         "Passed":  41,
+                         "NonPassing":  12,
+                         "Sha256":  "851d7a6723de90fb403ad58dabe3f2aab997626d48cf9ec02a6f0aff5a78cae4"
+                     },
+                     {
+                         "Label":  "FocusedVisionCandidate/Desktop",
+                         "Disposition":  "Focused or earlier candidate; not final certification",
+                         "Executions":  5,
+                         "Passed":  5,
+                         "NonPassing":  0,
+                         "Sha256":  "b443a839e922cb0cfec948d48a4a91ece8eae7a882fddf52854b7dbe80815c65"
+                     },
+                     {
+                         "Label":  "InitialVisualWorkflow/Application",
+                         "Disposition":  "Focused or earlier candidate; not final certification",
+                         "Executions":  24,
+                         "Passed":  24,
+                         "NonPassing":  0,
+                         "Sha256":  "3afdaf5bfa059de9fe960b6ad887b2de7a5d8a76f8cb098249893a97c82bc853"
+                     },
+                     {
+                         "Label":  "SecurityInitial/Application",
+                         "Disposition":  "Focused or earlier candidate; not final certification",
+                         "Executions":  13,
+                         "Passed":  13,
+                         "NonPassing":  0,
+                         "Sha256":  "00fbab6052e547a1b376287292c5148027657d61782e2b314398deec9932e5d5"
+                     },
+                     {
+                         "Label":  "SupersededAttachmentDetailsCandidate/Desktop",
+                         "Disposition":  "Superseded incomplete run",
+                         "Executions":  96,
+                         "Passed":  96,
+                         "NonPassing":  0,
+                         "Sha256":  "79528457a3abdc2cf4b70b8a9de52af7f84c06fa126ca48764adcbb5c1185161"
+                     },
+                     {
+                         "Label":  "SupersededAttachmentDetailsCandidate/Cloud",
+                         "Disposition":  "Superseded incomplete run",
+                         "Executions":  34,
+                         "Passed":  34,
+                         "NonPassing":  0,
+                         "Sha256":  "82d488313b90475cad278b52771162d90eef93bc192709a84b4f3714f643ecc2"
+                     },
+                     {
+                         "Label":  "SupersededEmptySectionCandidate/Desktop",
+                         "Disposition":  "Superseded incomplete run",
+                         "Executions":  96,
+                         "Passed":  96,
+                         "NonPassing":  0,
+                         "Sha256":  "97d99de5f1e23638ee3b832e0559d2a310c4aa4c41774ee6a015229242c3d411"
+                     },
+                     {
+                         "Label":  "SupersededEmptySectionCandidate/Cloud",
+                         "Disposition":  "Superseded incomplete run",
+                         "Executions":  34,
+                         "Passed":  34,
+                         "NonPassing":  0,
+                         "Sha256":  "6c04a9814f2614aa639c8dc4bea17892b3a83451b0f50035bfe7ef3753c8248a"
+                     },
+                     {
+                         "Label":  "SupersededLegacyCandidate/Desktop",
+                         "Disposition":  "Superseded incomplete run",
+                         "Executions":  96,
+                         "Passed":  96,
+                         "NonPassing":  0,
+                         "Sha256":  "4cbe17c877e9caea2058ed94958cd69c1867296ae3deca4d26d764a8bedf94e8"
+                     },
+                     {
+                         "Label":  "SupersededLegacyCandidate/Cloud",
+                         "Disposition":  "Superseded incomplete run",
+                         "Executions":  34,
+                         "Passed":  34,
+                         "NonPassing":  0,
+                         "Sha256":  "3de0b9bac21fd0443e06e8295e51c2cf05c29222280d43d0159ac593cc3393f8"
+                     }
+                 ],
+    "LogCount":  53,
+    "Logs":  [
+                 {
+                     "Label":  "build-accepted.log",
+                     "Sha256":  "85d768ae729926154a3279c57b5188eec0ab69ceb82e66eeec10841d3ae9c05b"
+                 },
+                 {
+                     "Label":  "build-baseline.log",
+                     "Sha256":  "6c8c76a48b8d043a7162e54b24feb9e1386de68bbccabeb99355805eded027ff"
+                 },
+                 {
+                     "Label":  "build-expanded-export-tests.log",
+                     "Sha256":  "72e636e031fbf99eea8252867bde428b711ae68223911c19f30d8c40bfac1418"
+                 },
+                 {
+                     "Label":  "build-expanded-verification.log",
+                     "Sha256":  "19f909e8320c438ef3f7e55e0cf466bb7a5d28d66b9c34cc2f7fe258365faefe"
+                 },
+                 {
+                     "Label":  "build-explanation-provenance.log",
+                     "Sha256":  "c55647153f9b41110d0a367bbc5544d1a227653cc3759d854de60706dd6b3e82"
+                 },
+                 {
+                     "Label":  "build-figure-links.log",
+                     "Sha256":  "ce273d4bb060511ed55be070048c9a277d3b36c6b642475f81b6c779a6cb6b59"
+                 },
+                 {
+                     "Label":  "build-final.log",
+                     "Sha256":  "74c2cb6783af738d4f85656da9b0a8640282ec413423253a1a30d2f00bcac79d"
+                 },
+                 {
+                     "Label":  "build-final-complete.log",
+                     "Sha256":  "a74c67ffbbc2c845cc9a77cd44de23091b5dca643f5a5ab0d25c0b531f902022"
+                 },
+                 {
+                     "Label":  "build-final-reviewed.log",
+                     "Sha256":  "00ad7365f2f83edc0f5fe6f5ca442b09cb4dea3aa150fd91b41096a8c6497401"
+                 },
+                 {
+                     "Label":  "build-final-verified.log",
+                     "Sha256":  "0977f78190931a16ba9bcd1c25511c1bf1bc64382ba42f355d65dfdca3fc0bdb"
+                 },
+                 {
+                     "Label":  "build-focused-candidate.log",
+                     "Sha256":  "269d1fb300393058e92eecad1d59aa4a1505e7bd2f1a3523aa062980b4fcb855"
+                 },
+                 {
+                     "Label":  "build-import-transmission.log",
+                     "Sha256":  "472eb6c07cec3803c6caf556347bc8f516894baf702ae2305afa4c7cdb74ed64"
+                 },
+                 {
+                     "Label":  "build-incremental.log",
+                     "Sha256":  "19e1de206ad4216f7955bafea9fd017d7a5b0d8363f87b3d0224ed05508e1f7f"
+                 },
+                 {
+                     "Label":  "build-placements.log",
+                     "Sha256":  "5defcae2492f7e09a957ccc064aba2eaeed245c02351f43291fe8021700aa771"
+                 },
+                 {
+                     "Label":  "build-privacy-candidate.log",
+                     "Sha256":  "631b79db9c79ae5ddb3b800155ac86a065a32a7628d29c5bd06ddf77588f5e46"
+                 },
+                 {
+                     "Label":  "build-review-safety.log",
+                     "Sha256":  "3eca96ec97f008e1e03262fa783cb068b0cd7ffcee7c6677793f5726609e48ab"
+                 },
+                 {
+                     "Label":  "build-security.log",
+                     "Sha256":  "fc91cf24860d86c0c38a20306003288ce1d8819c9ed36a86e8d432e981081e20"
+                 },
+                 {
+                     "Label":  "build-studio-integration.log",
+                     "Sha256":  "f4cf8f822595f72ac8bd1f8d1f231d5ddddb1dfe3058deb4df44295e275ca7c8"
+                 },
+                 {
+                     "Label":  "build-terminal.log",
+                     "Sha256":  "db3025d1b37c5495c609df3c254379138beffca5bb0545255b2af633a1c5a453"
+                 },
+                 {
+                     "Label":  "build-vision-verification.log",
+                     "Sha256":  "e6865ff718840a0afd14c64f8b6a2de47cc93b95ed12c9ba67ab918f424a4460"
+                 },
+                 {
+                     "Label":  "build-visual-metadata.log",
+                     "Sha256":  "c61999f86a56808cca744e86b9025c71640ceea54294f6ef976c976ca5ab2453"
+                 },
+                 {
+                     "Label":  "build-visual-preservation.log",
+                     "Sha256":  "ea75f6fb610b470dd217216dbe4acf72861e721180d145d7bf46d1176d370977"
+                 },
+                 {
+                     "Label":  "build-visual-workflows.log",
+                     "Sha256":  "fb9d63172a24787e52337a97540f02f07b3779f8452b7fec1b6e4a673be788c7"
+                 },
+                 {
+                     "Label":  "build-webview-integration.log",
+                     "Sha256":  "2b6084aaf8f83431c24a9604c6a0cbfb9ca083dd68f3fbc667bb36695efd1f37"
+                 },
+                 {
+                     "Label":  "ef-accepted.log",
+                     "Sha256":  "388f8374f65a0fa9ed7c6cb381e8a97bd712a5db8219857e3c70ce4434ef5b88"
+                 },
+                 {
+                     "Label":  "ef-baseline.log",
+                     "Sha256":  "388f8374f65a0fa9ed7c6cb381e8a97bd712a5db8219857e3c70ce4434ef5b88"
+                 },
+                 {
+                     "Label":  "ef-final.log",
+                     "Sha256":  "388f8374f65a0fa9ed7c6cb381e8a97bd712a5db8219857e3c70ce4434ef5b88"
+                 },
+                 {
+                     "Label":  "ef-final-reviewed.log",
+                     "Sha256":  "388f8374f65a0fa9ed7c6cb381e8a97bd712a5db8219857e3c70ce4434ef5b88"
+                 },
+                 {
+                     "Label":  "ef-terminal.log",
+                     "Sha256":  "388f8374f65a0fa9ed7c6cb381e8a97bd712a5db8219857e3c70ce4434ef5b88"
+                 },
+                 {
+                     "Label":  "ef-verified-final.log",
+                     "Sha256":  "388f8374f65a0fa9ed7c6cb381e8a97bd712a5db8219857e3c70ce4434ef5b88"
+                 },
+                 {
+                     "Label":  "migration-create.log",
+                     "Sha256":  "c2cb8de4e8170a1cb397c939c4dc80a0ae6963a68f670052453151dfffc3999d"
+                 },
+                 {
+                     "Label":  "migration-explanation.log",
+                     "Sha256":  "c2cb8de4e8170a1cb397c939c4dc80a0ae6963a68f670052453151dfffc3999d"
+                 },
+                 {
+                     "Label":  "restore-webview.log",
+                     "Sha256":  "8d462b80a0b5cd7918c81f7be0df5bdfb0e1aef57c4408fd508a15144fc0e3cb"
+                 },
+                 {
+                     "Label":  "restore-webview-normal.log",
+                     "Sha256":  "0cc4e7d8cfe6eac82f2e07086c76fe9c703896ce60b7627481805ec79ee721cf"
+                 },
+                 {
+                     "Label":  "tests-baseline.log",
+                     "Sha256":  "6dcacfbc5bc6a0be6f0eeac647984456ea46bf48b7f3107a1dfe46bcddbfe654"
+                 },
+                 {
+                     "Label":  "tests-baseline-normal-profile.log",
+                     "Sha256":  "f7b5eb66e89798424310f8828c36131fe37f42e78f0a0e63a93aac86d6927bf2"
+                 },
+                 {
+                     "Label":  "tests-failed-preflight-timing.log",
+                     "Sha256":  "fd7a4e8658c3500c05131288b9f7d2fa1a89aaa6ab23f84034bcd8f551973d9d"
+                 },
+                 {
+                     "Label":  "tests-failed-recovery.log",
+                     "Sha256":  "6ca1b7891a8a0d499e249964ff7be6823a1d4726b8c8f00d6ffb98a6b1d2b567"
+                 },
+                 {
+                     "Label":  "tests-final.log",
+                     "Sha256":  "4efde5fa5c63a470e795d8f8b76680e48b1740ac863e6d042e445342ba004c45"
+                 },
+                 {
+                     "Label":  "tests-final-focused-closure.log",
+                     "Sha256":  "c8756f3dd5404355ee057e9902faa01bf864e3db131935c6780f4dfc81f9decd"
+                 },
+                 {
+                     "Label":  "tests-focused-candidate.log",
+                     "Sha256":  "16e380ef9feeb30684fe72ca5d470777cfbc3873a2429264211bacc4cd6904a1"
+                 },
+                 {
+                     "Label":  "tests-focused-corrected.log",
+                     "Sha256":  "0351a0ca7728b3037e7f653f4806af89c43fe1db56144c96ea76fe4a5d12a4b5"
+                 },
+                 {
+                     "Label":  "tests-focused-empty-section.log",
+                     "Sha256":  "c5c3eb4e8d66231cf9d5cc8c6cda0e5f1b624e9cf1ee8d96fc6dd8e32ff3c906"
+                 },
+                 {
+                     "Label":  "tests-focused-legacy-compatibility.log",
+                     "Sha256":  "7a05d6e7e3a10f998fbf9c11f801808209dfbece1ac3d6d37921aeacd401345b"
+                 },
+                 {
+                     "Label":  "tests-focused-preflight-timing.log",
+                     "Sha256":  "1912c3266b9ecf4aeb913c7d84e9089c3e56e3856a9a51e1aad38ae0026c6b3b"
+                 },
+                 {
+                     "Label":  "tests-focused-privacy-candidate.log",
+                     "Sha256":  "303769c13cb71d3c12a1d3c1aaf1e03c2f7dd76dd28150dc9bb0086f1e8e2716"
+                 },
+                 {
+                     "Label":  "tests-focused-recovery.log",
+                     "Sha256":  "5983079a0e7bac7066e45bcbeecafdc035a705ce6c12c10bf235820f793b1839"
+                 },
+                 {
+                     "Label":  "tests-focused-vision-candidate.log",
+                     "Sha256":  "6265198bac3e9716a0ee6d02fd1997d3e4003551c172288d0bb77e4b468a8ac3"
+                 },
+                 {
+                     "Label":  "tests-initial-visual-workflow.log",
+                     "Sha256":  "0c74b847be686c681eab33d00597288867d71df5c48aac334dc87c6c29ed0fd1"
+                 },
+                 {
+                     "Label":  "tests-security-initial.log",
+                     "Sha256":  "0922b1544e7353597cd36cfe2047f927d0f8e6d186de405554c8c562f30d19cc"
+                 },
+                 {
+                     "Label":  "tests-superseded-attachment-details.log",
+                     "Sha256":  "730d5ab651291f04a8d2950e20bbcdd7a34a2e333e81219dc799eda7078dabdd"
+                 },
+                 {
+                     "Label":  "tests-superseded-empty-section.log",
+                     "Sha256":  "6f87884e787e041e469ee573b82dac65f15239d9fd373caa45069f5ce03930fb"
+                 },
+                 {
+                     "Label":  "tests-superseded-legacy.log",
+                     "Sha256":  "c6e04b56f50d585a766c047762ff64ad4653c464b117f0c36c5192cfbe45f062"
+                 }
+             ],
+    "Privacy":  "Only synthetic fixtures used. Raw TRX/log contents and machine/user receipt filenames remain private and ignored; labels and hashes only are published.",
+    "ImplementationPathCount":  81,
+    "ImplementationPaths":  [
+                                "docs/development/batch-4/AcceptanceStateVerification.json",
+                                "docs/development/batch-4/AuditAndBaseline.md",
+                                "docs/development/batch-4/CompareRegressionResults.ps1",
+                                "docs/development/batch-4/CompletionReport.md",
+                                "docs/development/batch-4/ConsolidatedAcceptance.csv",
+                                "docs/development/batch-4/DefectRegister.md",
+                                "docs/development/batch-4/ImplementationVerification.json",
+                                "docs/development/batch-4/ManualAcceptance.md",
+                                "docs/development/batch-4/RegressionComparison.json",
+                                "docs/development/batch-4/RepositoryVerification.json",
+                                "docs/development/batch-4/ResearcherWorkflow.md",
+                                "docs/development/batch-4/SupportedFormats.md",
+                                "docs/development/batch-4/VisualArchitecture.md",
+                                "docs/licenses/WebView2-SDK-LICENSE.txt",
+                                "README.md",
+                                "SkiliteScholar.Application/AI/AiProviderPrivacy.cs",
+                                "SkiliteScholar.Application/Assistant/AssistantContracts.cs",
+                                "SkiliteScholar.Application/Diagrams/DiagramClassification.cs",
+                                "SkiliteScholar.Application/Diagrams/DiagramContracts.cs",
+                                "SkiliteScholar.Application/Diagrams/VisualSectionRecommendations.cs",
+                                "SkiliteScholar.Application/Sources/SourcesContracts.cs",
+                                "SkiliteScholar.Application/Writer/AcademicFigureCaption.cs",
+                                "SkiliteScholar.Application/Writer/FigureCrossReferences.cs",
+                                "SkiliteScholar.Application/Writer/FigurePlacementReview.cs",
+                                "SkiliteScholar.Application/Writer/VisualAttachmentContracts.cs",
+                                "SkiliteScholar.Application/Writer/VisualFigurePreservation.cs",
+                                "SkiliteScholar.Application/Writer/WriterAiDraftContracts.cs",
+                                "SkiliteScholar.Application/Writer/WriterContracts.cs",
+                                "SkiliteScholar.Desktop.Tests/Batch4DiagramStudioTests.cs",
+                                "SkiliteScholar.Desktop/Controls/FlowDocumentStructuredSerializer.cs",
+                                "SkiliteScholar.Desktop/Hosting/AppHost.cs",
+                                "SkiliteScholar.Desktop/Services/VisualRepresentationPreparation.cs",
+                                "SkiliteScholar.Desktop/Services/VisualSectionSelection.cs",
+                                "SkiliteScholar.Desktop/SkiliteScholar.Desktop.csproj",
+                                "SkiliteScholar.Desktop/ViewModels/Pages/DiagramStudioViewModel.cs",
+                                "SkiliteScholar.Desktop/ViewModels/Pages/DiagramStudioViewModel.Scope.cs",
+                                "SkiliteScholar.Desktop/ViewModels/Pages/DiagramStudioViewModel.VisualLibrary.cs",
+                                "SkiliteScholar.Desktop/ViewModels/Pages/ResearchWriterViewModel.AiDraft.cs",
+                                "SkiliteScholar.Desktop/ViewModels/Pages/ResearchWriterViewModel.cs",
+                                "SkiliteScholar.Desktop/ViewModels/Pages/ResearchWriterViewModel.Figures.cs",
+                                "SkiliteScholar.Desktop/ViewModels/Pages/ResearchWriterViewModel.VisualAttachments.cs",
+                                "SkiliteScholar.Desktop/Views/Pages/DiagramStudioView.xaml",
+                                "SkiliteScholar.Desktop/Views/Pages/DiagramStudioView.xaml.cs",
+                                "SkiliteScholar.Desktop/Views/Pages/ResearchWriterView.xaml",
+                                "SkiliteScholar.Desktop/Views/Pages/ResearchWriterView.xaml.cs",
+                                "SkiliteScholar.Domain/Diagrams/DiagramEntities.cs",
+                                "SkiliteScholar.Domain/Sources/ResearchNoteAndEvidence.cs",
+                                "SkiliteScholar.Infrastructure/Assistant/ContextBudgetAndCitationServices.cs",
+                                "SkiliteScholar.Infrastructure/Assistant/ResearchContextAndDraftServices.cs",
+                                "SkiliteScholar.Infrastructure/Assistant/ResearchContextEngine.cs",
+                                "SkiliteScholar.Infrastructure/Diagrams/DiagramStudioService.cs",
+                                "SkiliteScholar.Infrastructure/Diagrams/DocumentFigureService.cs",
+                                "SkiliteScholar.Infrastructure/Diagrams/NativeDiagramRenderingEngine.cs",
+                                "SkiliteScholar.Infrastructure/Export/AcademicDocumentCompiler.cs",
+                                "SkiliteScholar.Infrastructure/Export/AcademicDocxExporter.cs",
+                                "SkiliteScholar.Infrastructure/Export/AcademicPdfExporter.cs",
+                                "SkiliteScholar.Infrastructure/Export/DocxRoundTripService.cs",
+                                "SkiliteScholar.Infrastructure/Persistence/Migrations/20261231022438_AddVisualEvidenceMetadata.cs",
+                                "SkiliteScholar.Infrastructure/Persistence/Migrations/20261231022438_AddVisualEvidenceMetadata.Designer.cs",
+                                "SkiliteScholar.Infrastructure/Persistence/Migrations/20261231030316_AddFigureExplanationProvenance.cs",
+                                "SkiliteScholar.Infrastructure/Persistence/Migrations/20261231030316_AddFigureExplanationProvenance.Designer.cs",
+                                "SkiliteScholar.Infrastructure/Persistence/Migrations/ScholarDbContextModelSnapshot.cs",
+                                "SkiliteScholar.Infrastructure/Sources/AcademicSourceService.cs",
+                                "SkiliteScholar.Infrastructure/Sources/EvidenceImportLease.cs",
+                                "SkiliteScholar.Infrastructure/Sources/ProjectEvidenceService.cs",
+                                "SkiliteScholar.Infrastructure/Writer/ManuscriptReviewService.cs",
+                                "SkiliteScholar.Infrastructure/Writer/SectionAiDraftService.cs",
+                                "SkiliteScholar.Infrastructure/Writer/SectionAiDraftService.Lifecycle.cs",
+                                "SkiliteScholar.Infrastructure/Writer/SectionAiDraftService.Visuals.cs",
+                                "SkiliteScholar.Infrastructure/Writer/VisualAssetSafety.cs",
+                                "SkiliteScholar.Infrastructure/Writer/VisualAttachmentService.cs",
+                                "SkiliteScholar.Infrastructure/Writer/VisualRasterMetadata.cs",
+                                "SkiliteScholar.Tests/Diagrams/Phase8ReferenceUploadAndDiagramStudioTests.Batch4.cs",
+                                "SkiliteScholar.Tests/Diagrams/Phase8ReferenceUploadAndDiagramStudioTests.cs",
+                                "SkiliteScholar.Tests/Export/Phase7B5EPreviewExportProductionTests.cs",
+                                "SkiliteScholar.Tests/Sources/SourcesAndEvidenceTests.Batch4.cs",
+                                "SkiliteScholar.Tests/Sources/SourcesAndEvidenceTests.cs",
+                                "SkiliteScholar.Tests/Writer/Batch4VisualContractTests.cs",
+                                "SkiliteScholar.Tests/Writer/Batch4VisualGenerationTests.cs",
+                                "SkiliteScholar.Tests/Writer/VisualAttachmentAndMultimodalTests.Batch4.cs",
+                                "SkiliteScholar.Tests/Writer/VisualAttachmentAndMultimodalTests.cs"
+                            ]
+}

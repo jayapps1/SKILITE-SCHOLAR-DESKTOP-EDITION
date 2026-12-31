@@ -1,6 +1,6 @@
 # Batch 4 audit and baseline
 
-Implementation is authorised while all 30 Batch 1–3 practical acceptance scenarios remain Pending. Commercial acceptance remains Pending. This document records work in progress, not completion.
+Implementation is authorised while all 30 Batch 1–3 practical acceptance scenarios remain Pending. Commercial acceptance remains Pending. Final verification and remaining acceptance are recorded in CompletionReport.md.
 
 ## Repository
 
@@ -10,7 +10,7 @@ Initial HEAD and independently read remote development hash: `ce735ec7251ee7fe49
 
 ## Fresh verification
 
-Release `dotnet build SkiliteScholar.sln -c Release --no-restore` passed: zero warnings/errors. Infrastructure design-time EF check reported no pending model changes. Raw receipts remain ignored under `TestOutputs/Batch4`. First complete unfiltered sandbox baseline: 992 cases, 984 passed, eight failed, zero skipped. The failures were three DPAPI user-profile errors, four loopback HttpListener errors and the existing preflight timing assertion (5409 ms). This receipt is retained as failed. An unchanged unfiltered rerun under the approved normal Windows profile is in progress; no application source has changed.
+Release `dotnet build SkiliteScholar.sln -c Release --no-restore` passed: zero warnings/errors. Infrastructure design-time EF check reported no pending model changes. Raw receipts remain ignored under `TestOutputs/Batch4`. First complete unfiltered sandbox baseline: 992 cases, 984 passed, eight failed, zero skipped. The failures were three DPAPI user-profile errors, four loopback HttpListener errors and the existing preflight timing assertion (5409 ms). This receipt is retained as failed. The unchanged unfiltered rerun under the approved normal Windows profile passed all 992 cases (867 application, 91 desktop, 34 cloud), zero failed/skipped. This baseline completed before production edits. The documentation-only pre-implementation checkpoint 3743ae9708d857d554494c2985efdec3e0646907 was pushed and its actual remote hash read back.
 
 ## Source observations requiring corrective verification
 

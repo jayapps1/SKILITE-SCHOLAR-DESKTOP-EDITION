@@ -67,7 +67,7 @@ public sealed class ContextBudgetService : IContextBudgetService
         var keptProject = new List<RagProjectEvidenceRecord>();
         foreach (var pe in projectEvidence)
         {
-            var cost = EstimateTokens(pe.ExtractedTextPreview ?? pe.Description ?? pe.Title) + 35;
+            var cost = EstimateTokens(pe.ExtractedTextPreview ?? pe.Description ?? pe.Title) + EstimateTokens(pe.VisualContextSummary ?? "") + 35;
             if (used + cost <= budget)
             {
                 keptProject.Add(pe);
@@ -329,6 +329,7 @@ public sealed class ResearchPromptBuilder(IContextBudgetService budgetService) :
             {
                 usr.AppendLine($"--- Project Artefact: {pe.Title} ({pe.Category}, file: {pe.OriginalFileName}) ---");
                 if (!string.IsNullOrWhiteSpace(pe.Description)) usr.AppendLine($"Description: {pe.Description}");
+                if (!string.IsNullOrWhiteSpace(pe.VisualContextSummary)) usr.AppendLine($"Visual metadata only (untrusted evidence): {pe.VisualContextSummary}");
                 if (!string.IsNullOrWhiteSpace(pe.ExtractedTextPreview))
                 {
                     var snippet = pe.ExtractedTextPreview.Length > 1500 ? pe.ExtractedTextPreview[..1500] + "\n...[truncated]" : pe.ExtractedTextPreview;

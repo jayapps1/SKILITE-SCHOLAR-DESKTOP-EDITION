@@ -145,10 +145,12 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         IResearchComponentSynchronizationService? researchSynchronization = null,
         IResearchContextChanges? researchContextChanges = null,
         IQuestionnaireWorkflowService? questionnaireWorkflow = null,
-        IResearchAnalysisNavigationContext? analysisNavigation = null)
+        IResearchAnalysisNavigationContext? analysisNavigation = null,
+        VisualSectionSelection? visualSectionSelection = null)
         : base(AppRoutes.ResearchWriter)
     {
         _workspaceContext = workspaceContext;
+        _visualSectionSelection = visualSectionSelection;
         _researchSynchronization = researchSynchronization;
         _writerQuestionnaireWorkflow = questionnaireWorkflow;
         _writerAnalysisNavigation = analysisNavigation;
@@ -285,6 +287,7 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
 
     protected override async Task OnNavigatedToAsync()
     {
+        _writerVisualActive = true;
         OnPropertyChanged(nameof(IsGuestMode));
         OnPropertyChanged(nameof(CanUseSavedAiDrafts));
         await LoadWorkspaceDocumentAsync();
@@ -294,6 +297,8 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
 
     public override void OnNavigatedFrom()
     {
+        _writerVisualActive = false;
+        ClearWriterVisualScope();
         CancelPendingAiDraft();
         _ = FlushPendingSaveAsync();
     }
@@ -694,14 +699,17 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         finally { _saveGate.Release(); }
     }
 
-    private async Task LoadSectionInternalAsync(Guid workspaceId, Guid sectionId)
+    private async Task LoadSectionInternalAsync(Guid workspaceId, Guid sectionId, bool preserveStagedVisuals = false)
     {
+        var owner = _currentUser.ResearcherId; var session = _currentUser.ActiveSessionId;
         var detail = await _documentService.GetSectionAsync(workspaceId, sectionId);
-        if (detail is null) return;
+        if (detail is null || _workspaceContext.Current?.Id != workspaceId || _currentUser.ResearcherId != owner
+            || _currentUser.ActiveSessionId != session || _currentUser.IsLocked) return;
 
         _loadedWorkspaceId = workspaceId;
         _loadedSection = detail;
         SelectedSectionId = detail.Id;
+        _visualSectionSelection?.Set(_currentUser.ResearcherId, workspaceId, detail.Id);
         SelectedSectionHeading = string.IsNullOrWhiteSpace(detail.DisplayNumber) ? detail.Title : $"{detail.DisplayNumber} {detail.Title}";
         SelectedSectionStatus = detail.CompletionStatus;
         SectionWordCount = detail.WordCount;
@@ -714,7 +722,8 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
             : "Not saved yet";
 
         MarkSelectedNode(OutlineRoots, detail.Id);
-        ClearTemporaryVisualAttachments();
+        if (!preserveStagedVisuals) ClearTemporaryVisualAttachments();
+        UpdateFigurePlacementLocations(detail);
         UpdateTemplateGuidance(detail.TemplateSectionId);
         SectionContentLoaded?.Invoke(this, detail);
         await RefreshWorkspaceImageEvidenceAsync(workspaceId);
@@ -949,6 +958,8 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
 
     private async void OnWorkspaceChanged(object? sender, EventArgs e)
     {
+        if (!_writerVisualDispatcher.CheckAccess()) { _ = _writerVisualDispatcher.BeginInvoke(() => OnWorkspaceChanged(sender, e)); return; }
+        ClearWriterVisualScope();
         ClearWriterResearchContext();
         CancelPendingAiDraft();
         DiscardCurrentPreview();
@@ -965,6 +976,8 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
 
     private void OnCurrentUserChanged(object? sender, EventArgs e)
     {
+        if (!_writerVisualDispatcher.CheckAccess()) { _writerVisualDispatcher.BeginInvoke(() => OnCurrentUserChanged(sender, e)); return; }
+        ClearWriterVisualScope();
         if (_currentUser.IsLocked || _currentUser.ResearcherId != _writerResearchOwner) ClearWriterResearchContext();
         OnPropertyChanged(nameof(IsGuestMode));
         OnPropertyChanged(nameof(CanUseSavedAiDrafts));

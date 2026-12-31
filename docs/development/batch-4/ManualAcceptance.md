@@ -2,6 +2,8 @@
 
 All 30 existing Batch 1–3 scenarios retain their original Pending / Not Executed status and obligations. Their previous records remain authoritative; this extension neither passes nor replaces them. Development remains authorised while practical acceptance is deferred.
 
+[ConsolidatedAcceptance.csv](ConsolidatedAcceptance.csv) contains all 43 scenarios. Its first 30 records retain every field from the Batch 3 register, including blank tested commit/date, Not Executed observations, Pending decisions and unassessed defects.
+
 Use the existing isolated launcher at `TestOutputs/Phase7E4B_Part1_CitationIntegrity/StartIsolatedAcceptance.ps1`, after reviewing its `--data-root` argument. Use only authorised disposable synthetic fixtures. Record exact tested commit, date, provider/model where applicable, observations, defect identifiers and decision for each execution. Do not test against original research databases or manuscripts.
 
 | ID | Required observation | Status | Tested commit/date | Decision |

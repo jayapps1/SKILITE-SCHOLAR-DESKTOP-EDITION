@@ -112,7 +112,8 @@ public sealed record SectionAiDraftRequest(
     Guid? ResearchGenerationOperationId = null,
     bool IncludeApprovedQuestionnaireFindings = true,
     int MaxInputTokenBudget = 7000,
-    int? MaxCumulativeOutputTokens = null);
+    int? MaxCumulativeOutputTokens = null,
+    IReadOnlyList<Guid>? ExcludedVisualEvidenceIds = null);
 
 public sealed record SectionAiDraftPreviewDto(
     Guid PreviewId,

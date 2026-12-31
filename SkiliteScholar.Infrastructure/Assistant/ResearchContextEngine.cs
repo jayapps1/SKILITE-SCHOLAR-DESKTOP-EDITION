@@ -140,6 +140,8 @@ public sealed partial class ResearchContextEngine(
         if (request.IncludeProjectEvidence)
         {
             var eligibleEvidence = await ragPrepService.GetAiEligibleProjectEvidenceAsync(request.WorkspaceId, cancellationToken).ConfigureAwait(false);
+            if (request.ExcludedProjectEvidenceIds is { Count: > 0 } excludedIds)
+                eligibleEvidence = eligibleEvidence.Where(e => !excludedIds.Contains(e.EvidenceId)).ToList();
             if (request.SelectedProjectEvidenceIds is { Count: > 0 })
             {
                 var set = request.SelectedProjectEvidenceIds.ToHashSet();
@@ -147,7 +149,9 @@ public sealed partial class ResearchContextEngine(
             }
             else
             {
-                projectEvidence = eligibleEvidence.Take(4).ToList();
+                projectEvidence = eligibleEvidence.Where(e => !e.IsVisualEvidence ||
+                    request.WriterDocumentSectionId.HasValue && e.AssociatedDocumentSectionIds?.Contains(request.WriterDocumentSectionId.Value) == true)
+                    .OrderByDescending(e => e.IsVisualEvidence).Take(4).ToList();
             }
         }
 

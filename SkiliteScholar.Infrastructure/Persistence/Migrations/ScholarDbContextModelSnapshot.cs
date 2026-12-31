@@ -1283,6 +1283,9 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("DiagramArtifactId")
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("ExplanationDiagramRevision")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("PositionOrder")
                         .HasColumnType("INTEGER");
 
@@ -4317,6 +4320,9 @@ namespace SkiliteScholar.Infrastructure.Persistence.Migrations
                     b.Property<string>("VerificationStatus")
                         .IsRequired()
                         .HasMaxLength(30)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("VisualMetadataJson")
                         .HasColumnType("TEXT");
 
                     b.Property<Guid>("WorkspaceId")

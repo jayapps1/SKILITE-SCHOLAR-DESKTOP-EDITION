@@ -1246,6 +1246,7 @@ public sealed partial class DocxRoundTripService(
         var sb = new StringBuilder();
         string? activeCitationBookmark = null;
         string? activeCitationBookmarkId = null;
+        Guid? activeFigureReference = null;
         var inFieldCode = false;
         var currentFieldInstr = new StringBuilder();
         var inFieldResult = false;
@@ -1302,7 +1303,7 @@ public sealed partial class DocxRoundTripService(
                         Bold: rPr?.Bold is not null && (rPr.Bold.Val is null || rPr.Bold.Val.Value),
                         Italic: rPr?.Italic is not null && (rPr.Italic.Val is null || rPr.Italic.Val.Value),
                         Underline: rPr?.Underline is not null && rPr.Underline.Val?.Value != UnderlineValues.None,
-                        ImportedCitationBookmark: activeCitationBookmark));
+                        ImportedCitationBookmark: activeCitationBookmark, FigureAnchorId: activeFigureReference));
                 }
                 else if (c is DeletedText dt && !inFieldCode)
                 {
@@ -1383,7 +1384,11 @@ public sealed partial class DocxRoundTripService(
             }
             else if (child is Hyperlink hl)
             {
+                var anchor = hl.Anchor?.Value;
+                activeFigureReference = anchor?.StartsWith("sk_fig_", StringComparison.Ordinal) == true
+                    && Guid.TryParseExact(anchor[7..], "N", out var figureIdentity) ? figureIdentity : null;
                 foreach (var hr in hl.Elements<Run>()) ProcessRun(hr);
+                activeFigureReference = null;
             }
         }
 

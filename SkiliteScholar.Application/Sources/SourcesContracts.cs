@@ -300,7 +300,8 @@ public sealed record ImportProjectEvidenceRequest(
     DateTime? CaptureOrCreationDate,
     Guid? LinkedObjectiveId,
     Guid? LinkedTemplateSectionId,
-    bool IncludeInAiContext = true);
+    bool IncludeInAiContext = true,
+    string? ExpectedContentHash = null);
 
 public sealed record UpdateProjectEvidenceRequest(
     string Title,
@@ -365,7 +366,11 @@ public sealed record RagProjectEvidenceRecord(
     string? ExtractedTextPreview,
     Guid? LinkedObjectiveId,
     Guid? LinkedTemplateSectionId,
-    bool ContainsLikelySecrets);
+    bool ContainsLikelySecrets,
+    bool IsVisualEvidence = false,
+    IReadOnlyList<Guid>? AssociatedDocumentSectionIds = null,
+    string? VisualContextSummary = null,
+    string? AssetRevisionHash = null);
 
 public interface IDocumentTextExtractor
 {

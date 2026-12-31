@@ -953,6 +953,24 @@
                                                                         <TextBox Text="{Binding FigureCaption, UpdateSourceTrigger=PropertyChanged}"
                                                                                  FontSize="11" Margin="0,0,0,4"
                                                                                  ToolTip="Optional academic figure caption" />
+                                                                        <Expander Header="Evidence details" IsExpanded="False" Margin="0,0,0,4">
+                                                                            <StackPanel Margin="0,4,0,0">
+                                                                                <TextBlock Text="Declared evidence status" FontSize="11" Foreground="{DynamicResource Brush.Text.Secondary}" />
+                                                                                <ComboBox ItemsSource="{Binding DataContext.VisualEvidenceStatuses, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                                          SelectedItem="{Binding EvidenceStatus}" Margin="0,2,0,6" FontSize="11"
+                                                                                          ToolTip="Review the declared status before treating a visual as implementation evidence." />
+                                                                                <TextBlock Text="Describe what the visual shows" FontSize="11" Foreground="{DynamicResource Brush.Text.Secondary}" />
+                                                                                <TextBox Text="{Binding Description, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap"
+                                                                                         MinHeight="52" MaxLength="4000" FontSize="11" Margin="0,2,0,6" />
+                                                                                <TextBlock Text="Source or creator attribution" FontSize="11" Foreground="{DynamicResource Brush.Text.Secondary}" />
+                                                                                <TextBox Text="{Binding SourceAttribution, UpdateSourceTrigger=PropertyChanged}" MaxLength="1000" FontSize="11" Margin="0,2,0,4" />
+                                                                            </StackPanel>
+                                                                        </Expander>
+                                                                        <TextBlock Text="{Binding ProposedCaption, StringFormat=Caption suggestion: {0}}" TextWrapping="Wrap" FontSize="11" />
+                                                                        <Button Content="Use Suggested Caption" Command="{Binding UseSuggestedCaptionCommand}" Margin="0,2,0,4" />
+                                                                        <ComboBox ItemsSource="{Binding DataContext.FigurePlacementLocations, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                                  DisplayMemberPath="Label" SelectedValuePath="Index" SelectedValue="{Binding FigureInsertionBlockIndex}" Margin="0,0,0,4" ToolTip="Choose a location in the selected section" />
+                                                                        <Button Content="Use Suggested Figure Location" Command="{Binding UseSuggestedPlacementCommand}" Margin="0,0,0,4" />
                                                                         <WrapPanel>
                                                                             <Button Content="Insert Figure"
                                                                                     Style="{StaticResource Button.Secondary}"
@@ -975,6 +993,8 @@
                                             </Border>
                                         </Expander>
 
+                                        <Button Content="Insert Reviewed Visual Proposals" Command="{Binding InsertProposedFiguresFromPreviewCommand}" Visibility="{Binding HasVisualAttachments, Converter={StaticResource BoolToVisibility}}"
+                                                Margin="0,0,0,8" ToolTip="Insert the attached originals using the captions and locations reviewed above" />
                                         <ItemsControl ItemsSource="{Binding SuggestedSectionInstructions}" Margin="0,0,0,8">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
@@ -1663,6 +1683,10 @@
                                                             <Run Text=" / Latest Rev " />
                                                             <Run Text="{Binding LatestDiagramRevision, Mode=OneWay}" />
                                                         </TextBlock>
+                                                        <TextBlock Text="Review the explanation against this visual revision." TextWrapping="Wrap"
+                                                                   Visibility="{Binding RequiresExplanationReview, Converter={StaticResource BoolToVisibility}}" />
+                                                        <Button Content="I Reviewed This Explanation" Command="{Binding DataContext.ConfirmFigureExplanationReviewedCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                CommandParameter="{Binding}" Visibility="{Binding RequiresExplanationReview, Converter={StaticResource BoolToVisibility}}" />
                                                         <WrapPanel Orientation="Horizontal" Margin="0,4,0,0">
                                                             <Button Content="Update Diagram" Style="{StaticResource Button.Secondary}" FontSize="10.5" MinHeight="24" Padding="7,1" Margin="0,0,5,0"
                                                                     Command="{Binding DataContext.SyncFigureToLatestCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />

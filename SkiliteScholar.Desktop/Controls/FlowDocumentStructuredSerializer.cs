@@ -15,6 +15,28 @@ namespace SkiliteScholar.Desktop.Controls;
 /// </summary>
 public static class FlowDocumentStructuredSerializer
 {
+    private sealed record FigureReferenceTag(Guid Id);
+    public static void RefreshFigureReferenceLabels(FlowDocument document, IReadOnlyDictionary<Guid, string> labels)
+    {
+        var changes = new List<(Run Run, string Label)>();
+        void Inlines(InlineCollection inlines)
+        {
+            foreach (var inline in inlines)
+                if (inline is Run { Tag: FigureReferenceTag figure } run) changes.Add((run, labels.GetValueOrDefault(figure.Id, "[Missing figure]")));
+                else if (inline is Span span) Inlines(span.Inlines);
+        }
+        void Blocks(BlockCollection blocks)
+        {
+            foreach (var block in blocks)
+                if (block is Paragraph paragraph) Inlines(paragraph.Inlines);
+                else if (block is List list) foreach (var item in list.ListItems) Blocks(item.Blocks);
+                else if (block is Table table) foreach (var group in table.RowGroups) foreach (var row in group.Rows) foreach (var cell in row.Cells) Blocks(cell.Blocks);
+                else if (block is Section section) Blocks(section.Blocks);
+        }
+        Blocks(document.Blocks);
+        // WPF invalidates parent text enumerators when a Run changes. Collect first, then mutate.
+        foreach (var change in changes) if (change.Run.Text != change.Label) change.Run.Text = change.Label;
+    }
     public static FlowDocument ToFlowDocument(
         StructuredSectionContent? content,
         DocumentFormattingSettingsDto formatting,
@@ -365,6 +387,7 @@ public static class FlowDocumentStructuredSerializer
             run.Foreground ??= new SolidColorBrush(Color.FromRgb(29, 78, 216));
             run.Background ??= new SolidColorBrush(Color.FromArgb(40, 37, 99, 235));
         }
+        else if (r.FigureAnchorId.HasValue) run.Tag = new FigureReferenceTag(r.FigureAnchorId.Value);
 
         return run;
     }
@@ -602,7 +625,8 @@ public static class FlowDocumentStructuredSerializer
         {
             case Run run when !string.IsNullOrEmpty(run.Text):
                 Guid? anchorId = run.Tag is Guid g ? g : null;
-                target.Add(new StructuredInlineRun(run.Text, isBold, isItalic, isUnder, ff, fs, fg, bg, anchorId, isStrike, isSup, isSub));
+                target.Add(new StructuredInlineRun(run.Text, isBold, isItalic, isUnder, ff, fs, fg, bg, anchorId, isStrike, isSup, isSub,
+                    FigureAnchorId: (run.Tag as FigureReferenceTag)?.Id));
                 break;
             case LineBreak:
                 target.Add(new StructuredInlineRun("\n", isBold, isItalic, isUnder, ff, fs, fg, bg, null, isStrike, isSup, isSub));

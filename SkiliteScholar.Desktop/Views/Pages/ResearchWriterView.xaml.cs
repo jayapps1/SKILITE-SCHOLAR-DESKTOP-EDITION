@@ -41,6 +41,7 @@ public partial class ResearchWriterView : UserControl
             _vm.InsertFormattedTextRequested -= OnInsertFormattedTextRequested;
             _vm.InsertLiveCitationRunRequested -= OnInsertLiveCitationRunRequested;
             _vm.RefreshLiveCitationRunsRequested -= OnRefreshLiveCitationRunsRequested;
+            _vm.RefreshLiveFigureReferencesRequested -= OnRefreshLiveFigureReferencesRequested;
             _vm.RemoveLiveCitationRunRequested -= OnRemoveLiveCitationRunRequested;
         }
 
@@ -55,6 +56,7 @@ public partial class ResearchWriterView : UserControl
             _vm.InsertFormattedTextRequested += OnInsertFormattedTextRequested;
             _vm.InsertLiveCitationRunRequested += OnInsertLiveCitationRunRequested;
             _vm.RefreshLiveCitationRunsRequested += OnRefreshLiveCitationRunsRequested;
+            _vm.RefreshLiveFigureReferencesRequested += OnRefreshLiveFigureReferencesRequested;
             _vm.RemoveLiveCitationRunRequested += OnRemoveLiveCitationRunRequested;
             ApplyPaperAppearance();
             ApplyZoom();
@@ -71,6 +73,7 @@ public partial class ResearchWriterView : UserControl
             _vm.InsertFormattedTextRequested -= OnInsertFormattedTextRequested;
             _vm.InsertLiveCitationRunRequested -= OnInsertLiveCitationRunRequested;
             _vm.RefreshLiveCitationRunsRequested -= OnRefreshLiveCitationRunsRequested;
+            _vm.RefreshLiveFigureReferencesRequested -= OnRefreshLiveFigureReferencesRequested;
             _vm.RemoveLiveCitationRunRequested -= OnRemoveLiveCitationRunRequested;
         }
     }
@@ -112,6 +115,13 @@ public partial class ResearchWriterView : UserControl
         {
             _suppressEditorTextChanged = false;
         }
+    }
+
+    private void OnRefreshLiveFigureReferencesRequested(object? sender, IReadOnlyDictionary<Guid, string> labels)
+    {
+        _suppressEditorTextChanged = true;
+        try { FlowDocumentStructuredSerializer.RefreshFigureReferenceLabels(EditorRichTextBox.Document, labels); }
+        finally { _suppressEditorTextChanged = false; }
     }
 
     private void OnInsertFormattedTextRequested(object? sender, string text)

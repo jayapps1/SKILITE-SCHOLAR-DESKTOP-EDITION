@@ -26,7 +26,7 @@ using UglyToad.PdfPig.Writer;
 
 namespace SkiliteScholar.Tests.Sources;
 
-public sealed class SourcesAndEvidenceTests
+public sealed partial class SourcesAndEvidenceTests
 {
     private sealed class ControllableClock(DateTimeOffset initial) : TimeProvider
     {

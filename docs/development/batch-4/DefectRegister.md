@@ -1,22 +1,28 @@
 # Batch 4 historical finding register
 
-Historical labels are investigation categories. Source observations below are not proof of historical provider output or interactive reproduction. Implementation and practical verification remain in progress.
+Historical labels are investigation categories. Source observations below are not proof of historical provider output or interactive reproduction. The corrections below are implemented; automated results are recorded in CompletionReport.md. Every practical verification remains pending.
 
 | ID | Current source evidence / classification | Required correction or retained limitation | Disposition |
 |---|---|---|---|
-| DIA-01 | Source editor occupies a permanent lower panel; technical properties dominate existing Studio | Three ordinary entry actions, optional source editing | In progress |
-| DIA-02 | Visual classification fallback maps conceptual and miscellaneous images to architecture | Preserve explicit type; add general academic choices; syntax-informed suggestions | In progress |
-| DIA-03 | Writer imports raster/SVG; Draw.io rejects source; Studio has no import action | Shared safe original import, source retention, truthful renderer limits | In progress |
-| DIA-04 | Existing visual evidence and DiagramArtifact libraries are separate UI paths | Reuse their identities and expose shared workflows | In progress |
-| DIA-05 | Writer has direct staging/insertion, but async results and selected destination need review | Capture actual selected section/workspace and reject stale results | In progress |
-| DIA-06 | Original staged bytes are copied unchanged, but caller paths/hashes are trusted and export assumes PNG | Validate actual managed bytes; preserve original; deterministic compatible representations | In progress |
-| DIA-07 | AI service exists; existing diagram source is not added for refinement; invalid response falls back to starter and may report success | Include captured actual source/context; fail invalid generation; render reviewable proposal | In progress |
-| DIA-08 | Native structured renderer and Mermaid subset exist; not full standards validation | Validate actual supported structure and disclose notation limits | In progress |
-| DIA-09 | Stable anchors exist; optional cross-reference sentence stores rendered number as ordinary text | Preserve stable occurrence resolution and captions; broader numbering remains Batch 5 | In progress |
-| DIA-10 | Save/restore auto-sync figures; figure list uses current image path regardless of recorded revision | Preserve approved occurrence until explicit sync; resolve pinned visual | In progress |
-| DIA-11 | Zoom has no image binding; hard 380px maximum; source editor consumes preview space | Functional zoom/fit and expanded visual inspection | In progress |
-| DIA-12 | First section chosen automatically; no selected Writer destination handoff | Prefer explicit current selection; otherwise require destination choice | In progress |
+| DIA-01 | Source editor occupies a permanent lower panel; technical properties dominate Studio | Upload / Generate / Create actions, optional source editing; dispatcher defaults test | Implemented; interactive usability pending |
+| DIA-02 | Visual fallback maps conceptual and miscellaneous images to architecture | Approved types retained; syntax-first suggestions, ambiguity review, general academic choices; classification theories | Implemented; semantic review pending |
+| DIA-03 | Writer imports raster/SVG; source import absent in Studio | Shared safe originals for Draw.io/Mermaid/PlantUML/PDF, declared page provenance; exact-byte/dedup/XML tests | Implemented with disclosed renderer limits; real files pending |
+| DIA-04 | Evidence and native libraries separate; storage lookup differs | Existing identities exposed together; bridge artifacts hidden; shared import lease and corrected paths; associations/concurrent-save tests | Implemented; restart/library usability pending |
+| DIA-05 | Late loads/results and destination state not scoped | Captured owner/session/workspace/section/epoch, dispatcher clear, cancellation; WPF late workspace/lock tests | Implemented; interactive navigation pending |
+| DIA-06 | DTO paths/hashes trusted; SVG scans 16 KB; export assumes PNG | Full passive XML validation, actual bytes/path checks, immutable originals, derived PNG and JPEG export; malicious/tamper/path/DOCX/PDF tests | Implemented; browser, codecs and printing fidelity pending |
+| DIA-07 | Refinement lacks source; invalid output becomes starter; selected route ignored | Actual captured source/revision, selected route, fail invalid output, loopback-only consent, model limits; refinement/vision/privacy tests | Implemented; live quality/accounting pending |
+| DIA-08 | Native subset cannot certify full notation | Bounded validation, explainable UML/ER/DFD/conceptual advisories, supported types retained | Implemented limited checks; expert notation review pending |
+| DIA-09 | Cross-reference stores plain rendered number | FigureAnchorId runs separate from citation identity; canonical order and DOCX links; reference/rewrite/round-trip tests | Implemented; semantic references/export review pending |
+| DIA-10 | Save/restore auto-sync; figure list uses latest image | Pinned occurrence path, explicit version-checked sync, explanation review flag; exact pinned-bytes test | Implemented; approve/reject/restore acceptance pending |
+| DIA-11 | Zoom unbound; preview fixed height | Functional scale, fit, actual size, expanded view, pan and passive SVG host; defaults/zoom test and build | Implemented; actual browser/laptop/accessibility pending |
+| DIA-12 | First section silently selected | Actual Writer handoff, unique prior association or explicit heading suggestion; ties require choice; heading/tie tests | Implemented; multidisciplinary destination review pending |
 
 Security prerequisites: full-document SVG validation with DTD/external-resource rejection; managed path/content validation; captured session checks; bounded file IO; cancellation-safe staging. No public renderer upload is authorised by a local preview action.
 
+Additional corrections enforce local-only/secret/archived evidence exclusions even for explicit visual payloads. Save-only usage and current-request exclusions reach context selection. Continuations revalidate originals and capability limits without duplicate proposals. Prose replacements preserve images/reference identities. Disposable SQLite upgrade tests preserve old rows/files through both nullable-column migrations.
+
+Failed intermediate receipts remain private and do not certify the final candidate. They exposed an SVG message compatibility issue, a manually copied JPEG fixture error, WPF collection enumeration during reference refresh, an over-strict Windows drive-root import check, and a new test assuming empty legacy Blocks was non-null. Existing assertions remain intact. The last fixture now compares complete canonical content before/after generation and continuation. Full-suite compatibility checks additionally exposed legacy figure anchors without structured image blocks and empty legacy section deserialization. Legacy figure fallback now requires exact approved/current revision equality; empty Blocks normalizes to empty canonical content. The unchanged export and Writer acceptance cases remain authoritative regressions.
+
 All 13 Batch 4 practical scenarios and all previous 30 remain Pending / Not Executed. No academic notation score, visual fidelity acceptance or commercial readiness is claimed.
+
+The complete recovery/export compatibility candidate retained all 1,046 then-current cases, with five failures: one invalid-path recovery scenario and four export scenarios using the same out-of-workspace image fixture. Figure listing now reports invalid paths as broken, without accessing foreign files. The export fixture's synthetic image was moved into its canonical workspace; every original assertion remains unchanged. A new real-foreign-file regression enforces the production boundary, rather than allowing arbitrary legacy paths to make those tests pass. This failed candidate remains retained separately and does not certify final verification.

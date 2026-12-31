@@ -42,7 +42,8 @@ public sealed record DiagramDefinitionModel(
     string? XAxisLabel = null,
     string? YAxisLabel = null,
     string FontFamily = "Segoe UI",
-    bool ShowGrid = false)
+    bool ShowGrid = false,
+    Guid? OriginalSourceEvidenceId = null)
 {
     public static DiagramDefinitionModel Empty(DiagramType type) =>
         new(1, type, DiagramLayoutDirection.TopToBottom, [], [], []);
@@ -189,7 +190,8 @@ public sealed record DocumentFigureAnchorDto(
     string? SourceAttribution,
     Guid? SupportingReferenceId,
     string? RenderedSvgFullPath,
-    string? RenderedPngFullPath);
+    string? RenderedPngFullPath,
+    bool RequiresExplanationReview = false);
 
 public sealed record InsertFigureIntoReportRequest(
     Guid WorkspaceId,
@@ -201,7 +203,10 @@ public sealed record InsertFigureIntoReportRequest(
     Guid? SupportingReferenceId = null,
     Guid? ReplaceExistingFigureAnchorId = null,
     bool ConfirmedReplaceExisting = false,
-    bool InsertCrossReferenceSentence = false);
+    bool InsertCrossReferenceSentence = false,
+    double? DisplayWidthPx = null,
+    double? DisplayHeightPx = null,
+    int? InsertAtBlockIndex = null);
 
 public sealed record InsertRenderedImageFigureRequest(
     Guid WorkspaceId,
@@ -239,6 +244,11 @@ public interface IDiagramRenderingEngine
 
 public interface IDiagramStudioService
 {
+    /// <summary>Preserve external editable source in existing Project Evidence. Unsupported native
+    /// rendering is reported explicitly and never replaced with a fabricated preview.</summary>
+    Task<ExternalDiagramImportResult> ImportExternalSourceAsync(Guid workspaceId, string sourceFilePath, CancellationToken ct = default);
+    Task<IReadOnlyList<ExternalDiagramImportResult>> ListExternalSourcesAsync(Guid workspaceId, CancellationToken ct = default);
+    Task ArchiveEvidenceAsync(Guid workspaceId, Guid evidenceId, CancellationToken ct = default);
     Task<IReadOnlyList<DiagramArtifactDto>> ListForWorkspaceAsync(Guid workspaceId, string? search = null, DiagramCategory? category = null, CancellationToken ct = default);
     Task<DiagramArtifactDto?> GetByIdAsync(Guid workspaceId, Guid diagramId, CancellationToken ct = default);
     Task<DiagramArtifactDto> SaveDiagramAsync(SaveDiagramArtifactRequest request, CancellationToken ct = default);
@@ -250,11 +260,14 @@ public interface IDiagramStudioService
     Task<(string SvgContent, byte[]? PngBytes, string DefinitionJson, string SourceSyntax)> ExportDiagramAssetsAsync(Guid workspaceId, Guid diagramId, CancellationToken ct = default);
 }
 
+public sealed record ExternalDiagramImportResult(Guid EvidenceId, string OriginalFileName, string ManagedOriginalPath,
+    DiagramClassificationSuggestion Classification, string PreviewStatus, string? EditableSource = null);
+
 public interface IDocumentFigureService
 {
     Task<DocumentFigureAnchorDto> InsertDiagramIntoSectionAsync(InsertFigureIntoReportRequest request, CancellationToken ct = default);
     Task<DocumentFigureAnchorDto> InsertRenderedImageFigureIntoSectionAsync(InsertRenderedImageFigureRequest request, CancellationToken ct = default);
-    Task<DocumentFigureAnchorDto> UpdateFigureCaptionOrSyncAsync(Guid workspaceId, Guid figureAnchorId, string? newCaption = null, string? newExplanation = null, bool syncToLatestRevision = true, CancellationToken ct = default);
+    Task<DocumentFigureAnchorDto> UpdateFigureCaptionOrSyncAsync(Guid workspaceId, Guid figureAnchorId, string? newCaption = null, string? newExplanation = null, bool syncToLatestRevision = true, CancellationToken ct = default, int? expectedSyncedRevision = null, int? expectedLatestDiagramRevision = null);
     Task RemoveFigureAsync(Guid workspaceId, Guid figureAnchorId, CancellationToken ct = default);
     Task<IReadOnlyList<DocumentFigureAnchorDto>> ListSectionFiguresAsync(Guid workspaceId, Guid sectionId, CancellationToken ct = default);
     Task<ListOfFiguresReportDto> BuildListOfFiguresAsync(Guid workspaceId, FigureNumberingMode? modeOverride = null, CancellationToken ct = default);

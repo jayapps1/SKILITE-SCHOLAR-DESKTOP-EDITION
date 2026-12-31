@@ -119,6 +119,13 @@ public sealed class AcademicPdfExporter : IPdfDocumentExporter
                     var imgObjId = AddObj(Concat(Ascii(header), compressed, Ascii("\nendstream")));
                     imageObjByAnchor[fig.FigureAnchorId] = (imgObjId, w, h);
                 }
+                else if (SkiliteScholar.Infrastructure.Writer.VisualRasterMetadata.TryReadJpeg(fig.PngBytes, out w, out h, out var components))
+                {
+                    var color = components == 1 ? "/DeviceGray" : "/DeviceRGB";
+                    var header = $"<< /Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace {color} /BitsPerComponent 8 /Filter /DCTDecode /Length {fig.PngBytes.Length} >>\nstream\n";
+                    var imageId = AddObj(Concat(Ascii(header), fig.PngBytes, Ascii("\nendstream")));
+                    imageObjByAnchor[fig.FigureAnchorId] = (imageId, w, h);
+                }
             }
         }
 
@@ -583,16 +590,17 @@ public sealed class AcademicPdfExporter : IPdfDocumentExporter
                 pos = dataStart + len + 4;
             }
 
-            if (width <= 0 || height <= 0 || bitDepth != 8 || (colorType != 2 && colorType != 6)) return false;
+            if (width <= 0 || height <= 0 || (long)width * height > SkiliteScholar.Infrastructure.Writer.VisualRasterMetadata.MaximumPixels
+                || bitDepth != 8 || (colorType != 2 && colorType != 6)) return false;
 
             var bpp = colorType == 6 ? 4 : 3;
             var stride = width * bpp;
             idatStream.Position = 0;
             using var zlib = new ZLibStream(idatStream, CompressionMode.Decompress);
-            using var rawMs = new MemoryStream();
-            zlib.CopyTo(rawMs);
-            var raw = rawMs.ToArray();
-            if (raw.Length < height * (1 + stride)) return false;
+            // Bound decompression by validated geometry rather than compressed input size.
+            var raw = new byte[checked(height * (1 + stride))];
+            zlib.ReadExactly(raw);
+            if (zlib.ReadByte() != -1) return false;
 
             var prevRow = new byte[stride];
             var curRow = new byte[stride];

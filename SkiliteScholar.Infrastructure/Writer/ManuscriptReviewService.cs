@@ -534,7 +534,7 @@ public sealed partial class ManuscriptReviewService(
             }
         }
 
-        if (chosen?.AdapterKind != AiAdapterKind.OllamaLocal && !request.UserAuthorizedExternalTransmission)
+        if (!AiProviderPrivacy.IsLoopbackOnly(chosen) && !request.UserAuthorizedExternalTransmission)
         {
             throw new InvalidOperationException("Explicit external transmission consent is required before sending manuscript text to an external AI provider.");
         }

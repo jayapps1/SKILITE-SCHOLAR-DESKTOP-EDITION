@@ -335,6 +335,7 @@ public sealed partial class AcademicDocumentCompiler(
         foreach (var sec in scopedSections)
         {
             var blocks = rawBlocksBySectionId[sec.Id];
+            blocks = FigureCrossReferences.Resolve(blocks, lofReport.Entries.ToDictionary(f => f.Id, f => f.FigureNumberLabel)).ToList();
             blocks = ManuscriptSanitizationAndCitationResolver.StripDuplicateLeadingHeading(blocks, sec.DisplayNumber, sec.Title).ToList();
             blocks = ManuscriptSanitizationAndCitationResolver.GroupConsecutiveListBlocks(blocks).ToList();
             var rewrittenBlocks = RewriteBlocksForCitationStyle(blocks, anchorById, anchorsByGroupKey, refById, activeNumberMap, yearSuffixMap, effectiveStyle);
@@ -376,6 +377,12 @@ public sealed partial class AcademicDocumentCompiler(
         var validation = await BuildValidationReportAsync(
             request, profile, doc.Title, activeTemplate, starter, includeCover, includeRefs, includeWatermark, allActiveSections, compiledSections, scopedFigures, scopedTables, scopedAnchors, bibliography, refById, ct)
             .ConfigureAwait(false);
+        var explanationWarnings = lofReport.Entries.Where(f => scopedSectionIds.Contains(f.ResearchDocumentSectionId) && f.RequiresExplanationReview)
+            .Select(f => new ExportValidationIssueDto("EXP_FIGURE_EXPLANATION_STALE", "Figure interpretation",
+                $"{f.FigureNumberLabel}: the stored explanation has not been reviewed for its inserted visual revision.", f.SectionHeading,
+                false, "Review the pinned image and explanation in Writer; updating a visual never rewrites its prose automatically.")).ToArray();
+        if (explanationWarnings.Length > 0) validation = validation with
+            { Issues = validation.Issues.Concat(explanationWarnings).ToArray(), WarningCount = validation.WarningCount + explanationWarnings.Length };
 
         // Deterministic Two-Pass Academic Pagination
         var (pages, tocEntries, finalFigures, finalTables, finalSections) = PaginateDocument(
@@ -1029,6 +1036,8 @@ public sealed partial class AcademicDocumentCompiler(
         var tocEntries = new List<CompiledTocEntry>();
 
         var figBySec = figures.GroupBy(f => f.SectionId).ToDictionary(g => g.Key, g => g.ToList());
+        var figById = figures.ToDictionary(f => f.FigureAnchorId);
+        var renderedFigureIds = new HashSet<Guid>();
         var tblBySec = tables.GroupBy(t => t.SectionId).ToDictionary(g => g.Key, g => g.ToList());
 
         foreach (var sec in sections)
@@ -1193,10 +1202,27 @@ public sealed partial class AcademicDocumentCompiler(
             var renderedAnchoredTableIds = new HashSet<Guid>();
             var secAnchoredTables = tblBySec.TryGetValue(sec.SectionId, out var secAnchoredList) ? secAnchoredList : [];
 
+            void PaginateFigure(CompiledFigureItem figure)
+            {
+                if (!renderedFigureIds.Add(figure.FigureAnchorId)) return;
+                var height = ComputeFigureRenderHeightPt(figure.WidthPx, figure.HeightPx, usableW) + 38.0;
+                if (curY + height > usableH && curBlocks.Count > 0) FlushMainPage(figure.IsLandscapeRecommended);
+                var placed = figure with { PageNumber = arabicNum };
+                updatedFigures.Add(placed);
+                curBlocks.Add(new CompiledPageBlock("figure", $"{figure.FormattedLabel}: {figure.Caption}", Bold: true,
+                    Alignment: "Center", FontSizePt: profile.BodyFontSizePt - 1.0, SpaceAfterPt: 10.0, Figure: placed));
+                curY += height;
+            }
+
             // Render structured prose, internal headings, lists, and inline tables
             foreach (var blk in sec.Blocks)
             {
-                if (blk.BlockType == "image") continue; // figures rendered from canonical anchors below
+                if (blk.BlockType == "image")
+                {
+                    if (blk.Image?.FigureAnchorId is { } id && figById.TryGetValue(id, out var figure) && figure.SectionId == sec.SectionId)
+                        PaginateFigure(figure);
+                    continue;
+                }
 
                 // Phase 7B.7 (GAP-04 & GAP-05): Paginate inline structured tables in-place for both PDF and A4 Preview.
                 // Deduplicate against DocumentTableAnchor using stable TableAnchorId first so two separate
@@ -1328,16 +1354,7 @@ public sealed partial class AcademicDocumentCompiler(
             {
                 foreach (var fig in secFigs)
                 {
-                    var figHeightPt = ComputeFigureRenderHeightPt(fig.WidthPx, fig.HeightPx, usableW) + 38.0;
-                    if (curY + figHeightPt > usableH && curBlocks.Count > 0)
-                    {
-                        FlushMainPage(fig.IsLandscapeRecommended);
-                    }
-
-                    var placedFig = fig with { PageNumber = arabicNum };
-                    updatedFigures.Add(placedFig);
-                    curBlocks.Add(new CompiledPageBlock("figure", $"{fig.FormattedLabel}: {fig.Caption}", Bold: true, Alignment: "Center", FontSizePt: profile.BodyFontSizePt - 1.0, SpaceAfterPt: 10.0, Figure: placedFig));
-                    curY += figHeightPt;
+                    PaginateFigure(fig);
                 }
             }
 
@@ -1679,6 +1696,8 @@ public sealed partial class AcademicDocumentCompiler(
     private static (int Width, int Height) TryReadPngDimensions(byte[]? png)
     {
         if (png is null || png.Length < 24) return (0, 0);
+        if (SkiliteScholar.Infrastructure.Writer.VisualRasterMetadata.TryReadJpeg(png, out var jpegWidth, out var jpegHeight, out _))
+            return (jpegWidth, jpegHeight);
         if (png[0] != 0x89 || png[1] != 0x50 || png[2] != 0x4E || png[3] != 0x47) return (0, 0);
         var w = (png[16] << 24) | (png[17] << 16) | (png[18] << 8) | png[19];
         var h = (png[20] << 24) | (png[21] << 16) | (png[22] << 8) | png[23];

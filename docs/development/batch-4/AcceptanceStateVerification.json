@@ -1,0 +1,10 @@
+﻿{
+    "PriorAcceptanceRows":  30,
+    "ConsolidatedAcceptanceRows":  43,
+    "AllPending":  true,
+    "OriginalTestAssertionsRetained":  true,
+    "RawReceiptsIgnored":  true,
+    "JavaAccessed":  false,
+    "LiveProviderUsed":  false,
+    "GuiAcceptanceExecuted":  false
+}

@@ -50,7 +50,8 @@ public sealed record StructuredInlineRun(
     bool Strikethrough = false,
     bool Superscript = false,
     bool Subscript = false,
-    string? ImportedCitationBookmark = null);
+    string? ImportedCitationBookmark = null,
+    Guid? FigureAnchorId = null);
 
 public sealed record StructuredTableRow(
     IReadOnlyList<string> Cells,

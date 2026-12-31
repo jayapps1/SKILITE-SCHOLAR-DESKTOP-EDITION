@@ -35,7 +35,8 @@ public sealed class ProjectEvidenceService(
     private static readonly HashSet<string> AllowedExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".cs", ".java", ".py", ".js", ".ts", ".sql", ".json", ".xml",
-        ".md", ".txt", ".pdf", ".docx", ".csv", ".png", ".jpg", ".jpeg"
+        ".md", ".txt", ".pdf", ".docx", ".csv", ".png", ".jpg", ".jpeg",
+        ".drawio", ".dio", ".mmd", ".mermaid", ".puml", ".plantuml"
     };
 
     private static readonly HashSet<string> TextLikeExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -56,6 +57,7 @@ public sealed class ProjectEvidenceService(
         CancellationToken cancellationToken = default)
     {
         var (researcherId, isArchived) = await EnsureAuthorizedAsync(workspaceId, requireEditable: false, cancellationToken).ConfigureAwait(false);
+        var session = currentUser.ActiveSessionId;
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
         var q = context.ProjectEvidenceItems
@@ -85,12 +87,14 @@ public sealed class ProjectEvidenceService(
                 (e.ExtractedTextPreview?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)).ToList();
         }
 
+        EnsureEvidenceActor(researcherId, session);
         return items.Select(e => Map(e, researcherId, isArchived)).ToList();
     }
 
     public async Task<ProjectEvidenceDto?> GetByIdAsync(Guid workspaceId, Guid evidenceId, CancellationToken cancellationToken = default)
     {
         var (researcherId, isArchived) = await EnsureAuthorizedAsync(workspaceId, requireEditable: false, cancellationToken).ConfigureAwait(false);
+        var session = currentUser.ActiveSessionId;
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
         var entity = await context.ProjectEvidenceItems
@@ -98,6 +102,7 @@ public sealed class ProjectEvidenceService(
             .FirstOrDefaultAsync(e => e.Id == evidenceId && e.WorkspaceId == workspaceId, cancellationToken)
             .ConfigureAwait(false);
 
+        EnsureEvidenceActor(researcherId, session);
         return entity is null ? null : Map(entity, researcherId, isArchived);
     }
 
@@ -106,6 +111,15 @@ public sealed class ProjectEvidenceService(
         ImportProjectEvidenceRequest request,
         CancellationToken cancellationToken = default)
     {
+        var owner = currentUser.ResearcherId; var session = currentUser.ActiveSessionId;
+        using var lease = await EvidenceImportLease.AcquireAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+        if (owner != currentUser.ResearcherId || session != currentUser.ActiveSessionId || currentUser.IsLocked)
+            throw new UnauthorizedAccessException("Researcher session changed while waiting to import evidence.");
+        return await ImportCoreAsync(workspaceId, request, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<ProjectEvidenceDto> ImportCoreAsync(Guid workspaceId, ImportProjectEvidenceRequest request, CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(request);
         if (string.IsNullOrWhiteSpace(request.SourceFilePath) || !File.Exists(request.SourceFilePath))
         {
@@ -113,6 +127,9 @@ public sealed class ProjectEvidenceService(
         }
 
         var (researcherId, _) = await EnsureAuthorizedAsync(workspaceId, requireEditable: true, cancellationToken).ConfigureAwait(false);
+        var importingSession = currentUser.ActiveSessionId;
+        SkiliteScholar.Infrastructure.Writer.VisualAssetSafety.RejectForeignManagedImport(
+            workspaceStorage.GetWorkspaceRootPath(researcherId, workspaceId), request.SourceFilePath);
 
         var fileInfo = new FileInfo(request.SourceFilePath);
         var ext = fileInfo.Extension.ToLowerInvariant();
@@ -139,6 +156,14 @@ public sealed class ProjectEvidenceService(
         {
             var hashBytes = await SHA256.HashDataAsync(fs, cancellationToken).ConfigureAwait(false);
             fileHash = Convert.ToHexString(hashBytes).ToLowerInvariant();
+        }
+        if (request.ExpectedContentHash is not null && !string.Equals(fileHash, request.ExpectedContentHash, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("The source changed after validation. Reopen and review the original before importing.");
+        await using (var dedup = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var existing = await dedup.ProjectEvidenceItems.AsNoTracking().FirstOrDefaultAsync(e => e.WorkspaceId == workspaceId
+                && e.ContentHash == fileHash && e.LifecycleStatus == SourceLifecycleStatus.Active, cancellationToken).ConfigureAwait(false);
+            if (existing is not null) return Map(existing, researcherId, false);
         }
 
         string? textPreview = null;
@@ -182,6 +207,12 @@ public sealed class ProjectEvidenceService(
                 await src.CopyToAsync(dst, cancellationToken).ConfigureAwait(false);
             }
             File.Move(tempPath, managedPath, overwrite: true);
+            await using (var storedOriginal = File.OpenRead(managedPath))
+            {
+                if (storedOriginal.Length > MaxEvidenceFileBytes || !string.Equals(fileHash,
+                    Convert.ToHexStringLower(await SHA256.HashDataAsync(storedOriginal, cancellationToken).ConfigureAwait(false)), StringComparison.Ordinal))
+                    throw new InvalidOperationException("The source changed during import. No evidence metadata was committed.");
+            }
 
             var utcNow = timeProvider.GetUtcNow().UtcDateTime;
             var title = string.IsNullOrWhiteSpace(request.Title)
@@ -221,6 +252,8 @@ public sealed class ProjectEvidenceService(
 
             await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
             context.ProjectEvidenceItems.Add(entity);
+            if (!currentUser.IsAuthenticated || currentUser.IsLocked || currentUser.ResearcherId != researcherId || currentUser.ActiveSessionId != importingSession)
+                throw new UnauthorizedAccessException("Researcher session changed during evidence import.");
             await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
             memoryCache.InvalidateWorkspace(workspaceId);
@@ -231,6 +264,7 @@ public sealed class ProjectEvidenceService(
             if (!string.IsNullOrWhiteSpace(managedPath))
             {
                 try { if (File.Exists(managedPath)) File.Delete(managedPath); } catch { }
+                try { if (File.Exists(managedPath + ".tmp")) File.Delete(managedPath + ".tmp"); } catch { }
             }
             throw;
         }
@@ -287,6 +321,7 @@ public sealed class ProjectEvidenceService(
     public async Task<ProjectEvidenceDto> ArchiveAsync(Guid workspaceId, Guid evidenceId, CancellationToken cancellationToken = default)
     {
         var (researcherId, _) = await EnsureAuthorizedAsync(workspaceId, requireEditable: true, cancellationToken).ConfigureAwait(false);
+        var session = currentUser.ActiveSessionId;
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
         var entity = await context.ProjectEvidenceItems
@@ -297,6 +332,7 @@ public sealed class ProjectEvidenceService(
         entity.LifecycleStatus = SourceLifecycleStatus.Archived;
         entity.UpdatedUtc = timeProvider.GetUtcNow().UtcDateTime;
         entity.ConcurrencyVersion++;
+        EnsureEvidenceActor(researcherId, session);
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         memoryCache.InvalidateWorkspace(workspaceId);
         return Map(entity, researcherId, false);
@@ -323,6 +359,7 @@ public sealed class ProjectEvidenceService(
     public async Task<string?> DeletePermanentlyAsync(Guid workspaceId, Guid evidenceId, CancellationToken cancellationToken = default)
     {
         var (researcherId, _) = await EnsureAuthorizedAsync(workspaceId, requireEditable: true, cancellationToken).ConfigureAwait(false);
+        var session = currentUser.ActiveSessionId;
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
         var entity = await context.ProjectEvidenceItems
@@ -330,7 +367,24 @@ public sealed class ProjectEvidenceService(
             .ConfigureAwait(false)
             ?? throw new UnauthorizedAccessException("Project evidence item not found.");
 
+        var identity = evidenceId.ToString();
+        var metadata = SkiliteScholar.Infrastructure.Writer.VisualAttachmentService.ReadVisualMetadata(entity.VisualMetadataJson);
+        var linkedSections = metadata?.SectionIds.Count ?? 0;
+        var referenced = linkedSections > 0
+            || await context.DiagramArtifacts.AnyAsync(d => d.WorkspaceId == workspaceId && d.DefinitionJson.Contains(identity), cancellationToken).ConfigureAwait(false)
+            || await context.DiagramRevisions.AnyAsync(d => d.WorkspaceId == workspaceId && d.DefinitionJson.Contains(identity), cancellationToken).ConfigureAwait(false)
+            || await context.ProjectEvidenceItems.AnyAsync(e => e.WorkspaceId == workspaceId && e.Id != evidenceId
+                && e.VisualMetadataJson != null && e.VisualMetadataJson.Contains(identity), cancellationToken).ConfigureAwait(false)
+            || await context.ResearchDocumentSections.AnyAsync(s => s.StructuredContentJson.Contains(entity.StoredFileName)
+                && context.ResearchDocuments.Any(d => d.Id == s.ResearchDocumentId && d.WorkspaceId == workspaceId), cancellationToken).ConfigureAwait(false)
+            || await context.ResearchDocumentVersions.AnyAsync(v => v.WorkspaceId == workspaceId && v.ContentSnapshotJson.Contains(entity.StoredFileName), cancellationToken).ConfigureAwait(false)
+            || await context.ResearchDocumentRecoverySnapshots.AnyAsync(s => s.StructuredContentJson.Contains(entity.StoredFileName)
+                && context.ResearchDocuments.Any(d => d.Id == s.ResearchDocumentId && d.WorkspaceId == workspaceId), cancellationToken).ConfigureAwait(false);
+        if (referenced)
+            throw new InvalidOperationException($"This asset has section, figure, source, revision or recovery dependencies ({linkedSections} section association(s)). Archive it to retain recoverability; referenced originals cannot be permanently deleted.");
+
         context.ProjectEvidenceItems.Remove(entity);
+        EnsureEvidenceActor(researcherId, session);
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         memoryCache.InvalidateWorkspace(workspaceId);
 
@@ -538,8 +592,18 @@ public sealed class ProjectEvidenceService(
     private string GetManagedEvidencePath(Guid researcherId, Guid workspaceId, Guid evidenceId, string storedFileName)
     {
         var workspaceRoot = workspaceStorage.GetWorkspaceRootPath(researcherId, workspaceId);
-        return DiskCachePathValidator.ValidatePathWithinRoot(
+        var canonical = DiskCachePathValidator.ValidatePathWithinRoot(
             workspaceRoot, Path.Combine(workspaceRoot, "Evidence", evidenceId.ToString("D"), storedFileName));
+        if (File.Exists(canonical)) return canonical;
+        // Writer and Studio reuse the same ProjectEvidence identity for staged visual originals.
+        var visual = DiskCachePathValidator.ValidatePathWithinRoot(workspaceRoot,
+            Path.Combine(workspaceRoot, "Evidence", "Visuals", storedFileName));
+        return File.Exists(visual) ? visual : canonical;
+    }
+    private void EnsureEvidenceActor(Guid owner, Guid? session)
+    {
+        if (!currentUser.IsAuthenticated || currentUser.IsLocked || currentUser.ResearcherId != owner || currentUser.ActiveSessionId != session)
+            throw new UnauthorizedAccessException("Researcher session changed during evidence access.");
     }
 
     private ProjectEvidenceDto Map(ProjectEvidence e, Guid researcherId, bool isWorkspaceArchived)
