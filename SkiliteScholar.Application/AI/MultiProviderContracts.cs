@@ -93,15 +93,18 @@ public sealed record AiProviderProfileDto(
         : LastConnectionStatus switch
         {
             AiConnectionStatus.ConnectionSuccessful => "Connected",
-            AiConnectionStatus.ConfiguredNotTested => "Configured (Not Tested)",
-            AiConnectionStatus.AuthenticationFailed => "Auth Failed",
-            AiConnectionStatus.NetworkUnavailable => "Offline / Unreachable",
-            AiConnectionStatus.ModelUnavailable => "Model Unavailable",
-            AiConnectionStatus.RateLimited => "Rate Limited",
-            _ => HasCredentialConfigured || AdapterKind is AiAdapterKind.OllamaLocal or AiAdapterKind.SkiliteCloudManaged
-                ? "Configured"
-                : "Not Configured"
+            AiConnectionStatus.ConfiguredNotTested => "Not Connected",
+            AiConnectionStatus.AuthenticationFailed or AiConnectionStatus.InsufficientAccess
+                or AiConnectionStatus.NetworkUnavailable or AiConnectionStatus.ModelUnavailable
+                or AiConnectionStatus.RateLimited => "Connection Failed",
+            _ => "Not Connected"
         };
+
+    public string RoleSummaryText => IsDefaultGeneration
+        ? (IsDefaultEmbedding ? "General default (Generation & Embeddings)" : "General default")
+        : IsDefaultEmbedding
+            ? "Default for Embeddings"
+            : "Available for custom tasks";
 
     public string DefaultBadgeText => (IsDefaultGeneration, IsDefaultEmbedding) switch
     {

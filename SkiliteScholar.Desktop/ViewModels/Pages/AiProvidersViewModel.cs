@@ -23,8 +23,9 @@ public sealed record TaskRoutingRowViewModel(
     string ReadinessLabel);
 
 /// <summary>
-/// Single authoritative AI Providers platform organized into 4 focused tabs:
-/// General Configuration, Independent Task Routing, Saved Providers, and Health &amp; Usage.
+/// Single authoritative AI Configuration &amp; Providers platform with strict 3-way access-method separation:
+/// Personal API (your API keys), Skilite Cloud AI (fully managed commercial service), and Local AI (Ollama).
+/// Each access method preserves its saved configuration independently and displays only relevant controls.
 /// </summary>
 public sealed partial class AiProvidersViewModel : PageViewModel
 {
@@ -71,43 +72,83 @@ public sealed partial class AiProvidersViewModel : PageViewModel
         _configChangeNotifier = configChangeNotifier;
 
         ProviderPresets = _registry.GetDefinitions();
+        PersonalProviderPresets = ProviderPresets.Where(p => !p.IsManagedCloudProvider && !p.IsLocalProvider).ToList();
         TaskRoles = Enum.GetValues<AiTaskRole>();
         TaskRoleDescriptors = AiTaskRoleCatalog.GetConfigurableTasks();
         SelectedTaskDescriptor = TaskRoleDescriptors.First();
-        SelectedPreset = ProviderPresets.FirstOrDefault(p => p.PresetId == "openai") ?? ProviderPresets.First();
+        SelectedPreset = PersonalProviderPresets.FirstOrDefault(p => p.PresetId == "gemini")
+            ?? PersonalProviderPresets.FirstOrDefault()
+            ?? ProviderPresets.First();
     }
 
     public IReadOnlyList<AiProviderDefinition> ProviderPresets { get; }
+    public IReadOnlyList<AiProviderDefinition> PersonalProviderPresets { get; }
     public IReadOnlyList<AiTaskRole> TaskRoles { get; }
     public IReadOnlyList<AiTaskRoleDescriptor> TaskRoleDescriptors { get; }
 
     public ObservableCollection<AiProviderProfileDto> Profiles { get; } = [];
+    public ObservableCollection<AiProviderProfileDto> PersonalProfiles { get; } = [];
     public ObservableCollection<AiProviderProfileDto> EnabledProfiles { get; } = [];
+    public ObservableCollection<AiProviderProfileDto> EnabledPersonalProfiles { get; } = [];
     public ObservableCollection<AiModelDefinitionDto> SelectedProfileModels { get; } = [];
     public ObservableCollection<AiModelDefinitionDto> AvailableGenerationModels { get; } = [];
     public ObservableCollection<AiModelDefinitionDto> AvailableEmbeddingModels { get; } = [];
+    public ObservableCollection<AiModelDefinitionDto> LocalGenerationModels { get; } = [];
+    public ObservableCollection<AiModelDefinitionDto> LocalEmbeddingModels { get; } = [];
     public ObservableCollection<AiModelDefinitionDto> AvailableRoutingModels { get; } = [];
     public ObservableCollection<AiModelAssignmentDto> Assignments { get; } = [];
     public ObservableCollection<TaskRoutingRowViewModel> TaskRoutingRows { get; } = [];
     public ObservableCollection<AiProviderHealthSnapshotDto> ProviderHealthSnapshots { get; } = [];
     public ObservableCollection<AiAllowanceWarningDto> ActiveAllowanceWarnings { get; } = [];
 
-    // General AI Configuration state
+    // Strict 3-way Access-Method Separation (API-20)
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsPersonalApiMode), nameof(IsSkiliteCloudMode), nameof(IsLocalAiMode), nameof(PersonalCardStatusText), nameof(CloudCardStatusText), nameof(LocalCardStatusText))]
+    public partial AiProviderKind ActiveAccessMethod { get; set; } = AiProviderKind.OpenAi;
+
+    public bool IsPersonalApiMode => ActiveAccessMethod is not AiProviderKind.SkiliteCloud and not AiProviderKind.Ollama;
+    public bool IsSkiliteCloudMode => ActiveAccessMethod == AiProviderKind.SkiliteCloud;
+    public bool IsLocalAiMode => ActiveAccessMethod == AiProviderKind.Ollama;
+
+    public string PersonalCardStatusText => IsPersonalApiMode ? "Active · Your API keys" : "Your API keys";
+    public string CloudCardStatusText => IsSkiliteCloudMode ? "Active · Managed AI" : "Managed AI";
+    public string LocalCardStatusText => IsLocalAiMode ? "Active · Your computer" : "Your computer";
+
+    // Personal AI Configuration state
     [ObservableProperty] public partial AiProviderProfileDto? SelectedGeneralGenProfile { get; set; }
     [ObservableProperty] public partial AiProviderProfileDto? SelectedGeneralEmbProfile { get; set; }
     [ObservableProperty] public partial AiModelDefinitionDto? SelectedActiveGenerationModel { get; set; }
     [ObservableProperty] public partial AiModelDefinitionDto? SelectedActiveEmbeddingModel { get; set; }
-    [ObservableProperty] public partial string GeneralGenerationReadiness { get; set; } = "Not verified";
-    [ObservableProperty] public partial string GeneralEmbeddingReadiness { get; set; } = "Not verified";
+    [ObservableProperty] public partial string SelectedProviderConnectionStatus { get; set; } = "Not Connected";
+    [ObservableProperty] public partial string GeneralGenerationReadiness { get; set; } = "Not Tested";
+    [ObservableProperty] public partial string GeneralEmbeddingReadiness { get; set; } = "Not Tested";
     [ObservableProperty] public partial string UnverifiedModelsNotice { get; set; } = string.Empty;
+    [ObservableProperty] public partial string CustomizedTasksSummary { get; set; } = "All research tasks use your general AI configuration.";
+    [ObservableProperty] public partial bool IsProviderEditorOpen { get; set; }
 
+    // Managed Skilite Cloud AI state (completely separated from personal API keys/models)
+    [ObservableProperty] public partial bool IsCloudConnected { get; set; }
+    [ObservableProperty] public partial bool IsCloudQuotaExhausted { get; set; }
+    [ObservableProperty] public partial string CloudConnectionStatusLabel { get; set; } = "Not Connected";
+    [ObservableProperty] public partial string CloudAccountDisplay { get; set; } = "Not signed in";
+    [ObservableProperty] public partial string CloudPlanDisplay { get; set; } = "Starter (Local)";
+    [ObservableProperty] public partial string CloudCreditsDisplay { get; set; } = "Connect your Skilite account to view allowance";
+    [ObservableProperty] public partial string CloudCapabilitiesDisplay { get; set; } = "Academic writing, research assistant, and source embeddings according to active plan.";
+    [ObservableProperty] public partial string CloudHealthSummary { get; set; } = "Connect your Skilite account to access managed AI.";
+
+    // Local AI (Ollama) state (completely separated from personal keys and Cloud)
+    [ObservableProperty] public partial string LocalServerUrlInput { get; set; } = "http://localhost:11434";
+    [ObservableProperty] public partial string LocalConnectionStatus { get; set; } = "Not Connected";
+    [ObservableProperty] public partial string LocalGuidanceMessage { get; set; } = "Run Ollama locally on your computer with zero external data transmission.";
+    [ObservableProperty] public partial AiModelDefinitionDto? SelectedLocalGenerationModel { get; set; }
+    [ObservableProperty] public partial AiModelDefinitionDto? SelectedLocalEmbeddingModel { get; set; }
+
+    // Shared Summary & Refresh state
     [ObservableProperty] public partial string ActiveAccessMethodSummary { get; set; } = "Personal API";
-    [ObservableProperty] public partial string ActiveGenerationSummary { get; set; } = "Checking active generation provider…";
-    [ObservableProperty] public partial string ActiveEmbeddingSummary { get; set; } = "Checking active embedding provider…";
-    [ObservableProperty] public partial string CloudHealthSummary { get; set; } = "Not connected to Skilite Cloud.";
+    [ObservableProperty] public partial string ActiveGenerationSummary { get; set; } = "Checking active configuration…";
+    [ObservableProperty] public partial string ActiveEmbeddingSummary { get; set; } = "Checking active embeddings…";
     [ObservableProperty] public partial bool HasAllowanceWarnings { get; set; }
 
-    // Unified Refresh All progress state
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanRefreshAll))]
     public partial bool IsRefreshingAll { get; set; }
@@ -118,7 +159,6 @@ public sealed partial class AiProvidersViewModel : PageViewModel
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSelectedProfile))]
     public partial AiProviderProfileDto? SelectedProfile { get; set; }
-
     public bool HasSelectedProfile => SelectedProfile is not null;
 
     // Provider-specific editor state
@@ -134,21 +174,21 @@ public sealed partial class AiProvidersViewModel : PageViewModel
         nameof(ProviderGuidanceText))]
     public partial AiProviderDefinition SelectedPreset { get; set; }
 
-    [ObservableProperty] public partial string ConnectionNameInput { get; set; } = "Personal OpenAI";
-    [ObservableProperty] public partial string BaseUrlInput { get; set; } = "https://api.openai.com/v1";
+    [ObservableProperty] public partial string ConnectionNameInput { get; set; } = "Google Gemini";
+    [ObservableProperty] public partial string BaseUrlInput { get; set; } = "https://generativelanguage.googleapis.com/v1beta";
     [ObservableProperty] public partial bool AllowLocalHttpInput { get; set; }
     [ObservableProperty] public partial string PendingApiKeyInput { get; set; } = string.Empty;
     [ObservableProperty] public partial string CloudConnectionHint { get; set; } = "Checking Skilite Cloud status…";
 
-    // Expandable Advanced Configuration
-    [ObservableProperty] public partial int TimeoutSecondsInput { get; set; } = 60;
+    // Expandable Advanced Technical Settings
+    [ObservableProperty] public partial int TimeoutSecondsInput { get; set; } = 90;
     [ObservableProperty] public partial int MaxRequestTokensInput { get; set; } = 8192;
     [ObservableProperty] public partial int MaxConcurrentRequestsInput { get; set; } = 2;
     [ObservableProperty] public partial string DailyRequestLimitInput { get; set; } = "200";
     [ObservableProperty] public partial string MonthlySpendLimitInput { get; set; } = "25.00";
     [ObservableProperty] public partial bool EnforceLocalLimitsInput { get; set; } = true;
 
-    // Manual model registration
+    // Manual model registration (collapsed inside Diagnostics)
     [ObservableProperty] public partial string ManualModelIdInput { get; set; } = string.Empty;
     [ObservableProperty] public partial string ManualModelNameInput { get; set; } = string.Empty;
     [ObservableProperty] public partial bool ManualSupportsText { get; set; } = true;
@@ -156,7 +196,7 @@ public sealed partial class AiProvidersViewModel : PageViewModel
     [ObservableProperty] public partial bool ManualSupportsStructured { get; set; } = true;
     [ObservableProperty] public partial bool ManualSupportsVision { get; set; }
 
-    // Independent Task Routing editor (human-readable descriptors, never raw enums)
+    // Optional Task Customization editor
     [ObservableProperty] public partial AiTaskRoleDescriptor SelectedTaskDescriptor { get; set; }
     [ObservableProperty] public partial AiTaskRole SelectedRoutingRole { get; set; } = AiTaskRole.AiDraftGeneration;
     [ObservableProperty] public partial AiProviderProfileDto? SelectedRoutingProfile { get; set; }
@@ -170,9 +210,9 @@ public sealed partial class AiProvidersViewModel : PageViewModel
 
     public string ApiKeyFieldLabel => SelectedPreset.DefaultAuthMethod switch
     {
-        AiAuthMethod.GoogleApiKeyHeader => "Google Gemini API Key (x-goog-api-key header)",
-        AiAuthMethod.AnthropicApiKeyHeader => "Anthropic API Key (x-api-key header)",
-        _ => $"{SelectedPreset.DisplayName} API Key (Bearer token — stored locally via DPAPI)"
+        AiAuthMethod.GoogleApiKeyHeader => "Google Gemini API Key (stored locally via DPAPI)",
+        AiAuthMethod.AnthropicApiKeyHeader => "Anthropic API Key (stored locally via DPAPI)",
+        _ => $"{SelectedPreset.DisplayName} API Key (stored locally via DPAPI)"
     };
 
     public string ProviderGuidanceText => SelectedPreset.Description;
@@ -199,6 +239,7 @@ public sealed partial class AiProvidersViewModel : PageViewModel
         AvailableGenerationModels.Clear();
         SelectedActiveGenerationModel = null;
         UnverifiedModelsNotice = string.Empty;
+        SelectedProviderConnectionStatus = value?.StatusBadgeText ?? "Not Connected";
         if (value is null) return;
 
         var confirmed = AiModelRecommendationPolicy.FilterConfirmedGenerationModels(value.AdapterKind, value.ProviderPresetId, value.Models);
@@ -207,10 +248,9 @@ public sealed partial class AiProvidersViewModel : PageViewModel
         var unverifiedCount = AiModelRecommendationPolicy.FilterUnverifiedGenerationModels(value.AdapterKind, value.ProviderPresetId, value.Models).Count;
         if (unverifiedCount > 0)
         {
-            UnverifiedModelsNotice = $"{unverifiedCount} experimental/unverified model(s) excluded from confirmed general defaults to prevent HTTP 400 compatibility errors.";
+            UnverifiedModelsNotice = $"{unverifiedCount} experimental or unverified model(s) discovered from {value.ProviderDisplayName} are withheld from the default compatible list to prevent API incompatibility errors.";
         }
 
-        // Preserve persisted GeneralGenerationDefault if it belongs to this profile; else pick top confirmed model.
         var savedGen = Assignments.FirstOrDefault(a => a.TaskRole == AiTaskRole.GeneralGenerationDefault && a.ProviderProfileId == value.Id)?.ModelId;
         SelectedActiveGenerationModel = !string.IsNullOrWhiteSpace(savedGen)
             ? AvailableGenerationModels.FirstOrDefault(m => string.Equals(m.ModelId, savedGen, StringComparison.OrdinalIgnoreCase))
@@ -303,21 +343,37 @@ public sealed partial class AiProvidersViewModel : PageViewModel
     private void OpenCloudSettings() => _navigationService.NavigateTo(AppRoutes.Settings);
 
     [RelayCommand]
+    private void ToggleAddProviderEditor()
+    {
+        StartNewConnection();
+        IsProviderEditorOpen = !IsProviderEditorOpen;
+    }
+
+    [RelayCommand]
     private async Task LoadAllAsync()
     {
         await RunBusyAsync(async () =>
         {
             await LoadCoreAsync(refreshCloudFromServer: false, refreshBalances: false);
-        }, "Loading AI Providers…", "Could not load AI provider connections.", _logger);
+        }, "Loading AI Configuration…", "Could not load AI configuration.", _logger);
     }
 
     private async Task LoadCoreAsync(bool refreshCloudFromServer, bool refreshBalances)
     {
+        if (_aiConfigService is not null)
+        {
+            ActiveAccessMethod = await _aiConfigService.GetActiveProviderKindAsync();
+        }
+
         var cloud = await _cloudConnection.GetStatusAsync(refreshFromServer: refreshCloudFromServer);
         var normalizedPlan = CloudPlanNameFormatter.Format(cloud.PlanTier);
+        IsCloudConnected = cloud.IsLinked && cloud.State == CloudConnectionState.Connected;
+        CloudConnectionStatusLabel = IsCloudConnected ? "Connected" : "Not Connected";
+        CloudAccountDisplay = cloud.IsLinked ? (cloud.Email ?? cloud.DisplayName ?? "Linked Account") : "Not connected";
+        CloudPlanDisplay = normalizedPlan;
         CloudConnectionHint = cloud.IsLinked
-            ? $"Skilite Cloud linked ({cloud.Email ?? cloud.DisplayName ?? "Account"} · {normalizedPlan} plan). Managed AI uses your server entitlement — no personal API key required."
-            : "Skilite Cloud is not connected yet. Connect in Settings or upgrade in Plans & Billing to use Managed Cloud AI.";
+            ? $"Skilite Cloud connected ({CloudAccountDisplay} · {normalizedPlan} plan). Provider infrastructure and model routing are managed automatically by Skilite."
+            : "Connect your Skilite account in Settings to access managed AI without configuring personal API keys.";
 
         var routes = await _routingService.ListAssignmentsAsync();
         Assignments.Clear();
@@ -326,30 +382,62 @@ public sealed partial class AiProvidersViewModel : PageViewModel
         var list = await _profileService.ListForCurrentResearcherAsync();
         var prevId = SelectedProfile?.Id;
         Profiles.Clear();
+        PersonalProfiles.Clear();
         EnabledProfiles.Clear();
+        EnabledPersonalProfiles.Clear();
+
         foreach (var p in list)
         {
             Profiles.Add(p);
             if (p.IsEnabled) EnabledProfiles.Add(p);
+            if (p.AdapterKind is not AiAdapterKind.SkiliteCloudManaged and not AiAdapterKind.OllamaLocal)
+            {
+                PersonalProfiles.Add(p);
+                if (p.IsEnabled) EnabledPersonalProfiles.Add(p);
+            }
         }
 
-        SelectedProfile = prevId.HasValue ? Profiles.FirstOrDefault(p => p.Id == prevId.Value) : Profiles.FirstOrDefault();
+        SelectedProfile = prevId.HasValue ? Profiles.FirstOrDefault(p => p.Id == prevId.Value) : PersonalProfiles.FirstOrDefault() ?? Profiles.FirstOrDefault();
 
-        // Bind General Generation & General Embedding profiles from authoritative assignments / defaults
+        // Bind Personal API defaults
         var genAssign = Assignments.FirstOrDefault(a => a.TaskRole == AiTaskRole.GeneralGenerationDefault);
         var embAssign = Assignments.FirstOrDefault(a => a.TaskRole == AiTaskRole.GeneralEmbeddingDefault);
 
-        SelectedGeneralGenProfile = (genAssign is not null ? EnabledProfiles.FirstOrDefault(p => p.Id == genAssign.ProviderProfileId) : null)
-            ?? EnabledProfiles.FirstOrDefault(p => p.IsDefaultGeneration)
-            ?? EnabledProfiles.FirstOrDefault();
+        SelectedGeneralGenProfile = (genAssign is not null ? EnabledPersonalProfiles.FirstOrDefault(p => p.Id == genAssign.ProviderProfileId) : null)
+            ?? EnabledPersonalProfiles.FirstOrDefault(p => p.IsDefaultGeneration)
+            ?? EnabledPersonalProfiles.FirstOrDefault();
         OnSelectedGeneralGenProfileChanged(SelectedGeneralGenProfile);
 
-        SelectedGeneralEmbProfile = (embAssign is not null ? EnabledProfiles.FirstOrDefault(p => p.Id == embAssign.ProviderProfileId) : null)
-            ?? EnabledProfiles.FirstOrDefault(p => p.IsDefaultEmbedding)
+        SelectedGeneralEmbProfile = (embAssign is not null ? EnabledPersonalProfiles.FirstOrDefault(p => p.Id == embAssign.ProviderProfileId) : null)
+            ?? EnabledPersonalProfiles.FirstOrDefault(p => p.IsDefaultEmbedding)
             ?? SelectedGeneralGenProfile;
         OnSelectedGeneralEmbProfileChanged(SelectedGeneralEmbProfile);
 
-        SelectedRoutingProfile ??= EnabledProfiles.FirstOrDefault() ?? Profiles.FirstOrDefault();
+        // Bind Local AI (Ollama) state independently
+        var ollama = Profiles.FirstOrDefault(p => p.AdapterKind == AiAdapterKind.OllamaLocal);
+        LocalGenerationModels.Clear();
+        LocalEmbeddingModels.Clear();
+        if (ollama is not null)
+        {
+            LocalServerUrlInput = ollama.BaseUrl;
+            LocalConnectionStatus = ollama.StatusBadgeText;
+            LocalGuidanceMessage = string.IsNullOrWhiteSpace(ollama.LastConnectionMessage)
+                ? "Ollama local runtime configured. Click Connect to verify availability and discover installed models."
+                : ollama.LastConnectionMessage;
+            foreach (var m in AiModelRecommendationPolicy.FilterConfirmedGenerationModels(AiAdapterKind.OllamaLocal, "ollama", ollama.Models))
+                LocalGenerationModels.Add(m);
+            foreach (var m in AiModelRecommendationPolicy.FilterAndRankEmbeddingModels(AiAdapterKind.OllamaLocal, ollama.Models))
+                LocalEmbeddingModels.Add(m);
+            SelectedLocalGenerationModel = LocalGenerationModels.FirstOrDefault();
+            SelectedLocalEmbeddingModel = LocalEmbeddingModels.FirstOrDefault();
+        }
+        else
+        {
+            LocalConnectionStatus = "Not Connected";
+            LocalGuidanceMessage = "Install Ollama (https://ollama.com), pull a local model, and click Connect to run AI privately on your computer.";
+        }
+
+        SelectedRoutingProfile ??= EnabledPersonalProfiles.FirstOrDefault() ?? EnabledProfiles.FirstOrDefault();
         RefreshAvailableRoutingModels();
 
         await RefreshHealthDashboardCoreAsync(refreshBalances: refreshBalances);
@@ -359,30 +447,39 @@ public sealed partial class AiProvidersViewModel : PageViewModel
     private async Task RebuildTaskRoutingRowsAsync()
     {
         TaskRoutingRows.Clear();
+        var customCount = 0;
         foreach (var desc in TaskRoleDescriptors)
         {
             var resolved = await _routingService.ResolveEffectiveRouteAsync(desc.Role);
             var providerName = resolved?.Profile.ProviderDisplayName ?? "Not configured";
             var modelId = resolved?.ModelId ?? (desc.RequiresNativeImageGeneration ? "No image model assigned" : "Not configured");
             var isCustom = resolved?.IsIndependentAssignment ?? false;
-            var sourceLabel = resolved?.RoutingSourceLabel ?? (desc.InheritsEmbeddingDefault ? "General Embedding Default" : "General Default");
+            if (isCustom) customCount++;
+            var sourceLabel = isCustom
+                ? "Custom assignment"
+                : (desc.InheritsEmbeddingDefault ? "General Embedding Default" : "General Default");
 
             var snap = resolved is not null ? ProviderHealthSnapshots.FirstOrDefault(s => s.ProfileId == resolved.Profile.Id) : null;
             var readiness = resolved is null ? "Not configured"
-                : desc.InheritsEmbeddingDefault ? (snap?.EmbeddingReadiness ?? "Not verified")
-                : desc.RequiresNativeImageGeneration ? (snap?.ImageGenerationReadiness ?? "Not verified")
-                : desc.RequiresVisionInput ? (snap?.VisionReadiness ?? "Available")
-                : (snap?.GenerationReadiness ?? "Not verified");
+                : desc.InheritsEmbeddingDefault ? (snap?.EmbeddingReadiness ?? "Not Tested")
+                : desc.RequiresNativeImageGeneration ? (snap?.ImageGenerationReadiness ?? "Not Tested")
+                : desc.RequiresVisionInput ? (snap?.VisionReadiness ?? "Ready")
+                : (snap?.GenerationReadiness ?? "Not Tested");
 
             TaskRoutingRows.Add(new TaskRoutingRowViewModel(
                 desc.Role, desc.DisplayName, desc.Category, desc.RequiredCapability, desc.Description,
                 isCustom, sourceLabel, providerName, modelId, readiness));
         }
+
+        CustomizedTasksSummary = customCount == 0
+            ? "All research tasks use your general AI configuration."
+            : $"{customCount} research task(s) customized; all other tasks use your general defaults.";
     }
 
     /// <summary>
-    /// Unified Refresh All operation (API-16): tests enabled connections, discovers models,
-    /// refreshes balances/quotas, reloads Cloud entitlements, and broadcasts sync across all views.
+    /// Access-method-aware Refresh All (API-16 / Section 34):
+    /// Personal API refreshes personal connections/models/balances; Cloud refreshes account/credits;
+    /// Local AI checks Ollama runtime and installed models. Never triggers paid generation.
     /// </summary>
     [RelayCommand]
     private async Task RefreshAllAsync()
@@ -396,35 +493,56 @@ public sealed partial class AiProvidersViewModel : PageViewModel
         var failures = new List<string>();
         try
         {
-            RefreshProgressText = "Checking provider connections…";
-            var profiles = await _profileService.ListForCurrentResearcherAsync(ct);
-            foreach (var p in profiles.Where(x => x.IsEnabled && x.AdapterKind != AiAdapterKind.SkiliteCloudManaged))
+            if (IsSkiliteCloudMode)
             {
-                ct.ThrowIfCancellationRequested();
-                try
+                RefreshProgressText = "Refreshing Skilite Cloud account, subscription, and available credits…";
+                await LoadCoreAsync(refreshCloudFromServer: true, refreshBalances: false);
+            }
+            else if (IsLocalAiMode)
+            {
+                var ollama = Profiles.FirstOrDefault(p => p.AdapterKind == AiAdapterKind.OllamaLocal);
+                if (ollama is not null)
                 {
-                    RefreshProgressText = $"Testing connection for {p.ConnectionName}…";
-                    await _profileService.TestConnectionAsync(p.Id, ct);
+                    RefreshProgressText = "Checking local Ollama runtime…";
+                    await _profileService.TestConnectionAsync(ollama.Id, ct);
+                    RefreshProgressText = "Discovering installed local models…";
+                    await _discoveryService.DiscoverAndSyncModelsAsync(ollama.Id, ct);
+                }
+                await LoadCoreAsync(refreshCloudFromServer: false, refreshBalances: false);
+            }
+            else
+            {
+                RefreshProgressText = "Checking personal provider connections…";
+                var profiles = await _profileService.ListForCurrentResearcherAsync(ct);
+                foreach (var p in profiles.Where(x => x.IsEnabled && x.AdapterKind is not AiAdapterKind.SkiliteCloudManaged and not AiAdapterKind.OllamaLocal))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    try
+                    {
+                        RefreshProgressText = $"Testing connection for {p.ConnectionName}…";
+                        await _profileService.TestConnectionAsync(p.Id, ct);
 
-                    RefreshProgressText = $"Discovering available models for {p.ConnectionName}…";
-                    await _discoveryService.DiscoverAndSyncModelsAsync(p.Id, ct);
+                        RefreshProgressText = $"Refreshing models for {p.ConnectionName}…";
+                        await _discoveryService.DiscoverAndSyncModelsAsync(p.Id, ct);
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception ex)
+                    {
+                        failures.Add($"{p.ConnectionName}: {ex.Message}");
+                    }
                 }
-                catch (OperationCanceledException) { throw; }
-                catch (Exception ex)
-                {
-                    failures.Add($"{p.ConnectionName}: {ex.Message}");
-                }
+
+                RefreshProgressText = "Refreshing balances and usage…";
+                await LoadCoreAsync(refreshCloudFromServer: false, refreshBalances: true);
             }
 
-            RefreshProgressText = "Refreshing balances, usage, and Skilite Cloud status…";
-            await LoadCoreAsync(refreshCloudFromServer: true, refreshBalances: true);
             LastRefreshedDisplay = $"Last updated: {DateTime.Now:HH:mm:ss}";
-            _configChangeNotifier?.NotifyChanged("Refresh All completed");
+            _configChangeNotifier?.NotifyChanged("Refresh completed");
 
             if (failures.Count == 0)
             {
-                RefreshProgressText = "All providers, models, health, and usage refreshed.";
-                _notifications.ShowSuccess("AI Platform Refreshed", "Connections, models, health, and usage are up to date.");
+                RefreshProgressText = "Up to date.";
+                _notifications.ShowSuccess("AI Configuration Refreshed", "Connection status, models, and usage are up to date.");
             }
             else
             {
@@ -438,7 +556,7 @@ public sealed partial class AiProvidersViewModel : PageViewModel
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Refresh All failed.");
+            _logger.LogWarning(ex, "Refresh failed.");
             RefreshProgressText = $"Refresh failed: {ex.Message}";
             _notifications.ShowWarning("Refresh failed", ex.Message);
         }
@@ -457,44 +575,118 @@ public sealed partial class AiProvidersViewModel : PageViewModel
     [RelayCommand]
     private async Task UsePersonalApiAccessAsync()
     {
-        if (_aiConfigService is null) return;
-        await _aiConfigService.SetActiveProviderKindAsync(AiProviderKind.OpenAi);
+        ActiveAccessMethod = AiProviderKind.OpenAi;
+        if (_aiConfigService is not null)
+        {
+            await _aiConfigService.SetActiveProviderKindAsync(AiProviderKind.OpenAi);
+        }
         await LoadCoreAsync(refreshCloudFromServer: false, refreshBalances: false);
         _configChangeNotifier?.NotifyChanged("Switched access method to Personal API");
-        _notifications.ShowSuccess("AI access method updated", $"Active access method set to {ActiveAccessMethodSummary}.");
+        _notifications.ShowSuccess("Personal API active", "Skilite Scholar will use your personal AI provider connections.");
     }
 
     [RelayCommand]
     private async Task UseLocalAiAccessAsync()
     {
-        if (_aiConfigService is null) return;
-        await _aiConfigService.SetActiveProviderKindAsync(AiProviderKind.Ollama);
+        ActiveAccessMethod = AiProviderKind.Ollama;
+        if (_aiConfigService is not null)
+        {
+            await _aiConfigService.SetActiveProviderKindAsync(AiProviderKind.Ollama);
+        }
         await LoadCoreAsync(refreshCloudFromServer: false, refreshBalances: false);
-        _configChangeNotifier?.NotifyChanged("Switched access method to Local AI (Ollama)");
-        _notifications.ShowSuccess("AI access method updated", "Active access method set to Local AI (Ollama). Requests stay strictly on your local machine.");
+        _configChangeNotifier?.NotifyChanged("Switched access method to Local AI");
+        _notifications.ShowSuccess("Local AI active", "Skilite Scholar will run AI privately via your local Ollama server.");
     }
 
     [RelayCommand]
     private async Task UseSkiliteCloudAccessAsync()
     {
-        if (_aiConfigService is null) return;
-        var status = await _cloudConnection.GetStatusAsync(refreshFromServer: false);
-        if (!status.IsLinked)
+        ActiveAccessMethod = AiProviderKind.SkiliteCloud;
+        if (_aiConfigService is not null)
         {
-            _notifications.ShowWarning("Skilite Cloud not connected", "Connect your Skilite Cloud account in General Settings before selecting Managed Cloud AI.");
-            return;
+            await _aiConfigService.SetActiveProviderKindAsync(AiProviderKind.SkiliteCloud);
         }
-        await _aiConfigService.SetActiveProviderKindAsync(AiProviderKind.SkiliteCloud);
-        await LoadCoreAsync(refreshCloudFromServer: false, refreshBalances: false);
+        await LoadCoreAsync(refreshCloudFromServer: true, refreshBalances: false);
         _configChangeNotifier?.NotifyChanged("Switched access method to Skilite Cloud AI");
-        _notifications.ShowSuccess("AI access method updated", "Active access method set to Skilite Cloud AI (Managed Gateway).");
+        if (IsCloudConnected)
+        {
+            _notifications.ShowSuccess("Skilite Cloud AI active", "Provider infrastructure and model routing are managed automatically by Skilite.");
+        }
+        else
+        {
+            _notifications.Show("Connect Skilite Cloud", "Sign in to your Skilite account to use managed Cloud AI.");
+        }
     }
 
-    /// <summary>
-    /// Save and Apply General AI Configuration: persists GeneralGenerationDefault and
-    /// GeneralEmbeddingDefault, propagates to all inheriting research modules, preserves
-    /// explicit independent task assignments, and broadcasts immediate synchronization.
-    /// </summary>
+    [RelayCommand]
+    private async Task ConnectLocalOllamaAsync()
+    {
+        await RunBusyAsync(async () =>
+        {
+            var existing = Profiles.FirstOrDefault(p => p.AdapterKind == AiAdapterKind.OllamaLocal);
+            var saved = await _profileService.SaveProfileAsync(new SaveAiProviderProfileRequest(
+                ProfileId: existing?.Id,
+                ConnectionName: "Ollama (Local AI)",
+                ProviderPresetId: "ollama",
+                AdapterKind: AiAdapterKind.OllamaLocal,
+                AuthMethod: AiAuthMethod.NoneLocal,
+                BaseUrl: string.IsNullOrWhiteSpace(LocalServerUrlInput) ? "http://localhost:11434" : LocalServerUrlInput.Trim(),
+                AllowInsecureLocalHttp: true,
+                NewApiKey: null,
+                TimeoutSeconds: 120,
+                MaxRequestTokens: 8192,
+                MaxConcurrentRequests: 1,
+                DailyRequestLimit: null,
+                MonthlyEstimatedSpendLimitUsd: null,
+                EnforceLocalLimits: false,
+                IsEnabled: true));
+
+            var test = await _profileService.TestConnectionAsync(saved.Id);
+            if (test.Succeeded)
+            {
+                await _discoveryService.DiscoverAndSyncModelsAsync(saved.Id);
+                _notifications.ShowSuccess("Ollama connected", test.Message);
+            }
+            else
+            {
+                _notifications.ShowWarning("Ollama not reachable", test.Message);
+            }
+
+            await LoadCoreAsync(refreshCloudFromServer: false, refreshBalances: false);
+            _configChangeNotifier?.NotifyChanged("Updated Local Ollama connection");
+        }, "Connecting to local Ollama server…", "Could not connect to local Ollama server.", _logger);
+    }
+
+    [RelayCommand]
+    private async Task SaveLocalAiConfigurationAsync()
+    {
+        var ollama = Profiles.FirstOrDefault(p => p.AdapterKind == AiAdapterKind.OllamaLocal);
+        if (ollama is null)
+        {
+            await ConnectLocalOllamaAsync();
+            return;
+        }
+
+        await RunBusyAsync(async () =>
+        {
+            if (SelectedLocalGenerationModel is not null)
+            {
+                await _profileService.SetDefaultAsync(ollama.Id, forGeneration: true, forEmbeddings: false);
+                await _routingService.SetAssignmentAsync(new SetAiModelAssignmentRequest(
+                    AiTaskRole.GeneralGenerationDefault, ollama.Id, SelectedLocalGenerationModel.ModelId));
+            }
+            if (SelectedLocalEmbeddingModel is not null)
+            {
+                await _profileService.SetDefaultAsync(ollama.Id, forGeneration: false, forEmbeddings: true);
+                await _routingService.SetAssignmentAsync(new SetAiModelAssignmentRequest(
+                    AiTaskRole.GeneralEmbeddingDefault, ollama.Id, SelectedLocalEmbeddingModel.ModelId));
+            }
+            await LoadCoreAsync(refreshCloudFromServer: false, refreshBalances: false);
+            _configChangeNotifier?.NotifyChanged("Saved Local AI configuration");
+            _notifications.ShowSuccess("Local AI configuration saved", "Your local Ollama defaults have been saved.");
+        }, "Saving Local AI configuration…", "Could not save Local AI configuration.", _logger);
+    }
+
     [RelayCommand]
     private async Task SaveActiveModelSelectionsAsync()
     {
@@ -527,9 +719,9 @@ public sealed partial class AiProvidersViewModel : PageViewModel
 
             await LoadCoreAsync(refreshCloudFromServer: false, refreshBalances: false);
             _configChangeNotifier?.NotifyChanged("Saved General AI Configuration");
-            _notifications.ShowSuccess("Configuration saved and applied",
-                $"General default set to {genProfile.ProviderDisplayName} ({SelectedActiveGenerationModel?.ModelId ?? "Auto"}). All inheriting tasks updated; independent assignments preserved.");
-        }, "Saving and applying AI configuration…", "Could not save AI configuration.", _logger);
+            _notifications.ShowSuccess("Configuration saved",
+                $"Default model set to {genProfile.ProviderDisplayName} ({SelectedActiveGenerationModel?.ModelId ?? "Auto"}). All compatible tasks updated.");
+        }, "Saving AI configuration…", "Could not save AI configuration.", _logger);
     }
 
     [RelayCommand]
@@ -540,7 +732,7 @@ public sealed partial class AiProvidersViewModel : PageViewModel
         {
             await _routingService.DeleteAssignmentAsync(row.Role);
             await LoadCoreAsync(refreshCloudFromServer: false, refreshBalances: false);
-            _notifications.ShowSuccess("Task reset to General Default", $"{row.DisplayName} now inherits General AI Configuration.");
+            _notifications.ShowSuccess("Task reset", $"{row.DisplayName} now uses your general AI defaults.");
         }, $"Resetting {row.DisplayName}…", "Could not reset task assignment.", _logger);
     }
 
@@ -548,8 +740,8 @@ public sealed partial class AiProvidersViewModel : PageViewModel
     private async Task ResetAllIndependentAssignmentsAsync()
     {
         var confirmed = await _dialogService.ConfirmAsync(
-            "Reset all independent task assignments?",
-            "All specialized task overrides will be cleared so every research task inherits your General AI Configuration defaults. Your General defaults and saved API keys will remain intact.",
+            "Reset all task customizations?",
+            "All custom task assignments will be cleared so every research task uses your general AI configuration. Your general defaults and saved API keys remain intact.",
             "Reset All to General Defaults",
             "Cancel",
             isDestructive: true);
@@ -559,8 +751,8 @@ public sealed partial class AiProvidersViewModel : PageViewModel
         {
             var count = await _routingService.ResetAllIndependentAssignmentsAsync();
             await LoadCoreAsync(refreshCloudFromServer: false, refreshBalances: false);
-            _notifications.ShowSuccess("Task routing reset", $"Reset {count} independent task assignment(s) to General Defaults.");
-        }, "Resetting independent task assignments…", "Could not reset task assignments.", _logger);
+            _notifications.ShowSuccess("Task customizations reset", $"Reset {count} custom task assignment(s) to general defaults.");
+        }, "Resetting task customizations…", "Could not reset task customizations.", _logger);
     }
 
     [RelayCommand]
@@ -580,7 +772,7 @@ public sealed partial class AiProvidersViewModel : PageViewModel
         DailyRequestLimitInput = rec.DailyRequestLimit?.ToString() ?? string.Empty;
         MonthlySpendLimitInput = rec.MonthlyEstimatedSpendLimitUsd?.ToString("F2") ?? string.Empty;
         EnforceLocalLimitsInput = rec.EnforceLocalLimits;
-        _notifications.Show("Recommended settings applied", "Review and click Save Connection to persist the recommended defaults.");
+        _notifications.Show("Recommended settings applied", "Click Save Connection to persist the recommended defaults.");
     }
 
     private async Task RefreshHealthDashboardCoreAsync(bool refreshBalances)
@@ -590,22 +782,35 @@ public sealed partial class AiProvidersViewModel : PageViewModel
         ActiveAccessMethodSummary = dash.ActiveAccessMethodLabel;
         ActiveGenerationSummary = dash.ActiveGenerationSummary;
         ActiveEmbeddingSummary = dash.ActiveEmbeddingSummary;
-        CloudHealthSummary = dash.CloudConnected
-            ? $"Connected · Plan: {dash.CloudPlanDisplayName} · {dash.CloudStatusMessage}"
-            : dash.CloudStatusMessage;
+
+        IsCloudConnected = dash.CloudConnected;
+        CloudConnectionStatusLabel = dash.CloudConnected ? "Connected" : "Not Connected";
+        CloudPlanDisplay = dash.CloudPlanDisplayName;
+        IsCloudQuotaExhausted = dash.CloudConnected && dash.CloudDailyRequestLimit > 0 && dash.CloudTodayRequests >= dash.CloudDailyRequestLimit;
+        CloudCreditsDisplay = dash.CloudConnected
+            ? (dash.CloudDailyRequestLimit > 0
+                ? $"{Math.Max(0, dash.CloudDailyRequestLimit - dash.CloudTodayRequests)} of {dash.CloudDailyRequestLimit} daily requests remaining"
+                : dash.CloudStatusMessage)
+            : "Connect your Skilite account to view available credits";
+        CloudCapabilitiesDisplay = dash.CloudManagedAiEnabled
+            ? "Academic writing, research assistant, literature review, and managed embeddings (routing managed by Skilite)."
+            : "Upgrade or connect an eligible plan to enable Managed Cloud AI.";
+        CloudHealthSummary = dash.CloudStatusMessage;
 
         ProviderHealthSnapshots.Clear();
-        foreach (var item in dash.PersonalProviders) ProviderHealthSnapshots.Add(item);
+        foreach (var item in dash.PersonalProviders.Where(p => p.AdapterKind != AiAdapterKind.OllamaLocal))
+            ProviderHealthSnapshots.Add(item);
 
         var genSnap = SelectedGeneralGenProfile is not null
             ? ProviderHealthSnapshots.FirstOrDefault(s => s.ProfileId == SelectedGeneralGenProfile.Id)
             : ProviderHealthSnapshots.FirstOrDefault(s => s.IsDefaultGeneration);
-        GeneralGenerationReadiness = genSnap?.GenerationReadiness ?? "Not verified";
+        GeneralGenerationReadiness = genSnap?.GenerationReadiness ?? "Not Tested";
+        if (genSnap is not null) SelectedProviderConnectionStatus = genSnap.ConnectionReadiness;
 
         var embSnap = SelectedGeneralEmbProfile is not null
             ? ProviderHealthSnapshots.FirstOrDefault(s => s.ProfileId == SelectedGeneralEmbProfile.Id)
             : ProviderHealthSnapshots.FirstOrDefault(s => s.IsDefaultEmbedding);
-        GeneralEmbeddingReadiness = embSnap?.EmbeddingReadiness ?? "Not verified";
+        GeneralEmbeddingReadiness = embSnap?.EmbeddingReadiness ?? "Not Tested";
 
         ActiveAllowanceWarnings.Clear();
         foreach (var w in dash.ActiveWarnings) ActiveAllowanceWarnings.Add(w);
@@ -633,8 +838,11 @@ public sealed partial class AiProvidersViewModel : PageViewModel
     private void EditConnection(AiProviderProfileDto? profile)
     {
         if (profile is null) return;
+        IsProviderEditorOpen = true;
         EditingProfileId = profile.Id;
-        SelectedPreset = ProviderPresets.FirstOrDefault(p => p.PresetId == profile.ProviderPresetId) ?? ProviderPresets.First();
+        SelectedPreset = PersonalProviderPresets.FirstOrDefault(p => p.PresetId == profile.ProviderPresetId)
+            ?? ProviderPresets.FirstOrDefault(p => p.PresetId == profile.ProviderPresetId)
+            ?? ProviderPresets.First();
         ConnectionNameInput = profile.ConnectionName;
         BaseUrlInput = profile.BaseUrl;
         AllowLocalHttpInput = profile.AllowInsecureLocalHttp;
@@ -674,11 +882,12 @@ public sealed partial class AiProvidersViewModel : PageViewModel
 
             PendingApiKeyInput = string.Empty;
             EditingProfileId = saved.Id;
+            IsProviderEditorOpen = false;
             await LoadCoreAsync(refreshCloudFromServer: false, refreshBalances: false);
             SelectedProfile = Profiles.FirstOrDefault(p => p.Id == saved.Id);
             _configChangeNotifier?.NotifyChanged($"Saved provider {saved.ConnectionName}");
-            _notifications.ShowSuccess("AI connection saved", $"Saved \"{saved.ConnectionName}\" ({saved.ProviderDisplayName}).");
-        }, "Saving AI connection…", "Could not save AI connection.", _logger);
+            _notifications.ShowSuccess("Provider saved", $"Saved \"{saved.ConnectionName}\". Click Test Connection to verify.");
+        }, "Saving provider…", "Could not save provider connection.", _logger);
     }
 
     [RelayCommand]
@@ -688,11 +897,11 @@ public sealed partial class AiProvidersViewModel : PageViewModel
         await RunBusyAsync(async () =>
         {
             var res = await _profileService.TestConnectionAsync(profile.Id);
-            if (res.Succeeded) _notifications.ShowSuccess("Connection verified", res.Message);
-            else _notifications.ShowWarning("Connection test failed", res.Message);
+            if (res.Succeeded) _notifications.ShowSuccess("Connected", $"{profile.ConnectionName} is connected.");
+            else _notifications.ShowWarning("Connection Failed", res.Message);
             await LoadCoreAsync(refreshCloudFromServer: false, refreshBalances: false);
             _configChangeNotifier?.NotifyChanged($"Tested connection {profile.ConnectionName}");
-        }, $"Testing {profile.ConnectionName}…", "Connection test failed.", _logger);
+        }, $"Connecting to {profile.ConnectionName}…", "Connection test failed.", _logger);
     }
 
     [RelayCommand]
@@ -703,9 +912,9 @@ public sealed partial class AiProvidersViewModel : PageViewModel
         {
             var models = await _discoveryService.DiscoverAndSyncModelsAsync(profile.Id);
             await LoadCoreAsync(refreshCloudFromServer: false, refreshBalances: false);
-            _configChangeNotifier?.NotifyChanged($"Discovered models for {profile.ConnectionName}");
-            _notifications.ShowSuccess("Models discovered", $"Loaded {models.Count} model(s) for \"{profile.ConnectionName}\".");
-        }, $"Discovering models for {profile.ConnectionName}…", "Could not discover models (you can also add models manually).", _logger);
+            _configChangeNotifier?.NotifyChanged($"Refreshed models for {profile.ConnectionName}");
+            _notifications.ShowSuccess("Models refreshed", $"Discovered {models.Count} model(s) for \"{profile.ConnectionName}\".");
+        }, $"Refreshing models for {profile.ConnectionName}…", "Could not refresh models.", _logger);
     }
 
     [RelayCommand]
@@ -722,8 +931,8 @@ public sealed partial class AiProvidersViewModel : PageViewModel
     {
         if (profile is null) return;
         var ok = await _dialogService.ConfirmAsync(
-            "Remove AI connection?",
-            $"Remove \"{profile.ConnectionName}\" and delete its locally stored API key?",
+            "Remove AI provider?",
+            $"Remove \"{profile.ConnectionName}\" and delete its locally stored API key? Any task assignments using this provider will revert to your remaining default.",
             "Remove",
             "Cancel",
             isDestructive: true);
@@ -733,7 +942,7 @@ public sealed partial class AiProvidersViewModel : PageViewModel
         if (EditingProfileId == profile.Id) StartNewConnection();
         await LoadCoreAsync(refreshCloudFromServer: false, refreshBalances: false);
         _configChangeNotifier?.NotifyChanged($"Removed {profile.ConnectionName}");
-        _notifications.Show("Connection removed", $"Removed \"{profile.ConnectionName}\".");
+        _notifications.Show("Provider removed", $"Removed \"{profile.ConnectionName}\".");
     }
 
     [RelayCommand]
@@ -748,7 +957,7 @@ public sealed partial class AiProvidersViewModel : PageViewModel
         }
         await LoadCoreAsync(refreshCloudFromServer: false, refreshBalances: false);
         _configChangeNotifier?.NotifyChanged("Default generation provider updated");
-        _notifications.ShowSuccess("Default generation provider updated", $"\"{profile.ConnectionName}\" is now the default generation connection.");
+        _notifications.ShowSuccess("General default updated", $"\"{profile.ConnectionName}\" is now your default AI provider.");
     }
 
     [RelayCommand]
@@ -765,7 +974,7 @@ public sealed partial class AiProvidersViewModel : PageViewModel
             }
             await LoadCoreAsync(refreshCloudFromServer: false, refreshBalances: false);
             _configChangeNotifier?.NotifyChanged("Default embedding provider updated");
-            _notifications.ShowSuccess("Default embedding provider updated", $"\"{profile.ConnectionName}\" is now the default RAG embedding connection.");
+            _notifications.ShowSuccess("Embedding default updated", $"\"{profile.ConnectionName}\" is now your default embedding provider.");
         }
         catch (Exception ex)
         {
@@ -778,7 +987,7 @@ public sealed partial class AiProvidersViewModel : PageViewModel
     {
         if (SelectedProfile is null || string.IsNullOrWhiteSpace(ManualModelIdInput))
         {
-            _notifications.ShowWarning("Select connection & model", "Select a saved provider connection and enter a model identifier.");
+            _notifications.ShowWarning("Select provider & model", "Select a saved provider and enter a model identifier.");
             return;
         }
 
@@ -790,7 +999,7 @@ public sealed partial class AiProvidersViewModel : PageViewModel
             ManualModelIdInput = string.Empty;
             ManualModelNameInput = string.Empty;
             await LoadCoreAsync(refreshCloudFromServer: false, refreshBalances: false);
-            _notifications.ShowSuccess("Model registered", "Manual model entry saved with explicit capability flags.");
+            _notifications.ShowSuccess("Model registered", "Manual model entry saved.");
         }, "Registering model…", "Could not register model.", _logger);
     }
 
@@ -803,7 +1012,7 @@ public sealed partial class AiProvidersViewModel : PageViewModel
 
         if (SelectedRoutingProfile is null || string.IsNullOrWhiteSpace(modelId))
         {
-            _notifications.ShowWarning("Incomplete routing", "Select a research task, a provider connection, and a compatible model.");
+            _notifications.ShowWarning("Incomplete customization", "Select a research task, a provider, and a compatible model.");
             return;
         }
 
@@ -813,8 +1022,8 @@ public sealed partial class AiProvidersViewModel : PageViewModel
             var assigned = await _routingService.SetAssignmentAsync(new SetAiModelAssignmentRequest(
                 role, SelectedRoutingProfile.Id, modelId));
             await LoadCoreAsync(refreshCloudFromServer: false, refreshBalances: false);
-            _notifications.ShowSuccess("Independent task assignment saved",
-                $"{AiTaskRoleCatalog.GetDisplayName(assigned.TaskRole)} now routes to {assigned.ConnectionName} ({assigned.ModelId}).");
-        }, "Saving independent task assignment…", "Could not save task assignment.", _logger);
+            _notifications.ShowSuccess("Task customization saved",
+                $"{AiTaskRoleCatalog.GetDisplayName(assigned.TaskRole)} now uses {assigned.ConnectionName} ({assigned.ModelId}).");
+        }, "Saving task customization…", "Could not save task customization.", _logger);
     }
 }

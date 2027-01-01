@@ -74,9 +74,31 @@ public sealed partial class SettingsViewModel
             var cfg = await _aiConfigService.GetForCurrentResearcherAsync(AiProviderKind.OpenAi);
             ApplyAiConfiguration(cfg);
 
-            // Batch 6A.2 (API-18): Reconcile authoritative General Configuration defaults and health
-            // via IAiModelRoutingService / IAiProviderHealthService — NEVER alphabetical FirstOrDefault!
-            if (_aiProfileService is not null)
+            // Batch 6A.3 (API-20 / UX-12): Access-method-aware authoritative AI Research Configuration summary.
+            // Never displays Personal API models while Skilite Cloud AI is active, and never uses alphabetical FirstOrDefault.
+            var activeKind = await _aiConfigService.GetActiveProviderKindAsync();
+            if (activeKind == AiProviderKind.SkiliteCloud)
+            {
+                if (_aiHealthService is not null)
+                {
+                    var dash = await _aiHealthService.GetDashboardAsync(refreshProviderBalances: false);
+                    HasAiApiKeyConfigured = dash.CloudConnected;
+                    AiCredentialStatusText = dash.CloudConnected
+                        ? $"Skilite Cloud AI · Plan: {dash.CloudPlanDisplayName} · Automatic (managed by Skilite)"
+                        : "Skilite Cloud AI · Not Connected";
+                    AiConnectionStatusLabel = dash.CloudConnected ? "Connected" : "Not Connected";
+                    AiConnectionStatusDetail = dash.CloudStatusMessage;
+                    SelectedGenerationModel = "Automatic (managed by Skilite)";
+                    SelectedEmbeddingModel = "Automatic (managed by Skilite)";
+                }
+                else
+                {
+                    AiCredentialStatusText = "Skilite Cloud AI · Automatic (managed by Skilite)";
+                    SelectedGenerationModel = "Automatic (managed by Skilite)";
+                    SelectedEmbeddingModel = "Automatic (managed by Skilite)";
+                }
+            }
+            else if (_aiProfileService is not null)
             {
                 var profiles = await _aiProfileService.ListForCurrentResearcherAsync();
                 var genRoute = _aiRoutingService is not null
@@ -87,7 +109,10 @@ public sealed partial class SettingsViewModel
                     : null;
 
                 var activePersonal = genRoute?.Profile
-                    ?? profiles.Where(p => p.IsEnabled && p.AdapterKind != AiAdapterKind.SkiliteCloudManaged)
+                    ?? profiles.Where(p => p.IsEnabled &&
+                                           (activeKind == AiProviderKind.Ollama
+                                               ? p.AdapterKind == AiAdapterKind.OllamaLocal
+                                               : p.AdapterKind != AiAdapterKind.SkiliteCloudManaged))
                         .OrderByDescending(p => p.IsDefaultGeneration)
                         .FirstOrDefault();
 
@@ -95,8 +120,8 @@ public sealed partial class SettingsViewModel
                 {
                     HasAiApiKeyConfigured = activePersonal.HasCredentialConfigured || activePersonal.AdapterKind == AiAdapterKind.OllamaLocal;
                     AiCredentialStatusText = activePersonal.AdapterKind == AiAdapterKind.OllamaLocal
-                        ? $"Configured ({activePersonal.ProviderDisplayName} · Local runtime)"
-                        : $"Configured ({activePersonal.ProviderDisplayName} · {activePersonal.MaskedCredentialHint ?? "••••••••"}) — Encrypted via Windows DPAPI";
+                        ? $"Local AI ({activePersonal.ProviderDisplayName} · {activePersonal.BaseUrl})"
+                        : $"Personal API ({activePersonal.ProviderDisplayName} · {activePersonal.MaskedCredentialHint ?? "••••••••"})";
 
                     var genModel = genRoute?.ModelId
                         ?? AiModelRecommendationPolicy.SelectRecommendedGenerationModel(activePersonal.AdapterKind, activePersonal.ProviderPresetId, activePersonal.Models)?.ModelId;
@@ -122,18 +147,18 @@ public sealed partial class SettingsViewModel
                         var dash = await _aiHealthService.GetDashboardAsync(refreshProviderBalances: false);
                         var snap = dash.PersonalProviders.FirstOrDefault(s => s.ProfileId == activePersonal.Id);
                         AiConnectionStatusLabel = snap is not null
-                            ? $"Connection: {snap.ConnectionReadiness} · Generation: {snap.GenerationReadiness} · Embeddings: {snap.EmbeddingReadiness}"
-                            : FormatConnectionStatus(activePersonal.LastConnectionStatus);
+                            ? $"{snap.ConnectionReadiness} · Generation: {snap.GenerationReadiness}"
+                            : activePersonal.StatusBadgeText;
                         AiConnectionStatusDetail = dash.ActiveWarnings.FirstOrDefault()?.Message
                             ?? (string.IsNullOrWhiteSpace(activePersonal.LastConnectionMessage)
-                                ? $"{activePersonal.ConnectionName} saved locally. Open AI Providers to test or manage models."
+                                ? $"{activePersonal.ConnectionName} saved locally."
                                 : activePersonal.LastConnectionMessage);
                     }
                     else
                     {
-                        AiConnectionStatusLabel = FormatConnectionStatus(activePersonal.LastConnectionStatus);
+                        AiConnectionStatusLabel = activePersonal.StatusBadgeText;
                         AiConnectionStatusDetail = string.IsNullOrWhiteSpace(activePersonal.LastConnectionMessage)
-                            ? $"{activePersonal.ConnectionName} saved locally. Run Test Connection in AI Providers to verify."
+                            ? $"{activePersonal.ConnectionName} saved locally."
                             : activePersonal.LastConnectionMessage;
                     }
                 }

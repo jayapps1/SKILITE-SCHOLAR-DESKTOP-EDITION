@@ -307,39 +307,40 @@ public sealed class AiProviderHealthService(
         var latency = _latencyCache.TryGetValue((researcherId, profile.Id), out var ms) ? ms : (long?)null;
 
         var connectionReadiness = !profile.IsEnabled ? "Disabled"
-            : profile.LastConnectionStatus == AiConnectionStatus.ConnectionSuccessful ? "Verified"
-            : profile.LastConnectionStatus == AiConnectionStatus.AuthenticationFailed ? "Auth failed"
-            : profile.LastConnectionStatus == AiConnectionStatus.NetworkUnavailable ? "Unavailable"
-            : "Not tested";
+            : profile.LastConnectionStatus == AiConnectionStatus.ConnectionSuccessful ? "Connected"
+            : profile.LastConnectionStatus is AiConnectionStatus.AuthenticationFailed or AiConnectionStatus.InsufficientAccess
+                or AiConnectionStatus.NetworkUnavailable or AiConnectionStatus.ModelUnavailable
+                or AiConnectionStatus.RateLimited ? "Connection Failed"
+            : "Not Connected";
 
         // Model-scoped generation readiness: changing selected model never inherits an unrelated model's status!
         var modelGenStats = (!string.IsNullOrWhiteSpace(genModel) && usage?.ByModel.TryGetValue(genModel, out var msRec) == true) ? msRec : null;
-        var generationReadiness = !profile.IsEnabled ? "Disabled"
-            : string.IsNullOrWhiteSpace(genModel) ? "Model not selected"
-            : !AiModelRecommendationPolicy.SupportsSystemInstructions(profile.AdapterKind, genModel) ? "Incompatible (no system instructions)"
+        var generationReadiness = !profile.IsEnabled ? "Unavailable"
+            : string.IsNullOrWhiteSpace(genModel) ? "Action Required"
+            : !AiModelRecommendationPolicy.SupportsSystemInstructions(profile.AdapterKind, genModel) ? "Action Required (Incompatible model)"
             : modelGenStats?.LastFailureUtc is { } failUtc && (modelGenStats.LastSuccessUtc is null || failUtc > modelGenStats.LastSuccessUtc.Value)
-                ? $"Failed ({modelGenStats.RecentFailure})"
-            : modelGenStats?.LastSuccessUtc is not null ? "Verified"
-            : "Not verified";
+                ? $"Action Required ({modelGenStats.RecentFailure})"
+            : modelGenStats?.LastSuccessUtc is not null ? "Ready"
+            : "Not Tested";
 
-        var embeddingReadiness = !profile.IsEnabled ? "Disabled"
-            : profile.AdapterKind == AiAdapterKind.AnthropicNative ? "Unsupported"
-            : string.IsNullOrWhiteSpace(embModel) ? "Model not selected"
+        var embeddingReadiness = !profile.IsEnabled ? "Unavailable"
+            : profile.AdapterKind == AiAdapterKind.AnthropicNative ? "Unavailable"
+            : string.IsNullOrWhiteSpace(embModel) ? "Action Required"
             : usage?.LastEmbeddingFailureUtc is { } embFail && (usage.LastEmbeddingSuccessUtc is null || embFail > usage.LastEmbeddingSuccessUtc.Value)
-                ? "Failed"
-            : usage?.LastEmbeddingSuccessUtc is not null ? "Verified"
-            : "Not verified";
+                ? "Action Required"
+            : usage?.LastEmbeddingSuccessUtc is not null ? "Ready"
+            : "Not Tested";
 
         var hasNativeImgModels = AiModelRecommendationPolicy.FilterNativeImageGenerationModels(profile.AdapterKind, profile.Models).Count > 0;
-        var imageGenReadiness = !profile.IsEnabled ? "Disabled"
-            : !hasNativeImgModels ? "Unsupported / Not configured"
-            : usage?.LastImageSuccessUtc is not null ? "Verified"
-            : "Not verified";
+        var imageGenReadiness = !profile.IsEnabled ? "Unavailable"
+            : !hasNativeImgModels ? "Unavailable"
+            : usage?.LastImageSuccessUtc is not null ? "Ready"
+            : "Not Tested";
 
         var hasVisionModels = profile.Models.Any(m => m.SupportsImageInput);
-        var visionReadiness = !profile.IsEnabled ? "Disabled"
-            : !hasVisionModels ? "Unsupported"
-            : "Available (model-dependent)";
+        var visionReadiness = !profile.IsEnabled ? "Unavailable"
+            : !hasVisionModels ? "Unavailable"
+            : "Ready (model-dependent)";
 
         var statusMsg = !profile.IsEnabled
             ? "Provider connection is disabled."

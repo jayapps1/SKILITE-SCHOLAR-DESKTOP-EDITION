@@ -784,11 +784,22 @@ public sealed class AiProviderProfileAndRoutingService(
                 var p = await GetByIdAsync(assignment.ProviderProfileId, cancellationToken).ConfigureAwait(false);
                 if (p is { IsEnabled: true } && MatchesAccessMethod(p))
                 {
-                    var m = p.Models.FirstOrDefault(x => string.Equals(x.ModelId, assignment.ModelId, StringComparison.OrdinalIgnoreCase));
-                    var tier = m is null
-                        ? AiModelCompatibilityTier.RequiresVerification
-                        : AiModelRecommendationPolicy.ClassifyGeneralGenerationCompatibility(p.AdapterKind, p.ProviderPresetId, m);
-                    return new ResolvedAiRouteDto(p, assignment.ModelId, true, "Independent Assignment", tier);
+                    var isTextGenTask = taskRole is not AiTaskRole.RagEmbeddings and not AiTaskRole.ImageGeneration;
+                    var supportsSysInstr = !isTextGenTask || AiModelRecommendationPolicy.SupportsSystemInstructions(p.AdapterKind, assignment.ModelId);
+                    if (supportsSysInstr)
+                    {
+                        var m = p.Models.FirstOrDefault(x => string.Equals(x.ModelId, assignment.ModelId, StringComparison.OrdinalIgnoreCase));
+                        var tier = m is null
+                            ? AiModelCompatibilityTier.RequiresVerification
+                            : AiModelRecommendationPolicy.ClassifyGeneralGenerationCompatibility(p.AdapterKind, p.ProviderPresetId, m);
+                        return new ResolvedAiRouteDto(p, assignment.ModelId, true, "Independent Assignment", tier);
+                    }
+
+                    // Batch 6A.3 (API-19): Safely reconcile obsolete legacy incompatible task assignment
+                    // (e.g. historical antigravity-preview-05-2026 row) so it inherits GeneralGenerationDefault.
+                    logger.LogInformation(
+                        "Reconciling incompatible legacy assignment {ModelId} for task {TaskRole}; falling back to General Default.",
+                        assignment.ModelId, taskRole);
                 }
             }
         }

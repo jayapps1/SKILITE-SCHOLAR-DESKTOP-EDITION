@@ -163,7 +163,15 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
         _aiConfigChangeNotifier = aiConfigChangeNotifier;
         if (_aiConfigChangeNotifier is not null)
         {
-            _aiConfigChangeNotifier.Changed += (_, _) => _ = RefreshWriterAiStatusAsync();
+            _aiConfigChangeNotifier.Changed += (_, _) =>
+            {
+                // Clear superseded configuration/compatibility errors when AI config updates.
+                if (!IsGeneratingAiDraft && !string.IsNullOrWhiteSpace(AiDraftStatusMessage))
+                {
+                    AiDraftStatusMessage = string.Empty;
+                }
+                _ = RefreshWriterAiStatusAsync();
+            };
         }
         _researchSynchronization = researchSynchronization;
         _writerQuestionnaireWorkflow = questionnaireWorkflow;
@@ -330,21 +338,22 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
             if (_aiProviderHealthService is not null)
             {
                 var summary = await _aiProviderHealthService.GetDashboardAsync(refreshProviderBalances: false);
-                if (effectiveRoute is not null && !summary.IsUsingSkiliteCloudAi)
+                if (summary.IsUsingSkiliteCloudAi)
                 {
-                    var card = summary.PersonalProviders.FirstOrDefault(p => p.ProfileId == effectiveRoute.Profile.Id);
-                    var readiness = card?.GenerationReadiness ?? "Not verified";
-                    WriterAiProviderStatusSummary =
-                        $"AI: {effectiveRoute.Profile.ProviderDisplayName} · {effectiveRoute.ModelId} · {effectiveRoute.RoutingSourceLabel} · {readiness}";
+                    WriterAiProviderStatusSummary = summary.CloudManagedAiEnabled
+                        ? "AI: Skilite Cloud"
+                        : "AI: Skilite Cloud (Setup required)";
+                }
+                else if (effectiveRoute is not null)
+                {
+                    var isLocal = effectiveRoute.Profile.AdapterKind == AiAdapterKind.OllamaLocal;
+                    var prefix = isLocal ? "AI: Local" : $"AI: {effectiveRoute.Profile.ProviderDisplayName}";
+                    var overrideTag = effectiveRoute.IsIndependentAssignment ? " · Custom task" : string.Empty;
+                    WriterAiProviderStatusSummary = $"{prefix} · {effectiveRoute.ModelId}{overrideTag}";
                 }
                 else
                 {
-                    var activeCard = summary.PersonalProviders.FirstOrDefault(p => p.IsDefaultGeneration)
-                        ?? summary.PersonalProviders.FirstOrDefault(p => p.IsEnabled);
-                    var readiness = summary.IsUsingSkiliteCloudAi
-                        ? (summary.CloudManagedAiEnabled ? "Managed Cloud Ready" : "Cloud Setup Needed")
-                        : (activeCard?.GenerationReadiness ?? "Needs setup");
-                    WriterAiProviderStatusSummary = $"AI: {summary.ActiveAccessMethodLabel} · {summary.ActiveGenerationSummary} · {readiness}";
+                    WriterAiProviderStatusSummary = $"AI: {summary.ActiveAccessMethodLabel}";
                 }
 
                 WriterAiWarningMessage = summary.ActiveWarnings.FirstOrDefault()?.Message ?? string.Empty;
@@ -354,7 +363,10 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
 
             if (effectiveRoute is not null)
             {
-                WriterAiProviderStatusSummary = $"AI: {effectiveRoute.Profile.ProviderDisplayName} · {effectiveRoute.ModelId} · {effectiveRoute.RoutingSourceLabel}";
+                var isLocal = effectiveRoute.Profile.AdapterKind == AiAdapterKind.OllamaLocal;
+                var prefix = isLocal ? "AI: Local" : $"AI: {effectiveRoute.Profile.ProviderDisplayName}";
+                var overrideTag = effectiveRoute.IsIndependentAssignment ? " · Custom task" : string.Empty;
+                WriterAiProviderStatusSummary = $"{prefix} · {effectiveRoute.ModelId}{overrideTag}";
                 WriterAiWarningMessage = string.Empty;
                 HasWriterAiWarning = false;
                 return;
@@ -365,21 +377,21 @@ public sealed partial class ResearchWriterViewModel : PageViewModel, IDisposable
                 ?? profiles.FirstOrDefault(p => p.IsEnabled);
             if (gen is null)
             {
-                WriterAiProviderStatusSummary = "AI: Not configured — open Manage AI to connect a provider";
+                WriterAiProviderStatusSummary = "AI: Not connected — open Manage AI";
                 WriterAiWarningMessage = string.Empty;
                 HasWriterAiWarning = false;
                 return;
             }
 
             var model = AiModelRecommendationPolicy.SelectRecommendedGenerationModel(gen.AdapterKind, gen.ProviderPresetId, gen.Models)?.ModelId ?? "Auto";
-            WriterAiProviderStatusSummary = $"AI: {gen.ProviderDisplayName} ({model}) · General Default";
+            WriterAiProviderStatusSummary = $"AI: {gen.ProviderDisplayName} · {model}";
             WriterAiWarningMessage = string.Empty;
             HasWriterAiWarning = false;
         }
         catch (Exception ex)
         {
             _logger.LogDebug(ex, "Unable to refresh compact Writer AI status summary.");
-            WriterAiProviderStatusSummary = "AI: Status unavailable — open Manage AI to check configuration";
+            WriterAiProviderStatusSummary = "AI: Status unavailable — open Manage AI";
             WriterAiWarningMessage = string.Empty;
             HasWriterAiWarning = false;
         }

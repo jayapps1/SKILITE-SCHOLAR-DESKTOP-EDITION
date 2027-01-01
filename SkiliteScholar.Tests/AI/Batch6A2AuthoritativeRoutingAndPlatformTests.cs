@@ -259,15 +259,15 @@ public sealed class Batch6A2AuthoritativeRoutingAndPlatformTests
         await routing.SetAssignmentAsync(new SetAiModelAssignmentRequest(AiTaskRole.GeneralGenerationDefault, gemini.Id, "gemini-2.5-flash"));
 
         var dash = await health.GetDashboardAsync(refreshProviderBalances: false);
-        Assert.Contains("Failed", dash.ActiveGenerationSummary, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Action Required", dash.ActiveGenerationSummary, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("(Healthy)", dash.ActiveGenerationSummary, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("Not verified", dash.ActiveEmbeddingSummary, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Not Tested", dash.ActiveEmbeddingSummary, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("(Healthy)", dash.ActiveEmbeddingSummary, StringComparison.OrdinalIgnoreCase);
 
         // Switch GeneralGenerationDefault to gemini-2.5-pro -> must NOT inherit gemini-2.5-flash's failure!
         await routing.SetAssignmentAsync(new SetAiModelAssignmentRequest(AiTaskRole.GeneralGenerationDefault, gemini.Id, "gemini-2.5-pro"));
         var dashAfterSwitch = await health.GetDashboardAsync(refreshProviderBalances: false);
         Assert.Contains("gemini-2.5-pro", dashAfterSwitch.ActiveGenerationSummary, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("Not verified", dashAfterSwitch.ActiveGenerationSummary, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Not Tested", dashAfterSwitch.ActiveGenerationSummary, StringComparison.OrdinalIgnoreCase);
     }
 }

@@ -402,8 +402,8 @@ public sealed partial class ResearchContextEngine(
 
         var modelId = !string.IsNullOrWhiteSpace(modelOverride)
             ? modelOverride.Trim()
-            : profile.Models.FirstOrDefault(m => m.SupportsTextGeneration)?.ModelId
-              ?? profile.Models.FirstOrDefault()?.ModelId
+            : AiModelRecommendationPolicy.SelectRecommendedGenerationModel(
+                profile.AdapterKind, profile.ProviderPresetId, profile.Models)?.ModelId
               ?? string.Empty;
 
         if (!profile.IsEnabled)

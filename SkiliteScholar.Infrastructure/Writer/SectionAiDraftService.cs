@@ -50,7 +50,8 @@ public sealed partial class SectionAiDraftService(
     IDocumentVersionService? versionService = null,
     IDraftGenerationCheckpointStore? checkpointStore = null,
     ResearchAlignmentService? researchAlignment = null,
-    IWorkspaceStorageService? visualWorkspaceStorage = null) : ISectionAiDraftService
+    IWorkspaceStorageService? visualWorkspaceStorage = null,
+    IAiModelRoutingService? routingService = null) : ISectionAiDraftService
 {
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
 
@@ -2025,18 +2026,40 @@ public sealed partial class SectionAiDraftService(
     {
         try
         {
+            // Batch 6A.3 (API-19): Always consult the authoritative effective-model resolver first
+            // so General Generation Default, Independent Task Assignments, and Access-Method Policy
+            // govern every Writer request — NEVER alphabetical profile.Models.FirstOrDefault!
+            var effectiveRoute = routingService is not null
+                ? await routingService.ResolveEffectiveRouteAsync(AiTaskRole.AiDraftGeneration, request.WorkspaceId, ct).ConfigureAwait(false)
+                : null;
+
+            if (effectiveRoute is not null &&
+                (!request.PreferredProviderProfileId.HasValue || request.PreferredProviderProfileId.Value == effectiveRoute.Profile.Id))
+            {
+                var resolvedModel = !string.IsNullOrWhiteSpace(request.ModelOverride)
+                    ? request.ModelOverride.Trim()
+                    : effectiveRoute.ModelId;
+                return (effectiveRoute.Profile, resolvedModel);
+            }
+
             var profiles = await providerProfileService.ListForCurrentResearcherAsync(ct).ConfigureAwait(false);
             AiProviderProfileDto? chosen = null;
             if (request.PreferredProviderProfileId.HasValue)
             {
                 chosen = profiles.FirstOrDefault(p => p.Id == request.PreferredProviderProfileId.Value && p.IsEnabled);
             }
-            chosen ??= profiles.FirstOrDefault(p => p.IsEnabled && p.IsDefaultGeneration)
+            chosen ??= effectiveRoute?.Profile
+                       ?? profiles.FirstOrDefault(p => p.IsEnabled && p.IsDefaultGeneration)
                        ?? profiles.FirstOrDefault(p => p.IsEnabled);
 
             var modelId = !string.IsNullOrWhiteSpace(request.ModelOverride)
                 ? request.ModelOverride.Trim()
-                : chosen?.Models.FirstOrDefault(m => m.SupportsTextGeneration)?.ModelId;
+                : (chosen is not null && effectiveRoute is not null && chosen.Id == effectiveRoute.Profile.Id
+                    ? effectiveRoute.ModelId
+                    : (chosen is null
+                        ? null
+                        : AiModelRecommendationPolicy.SelectRecommendedGenerationModel(
+                            chosen.AdapterKind, chosen.ProviderPresetId, chosen.Models)?.ModelId));
             return (chosen, modelId);
         }
         catch

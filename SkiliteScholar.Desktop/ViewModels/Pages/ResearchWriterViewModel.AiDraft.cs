@@ -463,7 +463,7 @@ public sealed partial class ResearchWriterViewModel
             RequireCitations: RequireCitationsInDraft,
             TemporaryInstructions: TemporaryDraftInstructions,
             QuickCommand: SelectedQuickCommand,
-            PreferredProviderProfileId: SelectedProviderProfile?.Id,
+            PreferredProviderProfileId: null,
             ModelOverride: string.IsNullOrWhiteSpace(ModelOverrideInput) ? null : ModelOverrideInput.Trim(),
             UserAuthorizedExternalTransmission: AuthorizeExternalTransmission,
             SelectedTextExcerpt: HasCapturedSelectedText ? CapturedSelectedText : null,

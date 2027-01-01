@@ -32,7 +32,8 @@ public sealed class DiagramStudioService(
     IAiProviderProfileService providerProfileService,
     TimeProvider timeProvider,
     ILogger<DiagramStudioService> logger,
-    IProjectEvidenceService? projectEvidence = null) : IDiagramStudioService
+    IProjectEvidenceService? projectEvidence = null,
+    IAiModelRoutingService? routingService = null) : IDiagramStudioService
 {
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web) { PropertyNameCaseInsensitive = true };
 
@@ -407,8 +408,17 @@ public sealed class DiagramStudioService(
         if (!SkiliteScholar.Application.Writer.AcademicWritingPolicy.FitsInputBudget(sys, user, chosen?.MaxRequestTokens ?? 12_000))
             return FailedPreview(request, "The required diagram source and research context exceed the selected input budget. Shorten the instructions/source or choose a larger supported context limit.", utcNow);
 
-        var effectiveModel = !string.IsNullOrWhiteSpace(request.ModelOverride) ? request.ModelOverride.Trim()
-            : chosen?.Models.FirstOrDefault(m => m.SupportsTextGeneration)?.ModelId;
+        var effectiveDiagramRoute = routingService is not null
+            ? await routingService.ResolveEffectiveRouteAsync(AiTaskRole.DiagramGeneration, request.WorkspaceId, ct).ConfigureAwait(false)
+            : null;
+        var effectiveModel = !string.IsNullOrWhiteSpace(request.ModelOverride)
+            ? request.ModelOverride.Trim()
+            : (effectiveDiagramRoute is not null && (chosen is null || effectiveDiagramRoute.Profile.Id == chosen.Id)
+                ? effectiveDiagramRoute.ModelId
+                : (chosen is null
+                    ? null
+                    : AiModelRecommendationPolicy.SelectRecommendedGenerationModel(
+                        chosen.AdapterKind, chosen.ProviderPresetId, chosen.Models)?.ModelId));
         var knownCap = chosen?.Models.FirstOrDefault(m => m.ModelId == effectiveModel)?.MaxOutputTokens;
         var outputLimit = knownCap.HasValue ? Math.Min(1400, knownCap.Value) : 1400;
         if (outputLimit <= 0) return FailedPreview(request, "The selected model has no available diagram output budget.", utcNow);
