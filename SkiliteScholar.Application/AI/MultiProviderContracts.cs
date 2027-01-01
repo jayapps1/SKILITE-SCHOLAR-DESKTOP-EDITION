@@ -262,10 +262,55 @@ public interface IAiCapabilityValidator
     bool AreEmbeddingsCompatible(ExtendedEmbeddingCompatibilityDescriptor existing, ExtendedEmbeddingCompatibilityDescriptor target);
 }
 
+public sealed record ResolvedAiRouteDto(
+    AiProviderProfileDto Profile,
+    string ModelId,
+    bool IsIndependentAssignment,
+    string RoutingSourceLabel,
+    AiModelCompatibilityTier CompatibilityTier,
+    string? CompatibilityWarning = null);
+
+public sealed record AiConfigurationChangedEventArgs(string Reason, DateTime ChangedUtc);
+
+/// <summary>
+/// Lightweight application-wide change notifier so General Settings, Research Writer,
+/// AI Providers, and Health &amp; Usage synchronize automatically whenever AI configuration changes.
+/// </summary>
+public interface IAiConfigurationChangeNotifier
+{
+    event EventHandler<AiConfigurationChangedEventArgs>? Changed;
+    void NotifyChanged(string reason);
+}
+
+public sealed class AiConfigurationChangeNotifier : IAiConfigurationChangeNotifier
+{
+    public event EventHandler<AiConfigurationChangedEventArgs>? Changed;
+
+    public void NotifyChanged(string reason) =>
+        Changed?.Invoke(this, new AiConfigurationChangedEventArgs(reason, DateTime.UtcNow));
+}
+
 public interface IAiModelRoutingService
 {
     Task<IReadOnlyList<AiModelAssignmentDto>> ListAssignmentsAsync(Guid? workspaceId = null, CancellationToken cancellationToken = default);
     Task<AiModelAssignmentDto> SetAssignmentAsync(SetAiModelAssignmentRequest request, CancellationToken cancellationToken = default);
     Task<(AiProviderProfileDto Profile, string ModelId)?> ResolveRouteAsync(AiTaskRole taskRole, Guid? workspaceId = null, CancellationToken cancellationToken = default);
     Task<ExtendedEmbeddingCompatibilityDescriptor?> GetActiveEmbeddingCompatibilityAsync(Guid? workspaceId = null, CancellationToken cancellationToken = default);
+
+    Task DeleteAssignmentAsync(AiTaskRole taskRole, Guid? workspaceId = null, CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
+
+    Task<int> ResetAllIndependentAssignmentsAsync(Guid? workspaceId = null, CancellationToken cancellationToken = default) =>
+        Task.FromResult(0);
+
+    async Task<ResolvedAiRouteDto?> ResolveEffectiveRouteAsync(AiTaskRole taskRole, Guid? workspaceId = null, CancellationToken cancellationToken = default)
+    {
+        var route = await ResolveRouteAsync(taskRole, workspaceId, cancellationToken).ConfigureAwait(false);
+        if (route is null) return null;
+        var model = route.Value.Profile.Models.FirstOrDefault(m => string.Equals(m.ModelId, route.Value.ModelId, StringComparison.OrdinalIgnoreCase));
+        var tier = model is null
+            ? AiModelCompatibilityTier.RequiresVerification
+            : AiModelRecommendationPolicy.ClassifyGeneralGenerationCompatibility(route.Value.Profile.AdapterKind, route.Value.Profile.ProviderPresetId, model);
+        return new ResolvedAiRouteDto(route.Value.Profile, route.Value.ModelId, false, "General Default", tier);
+    }
 }

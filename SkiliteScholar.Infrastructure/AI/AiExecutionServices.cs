@@ -556,16 +556,34 @@ public sealed class AiExecutionService(
                     utcNow);
             }
 
-            resolvedModelId = !string.IsNullOrWhiteSpace(routeOverride.ModelId)
-                ? routeOverride.ModelId.Trim()
-                : profile.Models.FirstOrDefault(m => m.SupportsTextGeneration)?.ModelId
-                  ?? profile.Models.FirstOrDefault()?.ModelId;
+            if (!string.IsNullOrWhiteSpace(routeOverride.ModelId))
+            {
+                resolvedModelId = routeOverride.ModelId.Trim();
+            }
+            else
+            {
+                // Batch 6A.2 (API-11): Never fall back to alphabetical FirstOrDefault on profile.Models!
+                // Consult the authoritative effective-model resolver first so General Generation Default
+                // and Independent Task Assignments always govern requests even when a caller supplies ProviderProfileId.
+                var resolvedForProfile = routingService is not null
+                    ? await routingService.ResolveEffectiveRouteAsync(routeOverride.TaskRole, workspaceId, cancellationToken).ConfigureAwait(false)
+                    : null;
+                if (resolvedForProfile is not null && resolvedForProfile.Profile.Id == profile.Id)
+                {
+                    resolvedModelId = resolvedForProfile.ModelId;
+                }
+                else
+                {
+                    resolvedModelId = AiModelRecommendationPolicy.SelectRecommendedGenerationModel(
+                        profile.AdapterKind, profile.ProviderPresetId, profile.Models)?.ModelId;
+                }
+            }
 
             if (string.IsNullOrWhiteSpace(resolvedModelId))
             {
                 return new AiGenerationResponse(false, requestId, string.Empty, null, null, 0, 0,
                     AiUsageMeasurementKind.Unavailable, null, null, 0, AiErrorCategory.InvalidParameters,
-                    $"No text generation model is configured for \"{profile.ConnectionName}\". Add or discover a model in AI Providers.",
+                    $"No compatible text generation model is configured for \"{profile.ConnectionName}\". Open AI Providers -> General Configuration to select a confirmed compatible model.",
                     utcNow);
             }
         }
@@ -621,6 +639,25 @@ public sealed class AiExecutionService(
             return new AiGenerationResponse(false, requestId, string.Empty, null, null, 0, 0,
                 AiUsageMeasurementKind.Unavailable, null, null, 0, AiErrorCategory.NotConfigured,
                 $"No API key is saved for \"{profile.ConnectionName}\" ({profile.ProviderDisplayName}). Open AI Providers to add your key.",
+                utcNow);
+        }
+
+        // Batch 6A.2 (API-13): Reject models known not to support required system/developer instructions
+        // BEFORE sending a guaranteed HTTP 400 request; never silently substitute another model.
+        if (!string.IsNullOrWhiteSpace(systemInstruction) &&
+            !AiModelRecommendationPolicy.SupportsSystemInstructions(profile.AdapterKind, resolvedModelId))
+        {
+            var suggested = AiModelRecommendationPolicy.FilterConfirmedGenerationModels(profile.AdapterKind, profile.ProviderPresetId, profile.Models)
+                .Take(3)
+                .Select(m => m.ModelId)
+                .ToList();
+            var hint = suggested.Count > 0
+                ? $" Recommended confirmed compatible models on \"{profile.ConnectionName}\": {string.Join(", ", suggested)}."
+                : string.Empty;
+            return new AiGenerationResponse(
+                false, requestId, string.Empty, null, resolvedModelId, 0, 0,
+                AiUsageMeasurementKind.Unavailable, null, null, 0, AiErrorCategory.InvalidParameters,
+                $"Model \"{resolvedModelId}\" on \"{profile.ConnectionName}\" does not support required academic system/developer instructions. Open AI Providers -> General Configuration (or Independent Task Routing) to select a confirmed compatible model.{hint}",
                 utcNow);
         }
 

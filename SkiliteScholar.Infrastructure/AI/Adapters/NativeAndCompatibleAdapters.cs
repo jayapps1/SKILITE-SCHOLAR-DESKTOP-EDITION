@@ -450,41 +450,57 @@ public sealed class GeminiNativeAdapter(
         if (!okUrl) throw new InvalidOperationException(err);
 
         using var http = httpFactory is not null ? httpFactory(timeout) : EndpointSecurityValidator.CreateSafeHttpClient(timeout);
-        using var req = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/models");
-        if (!string.IsNullOrWhiteSpace(credential)) req.Headers.TryAddWithoutValidation("x-goog-api-key", credential.Trim());
-
-        using var resp = await http.SendAsync(req, cancellationToken).ConfigureAwait(false);
-        resp.EnsureSuccessStatusCode();
-
-        using var doc = await resp.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: cancellationToken).ConfigureAwait(false);
         var list = new List<AiModelDefinitionDto>();
-        if (doc?.RootElement.TryGetProperty("models", out var arr) == true)
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string? pageToken = null;
+
+        for (var page = 0; page < 10; page++)
         {
-            foreach (var item in arr.EnumerateArray())
+            var url = string.IsNullOrWhiteSpace(pageToken)
+                ? $"{baseUrl}/models"
+                : $"{baseUrl}/models?pageToken={Uri.EscapeDataString(pageToken)}";
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            if (!string.IsNullOrWhiteSpace(credential)) req.Headers.TryAddWithoutValidation("x-goog-api-key", credential.Trim());
+
+            using var resp = await http.SendAsync(req, cancellationToken).ConfigureAwait(false);
+            resp.EnsureSuccessStatusCode();
+
+            using var doc = await resp.Content.ReadFromJsonAsync<JsonDocument>(cancellationToken: cancellationToken).ConfigureAwait(false);
+            if (doc?.RootElement.TryGetProperty("models", out var arr) == true && arr.ValueKind == JsonValueKind.Array)
             {
-                var rawName = item.TryGetProperty("name", out var n) ? n.GetString() : null;
-                if (string.IsNullOrWhiteSpace(rawName)) continue;
-                var modelId = rawName.StartsWith("models/", StringComparison.OrdinalIgnoreCase) ? rawName["models/".Length..] : rawName;
-                var display = item.TryGetProperty("displayName", out var dn) ? dn.GetString() ?? modelId : modelId;
+                foreach (var item in arr.EnumerateArray())
+                {
+                    var rawName = item.TryGetProperty("name", out var n) ? n.GetString() : null;
+                    if (string.IsNullOrWhiteSpace(rawName)) continue;
+                    var modelId = rawName.StartsWith("models/", StringComparison.OrdinalIgnoreCase) ? rawName["models/".Length..] : rawName;
+                    if (!seen.Add(modelId)) continue;
+                    var display = item.TryGetProperty("displayName", out var dn) ? dn.GetString() ?? modelId : modelId;
 
-                var methods = item.TryGetProperty("supportedGenerationMethods", out var sm) && sm.ValueKind == JsonValueKind.Array
-                    ? sm.EnumerateArray().Select(x => x.GetString() ?? string.Empty).ToHashSet(StringComparer.OrdinalIgnoreCase)
-                    : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    var methods = item.TryGetProperty("supportedGenerationMethods", out var sm) && sm.ValueKind == JsonValueKind.Array
+                        ? sm.EnumerateArray().Select(x => x.GetString() ?? string.Empty).ToHashSet(StringComparer.OrdinalIgnoreCase)
+                        : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-                var supportsGen = methods.Contains("generateContent") &&
-                    !AiModelRecommendationPolicy.IsNonAcademicGenerationModel(AiAdapterKind.GeminiNative, modelId);
-                var supportsEmb = methods.Contains("embedContent");
-                var inLimit = item.TryGetProperty("inputTokenLimit", out var itl) ? itl.GetInt32() : (int?)null;
-                var outLimit = item.TryGetProperty("outputTokenLimit", out var otl) ? otl.GetInt32() : (int?)null;
+                    var supportsGen = methods.Contains("generateContent") &&
+                        !AiModelRecommendationPolicy.IsNonAcademicGenerationModel(modelId);
+                    var supportsEmb = methods.Contains("embedContent");
+                    var inLimit = item.TryGetProperty("inputTokenLimit", out var itl) ? itl.GetInt32() : (int?)null;
+                    var outLimit = item.TryGetProperty("outputTokenLimit", out var otl) ? otl.GetInt32() : (int?)null;
 
-                list.Add(new AiModelDefinitionDto(
-                    Guid.NewGuid(), profile.Id, modelId, display, false, CapabilitiesKnown: true,
-                    SupportsTextGeneration: supportsGen, SupportsEmbeddings: supportsEmb,
-                    SupportsStreaming: supportsGen, SupportsImageInput: supportsGen,
-                    SupportsStructuredOutput: supportsGen, SupportsToolCalling: supportsGen,
-                    MaxContextTokens: inLimit, MaxOutputTokens: outLimit, EmbeddingDimensions: supportsEmb ? 768 : null));
+                    list.Add(new AiModelDefinitionDto(
+                        Guid.NewGuid(), profile.Id, modelId, display, false, CapabilitiesKnown: true,
+                        SupportsTextGeneration: supportsGen, SupportsEmbeddings: supportsEmb,
+                        SupportsStreaming: supportsGen, SupportsImageInput: supportsGen,
+                        SupportsStructuredOutput: supportsGen, SupportsToolCalling: supportsGen,
+                        MaxContextTokens: inLimit, MaxOutputTokens: outLimit, EmbeddingDimensions: supportsEmb ? 768 : null));
+                }
             }
+
+            pageToken = doc?.RootElement.TryGetProperty("nextPageToken", out var nextEl) == true && nextEl.ValueKind == JsonValueKind.String
+                ? nextEl.GetString()
+                : null;
+            if (string.IsNullOrWhiteSpace(pageToken)) break;
         }
+
         return list;
     }
 

@@ -74,16 +74,22 @@ public sealed partial class SettingsViewModel
             var cfg = await _aiConfigService.GetForCurrentResearcherAsync(AiProviderKind.OpenAi);
             ApplyAiConfiguration(cfg);
 
-            // Batch 6A (API-01): Reconcile authoritative multi-provider profiles so configured
-            // personal providers (e.g. Google Gemini, Anthropic, DeepSeek, Ollama) are reflected
-            // accurately rather than displaying legacy OpenAI "Not Configured".
+            // Batch 6A.2 (API-18): Reconcile authoritative General Configuration defaults and health
+            // via IAiModelRoutingService / IAiProviderHealthService — NEVER alphabetical FirstOrDefault!
             if (_aiProfileService is not null)
             {
                 var profiles = await _aiProfileService.ListForCurrentResearcherAsync();
-                var activePersonal = profiles
-                    .Where(p => p.IsEnabled && p.AdapterKind != AiAdapterKind.SkiliteCloudManaged)
-                    .OrderByDescending(p => p.IsDefaultGeneration)
-                    .FirstOrDefault();
+                var genRoute = _aiRoutingService is not null
+                    ? await _aiRoutingService.ResolveEffectiveRouteAsync(AiTaskRole.GeneralGenerationDefault)
+                    : null;
+                var embRoute = _aiRoutingService is not null
+                    ? await _aiRoutingService.ResolveEffectiveRouteAsync(AiTaskRole.GeneralEmbeddingDefault)
+                    : null;
+
+                var activePersonal = genRoute?.Profile
+                    ?? profiles.Where(p => p.IsEnabled && p.AdapterKind != AiAdapterKind.SkiliteCloudManaged)
+                        .OrderByDescending(p => p.IsDefaultGeneration)
+                        .FirstOrDefault();
 
                 if (activePersonal is not null && (activePersonal.HasCredentialConfigured || activePersonal.AdapterKind == AiAdapterKind.OllamaLocal))
                 {
@@ -91,23 +97,44 @@ public sealed partial class SettingsViewModel
                     AiCredentialStatusText = activePersonal.AdapterKind == AiAdapterKind.OllamaLocal
                         ? $"Configured ({activePersonal.ProviderDisplayName} · Local runtime)"
                         : $"Configured ({activePersonal.ProviderDisplayName} · {activePersonal.MaskedCredentialHint ?? "••••••••"}) — Encrypted via Windows DPAPI";
-                    AiConnectionStatusLabel = FormatConnectionStatus(activePersonal.LastConnectionStatus);
-                    AiConnectionStatusDetail = string.IsNullOrWhiteSpace(activePersonal.LastConnectionMessage)
-                        ? $"{activePersonal.ConnectionName} saved locally. Run Test Connection in AI Providers to verify."
-                        : activePersonal.LastConnectionMessage;
-                    var genModel = activePersonal.Models.FirstOrDefault(m => m.SupportsTextGeneration)?.ModelId;
+
+                    var genModel = genRoute?.ModelId
+                        ?? AiModelRecommendationPolicy.SelectRecommendedGenerationModel(activePersonal.AdapterKind, activePersonal.ProviderPresetId, activePersonal.Models)?.ModelId;
                     if (!string.IsNullOrWhiteSpace(genModel))
                     {
                         SelectedGenerationModel = genModel;
                         EnsureModelInCollection(AvailableGenerationModels, genModel);
                     }
-                    var embProfile = profiles.FirstOrDefault(p => p.IsEnabled && p.IsDefaultEmbedding && p.AdapterKind != AiAdapterKind.SkiliteCloudManaged)
+
+                    var embProfile = embRoute?.Profile
+                        ?? profiles.FirstOrDefault(p => p.IsEnabled && p.IsDefaultEmbedding && p.AdapterKind != AiAdapterKind.SkiliteCloudManaged)
                         ?? activePersonal;
-                    var embModel = embProfile.Models.FirstOrDefault(m => m.SupportsEmbeddings)?.ModelId;
+                    var embModel = embRoute?.ModelId
+                        ?? AiModelRecommendationPolicy.SelectRecommendedEmbeddingModel(embProfile.AdapterKind, embProfile.Models)?.ModelId;
                     if (!string.IsNullOrWhiteSpace(embModel))
                     {
                         SelectedEmbeddingModel = embModel;
                         EnsureModelInCollection(AvailableEmbeddingModels, embModel);
+                    }
+
+                    if (_aiHealthService is not null)
+                    {
+                        var dash = await _aiHealthService.GetDashboardAsync(refreshProviderBalances: false);
+                        var snap = dash.PersonalProviders.FirstOrDefault(s => s.ProfileId == activePersonal.Id);
+                        AiConnectionStatusLabel = snap is not null
+                            ? $"Connection: {snap.ConnectionReadiness} · Generation: {snap.GenerationReadiness} · Embeddings: {snap.EmbeddingReadiness}"
+                            : FormatConnectionStatus(activePersonal.LastConnectionStatus);
+                        AiConnectionStatusDetail = dash.ActiveWarnings.FirstOrDefault()?.Message
+                            ?? (string.IsNullOrWhiteSpace(activePersonal.LastConnectionMessage)
+                                ? $"{activePersonal.ConnectionName} saved locally. Open AI Providers to test or manage models."
+                                : activePersonal.LastConnectionMessage);
+                    }
+                    else
+                    {
+                        AiConnectionStatusLabel = FormatConnectionStatus(activePersonal.LastConnectionStatus);
+                        AiConnectionStatusDetail = string.IsNullOrWhiteSpace(activePersonal.LastConnectionMessage)
+                            ? $"{activePersonal.ConnectionName} saved locally. Run Test Connection in AI Providers to verify."
+                            : activePersonal.LastConnectionMessage;
                     }
                 }
             }

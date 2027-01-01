@@ -78,7 +78,15 @@ public sealed record AiProviderHealthSnapshotDto(
     IReadOnlyList<AiAllowanceWarningDto> Warnings,
     string ConnectionReadiness = "Not tested",
     string GenerationReadiness = "Not verified",
-    string EmbeddingReadiness = "Not verified");
+    string EmbeddingReadiness = "Not verified",
+    string ImageGenerationReadiness = "Not configured",
+    string VisionReadiness = "Not verified",
+    string? LastUsedModelId = null,
+    int TotalRequests = 0,
+    int SuccessfulRequests = 0,
+    int FailedRequests = 0,
+    int ImageOperationsCount = 0,
+    DateTime? CatalogLastRefreshedUtc = null);
 
 public sealed record AiHealthDashboardSnapshotDto(
     bool IsUsingSkiliteCloudAi,

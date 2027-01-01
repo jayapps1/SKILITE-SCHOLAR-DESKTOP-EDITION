@@ -25,7 +25,8 @@ public sealed class AiProviderHealthService(
     ICloudEntitlementService cloudEntitlementService,
     TimeProvider timeProvider,
     ILogger<AiProviderHealthService> logger,
-    HttpClient? httpClient = null) : IAiProviderHealthService
+    HttpClient? httpClient = null,
+    IAiModelRoutingService? routingService = null) : IAiProviderHealthService
 {
     private static readonly HttpClient SharedHealthClient = new() { Timeout = TimeSpan.FromSeconds(10) };
     private HttpClient Client => httpClient ?? SharedHealthClient;
@@ -50,12 +51,20 @@ public sealed class AiProviderHealthService(
         var personalProfiles = profiles.Where(p => p.AdapterKind != AiAdapterKind.SkiliteCloudManaged).ToList();
 
         var usageByProvider = await LoadLocalUsageSummariesAsync(researcherId, utcNow, cancellationToken).ConfigureAwait(false);
+        var generalGenRoute = routingService is not null
+            ? await routingService.ResolveEffectiveRouteAsync(AiTaskRole.GeneralGenerationDefault, null, cancellationToken).ConfigureAwait(false)
+            : null;
+        var generalEmbRoute = routingService is not null
+            ? await routingService.ResolveEffectiveRouteAsync(AiTaskRole.GeneralEmbeddingDefault, null, cancellationToken).ConfigureAwait(false)
+            : null;
 
         var snapshots = new List<AiProviderHealthSnapshotDto>(personalProfiles.Count);
         foreach (var profile in personalProfiles)
         {
             var balance = await GetOrFetchBalanceAsync(researcherId, profile, refreshProviderBalances, utcNow, cancellationToken).ConfigureAwait(false);
-            var snapshot = BuildProviderSnapshot(researcherId, profile, usageByProvider, balance, effectiveThresholds);
+            var selectedGenForProfile = generalGenRoute?.Profile.Id == profile.Id ? generalGenRoute.ModelId : null;
+            var selectedEmbForProfile = generalEmbRoute?.Profile.Id == profile.Id ? generalEmbRoute.ModelId : null;
+            var snapshot = BuildProviderSnapshot(researcherId, profile, usageByProvider, balance, effectiveThresholds, selectedGenForProfile, selectedEmbForProfile);
             snapshots.Add(snapshot);
         }
 
@@ -112,9 +121,11 @@ public sealed class AiProviderHealthService(
             logger.LogDebug(ex, "Could not query Skilite Cloud status for health dashboard (offline mode preserved).");
         }
 
-        var defaultGen = snapshots.FirstOrDefault(p => p.IsEnabled && p.IsDefaultGeneration)
+        var defaultGen = (generalGenRoute is not null ? snapshots.FirstOrDefault(p => p.ProfileId == generalGenRoute.Profile.Id) : null)
+            ?? snapshots.FirstOrDefault(p => p.IsEnabled && p.IsDefaultGeneration)
             ?? snapshots.FirstOrDefault(p => p.IsEnabled && p.HasCredentials);
-        var defaultEmb = snapshots.FirstOrDefault(p => p.IsEnabled && p.IsDefaultEmbedding)
+        var defaultEmb = (generalEmbRoute is not null ? snapshots.FirstOrDefault(p => p.ProfileId == generalEmbRoute.Profile.Id) : null)
+            ?? snapshots.FirstOrDefault(p => p.IsEnabled && p.IsDefaultEmbedding)
             ?? defaultGen;
 
         var isUsingLocalAi = activeKind == AiProviderKind.Ollama;
@@ -126,16 +137,18 @@ public sealed class AiProviderHealthService(
                     ? $"Personal API ({defaultGen.ProviderDisplayName})"
                     : "Personal API (Not configured)";
 
+        // Batch 6A.2 (API-17): Always report capability-specific readiness (GenerationReadiness / EmbeddingReadiness),
+        // NEVER connection HealthState, so a failed generation or untested embedding never displays "(Healthy)".
         var genSummary = isUsingCloud
             ? (cloudManagedEnabled ? $"Skilite Cloud AI ({cloudPlan})" : "Skilite Cloud AI (Entitlement required)")
             : defaultGen is not null
-                ? $"{defaultGen.ProviderDisplayName} · {defaultGen.SelectedGenerationModel ?? "No model selected"} ({defaultGen.HealthState})"
+                ? $"{defaultGen.ProviderDisplayName} · {defaultGen.SelectedGenerationModel ?? "No model selected"} ({defaultGen.GenerationReadiness})"
                 : "No enabled personal generation provider configured";
 
         var embSummary = isUsingCloud
             ? (cloudManagedEnabled ? $"Skilite Cloud AI Embeddings ({cloudPlan})" : "Skilite Cloud AI Embeddings (Entitlement required)")
             : defaultEmb is not null
-                ? $"{defaultEmb.ProviderDisplayName} · {defaultEmb.SelectedEmbeddingModel ?? "No embedding model selected"} ({defaultEmb.HealthState})"
+                ? $"{defaultEmb.ProviderDisplayName} · {defaultEmb.SelectedEmbeddingModel ?? "No embedding model selected"} ({defaultEmb.EmbeddingReadiness})"
                 : "No enabled personal embedding provider configured";
 
         return new AiHealthDashboardSnapshotDto(
@@ -273,7 +286,9 @@ public sealed class AiProviderHealthService(
         AiProviderProfileDto profile,
         Dictionary<AiProviderKind, LocalUsageBucket> usageByProvider,
         AiProviderBalanceSnapshotDto balance,
-        AiWarningThresholdOptions thresholds)
+        AiWarningThresholdOptions thresholds,
+        string? explicitSelectedGenModel = null,
+        string? explicitSelectedEmbModel = null)
     {
         var kind = MapAdapterToProviderKind(profile.AdapterKind);
         usageByProvider.TryGetValue(kind, out var usage);
@@ -283,8 +298,12 @@ public sealed class AiProviderHealthService(
             (profile.LastConnectionStatus == AiConnectionStatus.ConnectionSuccessful ||
              (usage?.LastSuccessUtc is not null && profile.LastConnectionStatus != AiConnectionStatus.AuthenticationFailed));
 
-        var genModel = AiModelRecommendationPolicy.SelectRecommendedGenerationModel(profile.AdapterKind, profile.ProviderPresetId, profile.Models)?.ModelId;
-        var embModel = AiModelRecommendationPolicy.SelectRecommendedEmbeddingModel(profile.AdapterKind, profile.Models)?.ModelId;
+        var genModel = !string.IsNullOrWhiteSpace(explicitSelectedGenModel)
+            ? explicitSelectedGenModel
+            : AiModelRecommendationPolicy.SelectRecommendedGenerationModel(profile.AdapterKind, profile.ProviderPresetId, profile.Models)?.ModelId;
+        var embModel = !string.IsNullOrWhiteSpace(explicitSelectedEmbModel)
+            ? explicitSelectedEmbModel
+            : AiModelRecommendationPolicy.SelectRecommendedEmbeddingModel(profile.AdapterKind, profile.Models)?.ModelId;
         var latency = _latencyCache.TryGetValue((researcherId, profile.Id), out var ms) ? ms : (long?)null;
 
         var connectionReadiness = !profile.IsEnabled ? "Disabled"
@@ -293,18 +312,34 @@ public sealed class AiProviderHealthService(
             : profile.LastConnectionStatus == AiConnectionStatus.NetworkUnavailable ? "Unavailable"
             : "Not tested";
 
+        // Model-scoped generation readiness: changing selected model never inherits an unrelated model's status!
+        var modelGenStats = (!string.IsNullOrWhiteSpace(genModel) && usage?.ByModel.TryGetValue(genModel, out var msRec) == true) ? msRec : null;
         var generationReadiness = !profile.IsEnabled ? "Disabled"
             : string.IsNullOrWhiteSpace(genModel) ? "Model not selected"
-            : usage?.LastFailureUtc is { } failUtc && (usage.LastSuccessUtc is null || failUtc > usage.LastSuccessUtc.Value)
-                ? $"Last generation failed ({usage.RecentFailure})"
-            : usage?.LastSuccessUtc is not null ? "Verified"
+            : !AiModelRecommendationPolicy.SupportsSystemInstructions(profile.AdapterKind, genModel) ? "Incompatible (no system instructions)"
+            : modelGenStats?.LastFailureUtc is { } failUtc && (modelGenStats.LastSuccessUtc is null || failUtc > modelGenStats.LastSuccessUtc.Value)
+                ? $"Failed ({modelGenStats.RecentFailure})"
+            : modelGenStats?.LastSuccessUtc is not null ? "Verified"
             : "Not verified";
 
         var embeddingReadiness = !profile.IsEnabled ? "Disabled"
             : profile.AdapterKind == AiAdapterKind.AnthropicNative ? "Unsupported"
             : string.IsNullOrWhiteSpace(embModel) ? "Model not selected"
+            : usage?.LastEmbeddingFailureUtc is { } embFail && (usage.LastEmbeddingSuccessUtc is null || embFail > usage.LastEmbeddingSuccessUtc.Value)
+                ? "Failed"
             : usage?.LastEmbeddingSuccessUtc is not null ? "Verified"
             : "Not verified";
+
+        var hasNativeImgModels = AiModelRecommendationPolicy.FilterNativeImageGenerationModels(profile.AdapterKind, profile.Models).Count > 0;
+        var imageGenReadiness = !profile.IsEnabled ? "Disabled"
+            : !hasNativeImgModels ? "Unsupported / Not configured"
+            : usage?.LastImageSuccessUtc is not null ? "Verified"
+            : "Not verified";
+
+        var hasVisionModels = profile.Models.Any(m => m.SupportsImageInput);
+        var visionReadiness = !profile.IsEnabled ? "Disabled"
+            : !hasVisionModels ? "Unsupported"
+            : "Available (model-dependent)";
 
         var statusMsg = !profile.IsEnabled
             ? "Provider connection is disabled."
@@ -333,9 +368,9 @@ public sealed class AiProviderHealthService(
             IsVerified: isVerified,
             LastHealthCheckUtc: profile.LastTestedUtc,
             LastSuccessfulConnectionUtc: profile.LastConnectionStatus == AiConnectionStatus.ConnectionSuccessful ? profile.LastTestedUtc : null,
-            LastSuccessfulGenerationUtc: usage?.LastSuccessUtc,
+            LastSuccessfulGenerationUtc: modelGenStats?.LastSuccessUtc ?? usage?.LastSuccessUtc,
             LastLatencyMs: latency,
-            RecentFailureCategory: usage?.RecentFailure ?? AiErrorCategory.None,
+            RecentFailureCategory: modelGenStats?.RecentFailure ?? usage?.RecentFailure ?? AiErrorCategory.None,
             Balance: balance,
             LocalTodayRequests: usage?.TodayRequests ?? 0,
             LocalDailyRequestLimit: profile.DailyRequestLimit,
@@ -346,7 +381,15 @@ public sealed class AiProviderHealthService(
             Warnings: [],
             ConnectionReadiness: connectionReadiness,
             GenerationReadiness: generationReadiness,
-            EmbeddingReadiness: embeddingReadiness);
+            EmbeddingReadiness: embeddingReadiness,
+            ImageGenerationReadiness: imageGenReadiness,
+            VisionReadiness: visionReadiness,
+            LastUsedModelId: usage?.LastUsedModelId,
+            TotalRequests: usage?.TotalRequests ?? 0,
+            SuccessfulRequests: usage?.SuccessfulRequests ?? 0,
+            FailedRequests: usage?.FailedRequests ?? 0,
+            ImageOperationsCount: usage?.ImageOperationsCount ?? 0,
+            CatalogLastRefreshedUtc: profile.LastTestedUtc);
 
         return draft with { Warnings = EvaluateWarnings(draft, thresholds) };
     }
@@ -499,15 +542,28 @@ public sealed class AiProviderHealthService(
             "No credit limit configured on this OpenRouter key.");
     }
 
+    private sealed record ModelUsageStats(
+        DateTime? LastSuccessUtc,
+        DateTime? LastFailureUtc,
+        AiErrorCategory RecentFailure);
+
     private sealed record LocalUsageBucket(
         int TodayRequests,
+        int TotalRequests,
+        int SuccessfulRequests,
+        int FailedRequests,
+        int ImageOperationsCount,
         int MonthInputTokens,
         int MonthOutputTokens,
         decimal? MonthEstimatedSpendUsd,
         DateTime? LastSuccessUtc,
         DateTime? LastFailureUtc,
         DateTime? LastEmbeddingSuccessUtc,
-        AiErrorCategory RecentFailure);
+        DateTime? LastEmbeddingFailureUtc,
+        DateTime? LastImageSuccessUtc,
+        string? LastUsedModelId,
+        AiErrorCategory RecentFailure,
+        Dictionary<string, ModelUsageStats> ByModel);
 
     private async Task<Dictionary<AiProviderKind, LocalUsageBucket>> LoadLocalUsageSummariesAsync(
         Guid researcherId, DateTime utcNow, CancellationToken ct)
@@ -526,6 +582,10 @@ public sealed class AiProviderHealthService(
         foreach (var group in records.GroupBy(r => r.ProviderKind))
         {
             var today = group.Count(r => r.CreatedUtc >= todayStart);
+            var total = group.Count();
+            var okCount = group.Count(r => r.Succeeded);
+            var failCount = total - okCount;
+            var imgCount = group.Count(r => r.OperationType == AiOperationType.ImageGeneration);
             var inTok = group.Sum(r => r.InputTokens);
             var outTok = group.Sum(r => r.OutputTokens);
             var spendRecords = group.Where(r => r.EstimatedCostUsd.HasValue).ToList();
@@ -533,8 +593,26 @@ public sealed class AiProviderHealthService(
             var lastSuccess = group.FirstOrDefault(r => r.Succeeded && r.OperationType == AiOperationType.TextGeneration)?.CreatedUtc;
             var lastFailureRec = group.FirstOrDefault(r => !r.Succeeded && r.OperationType == AiOperationType.TextGeneration);
             var lastEmbSuccess = group.FirstOrDefault(r => r.Succeeded && r.OperationType == AiOperationType.EmbeddingGeneration)?.CreatedUtc;
+            var lastEmbFail = group.FirstOrDefault(r => !r.Succeeded && r.OperationType == AiOperationType.EmbeddingGeneration)?.CreatedUtc;
+            var lastImgSuccess = group.FirstOrDefault(r => r.Succeeded && r.OperationType == AiOperationType.ImageGeneration)?.CreatedUtc;
+            var lastUsedModel = group.FirstOrDefault(r => !string.IsNullOrWhiteSpace(r.ReturnedModelId ?? r.RequestedModelId)) is { } lastRec
+                ? (lastRec.ReturnedModelId ?? lastRec.RequestedModelId)
+                : null;
             var recentFailure = lastFailureRec?.ErrorCategory ?? group.FirstOrDefault(r => !r.Succeeded)?.ErrorCategory ?? AiErrorCategory.None;
-            result[group.Key] = new LocalUsageBucket(today, inTok, outTok, spend, lastSuccess, lastFailureRec?.CreatedUtc, lastEmbSuccess, recentFailure);
+
+            var byModel = new Dictionary<string, ModelUsageStats>(StringComparer.OrdinalIgnoreCase);
+            foreach (var mg in group.Where(r => r.OperationType == AiOperationType.TextGeneration && !string.IsNullOrWhiteSpace(r.RequestedModelId))
+                                    .GroupBy(r => r.RequestedModelId!, StringComparer.OrdinalIgnoreCase))
+            {
+                var mSucc = mg.FirstOrDefault(r => r.Succeeded)?.CreatedUtc;
+                var mFail = mg.FirstOrDefault(r => !r.Succeeded);
+                byModel[mg.Key] = new ModelUsageStats(mSucc, mFail?.CreatedUtc, mFail?.ErrorCategory ?? AiErrorCategory.None);
+            }
+
+            result[group.Key] = new LocalUsageBucket(
+                today, total, okCount, failCount, imgCount, inTok, outTok, spend,
+                lastSuccess, lastFailureRec?.CreatedUtc, lastEmbSuccess, lastEmbFail, lastImgSuccess,
+                lastUsedModel, recentFailure, byModel);
         }
 
         return result;

@@ -30,7 +30,16 @@ public enum AiTaskRole
     LiteratureReview = 6,
     ResearchMethodology = 7,
     TechnicalDocumentation = 8,
-    ManuscriptReview = 9
+    ManuscriptReview = 9,
+    ImageGeneration = 10,
+    GeneralGenerationDefault = 11,
+    GeneralEmbeddingDefault = 12,
+    ResearchPlanning = 13,
+    QuestionnaireGeneration = 14,
+    ResearchAnalysisAssistance = 15,
+    DiagramRefinement = 16,
+    QuestionnaireMappingAssistance = 17,
+    CitationAssistance = 18
 }
 
 /// <summary>

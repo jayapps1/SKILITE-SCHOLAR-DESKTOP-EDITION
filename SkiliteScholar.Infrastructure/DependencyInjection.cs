@@ -172,11 +172,15 @@ public static class DependencyInjection
         services.AddSingleton<IAiProviderAdapter, OllamaLocalAdapter>();
         services.AddSingleton<IAiProviderAdapter, SkiliteCloudManagedAdapter>();
         services.AddSingleton<IAiProviderFactory, AiProviderFactory>();
+        services.AddSingleton<IAiConfigurationChangeNotifier, AiConfigurationChangeNotifier>();
         services.AddSingleton<AiProviderProfileAndRoutingService>();
         services.AddSingleton<IAiProviderProfileService>(sp => sp.GetRequiredService<AiProviderProfileAndRoutingService>());
         services.AddSingleton<IAiModelDiscoveryService>(sp => sp.GetRequiredService<AiProviderProfileAndRoutingService>());
         services.AddSingleton<IAiModelRoutingService>(sp => sp.GetRequiredService<AiProviderProfileAndRoutingService>());
         services.AddSingleton<IAiProviderHealthService, AiProviderHealthService>();
+        services.AddSingleton<IAiImageGenerationAdapter, OpenAiImageGenerationAdapter>();
+        services.AddSingleton<IAiImageGenerationAdapter, GeminiImageGenerationAdapter>();
+        services.AddSingleton<IAiImageGenerationService, AiImageGenerationService>();
         services.AddSingleton<IAiProviderConfigurationService, AiProviderConfigurationService>();
         services.AddSingleton<IAiModelCatalogService, AiModelCatalogService>();
         services.AddSingleton<AiUsageAndPolicyService>();

@@ -42,6 +42,8 @@ public sealed partial class SettingsViewModel : PageViewModel
     private readonly IJavaPlatformLinkService? _javaPlatformLinkService;
     private readonly IAiProviderProfileService? _aiProfileService;
     private readonly IAiProviderHealthService? _aiHealthService;
+    private readonly IAiModelRoutingService? _aiRoutingService;
+    private readonly IAiConfigurationChangeNotifier? _aiConfigChangeNotifier;
     private readonly INavigationService _navigationService;
     private readonly IFolderLauncher _folderLauncher;
     private readonly IDialogService _dialogService;
@@ -75,13 +77,21 @@ public sealed partial class SettingsViewModel : PageViewModel
         IGoogleOAuthService? googleOAuthService = null,
         IJavaPlatformLinkService? javaPlatformLinkService = null,
         IAiProviderProfileService? aiProfileService = null,
-        IAiProviderHealthService? aiHealthService = null)
+        IAiProviderHealthService? aiHealthService = null,
+        IAiModelRoutingService? aiRoutingService = null,
+        IAiConfigurationChangeNotifier? aiConfigChangeNotifier = null)
         : base(AppRoutes.Settings)
     {
         _googleOAuthService = googleOAuthService;
         _javaPlatformLinkService = javaPlatformLinkService;
         _aiProfileService = aiProfileService;
         _aiHealthService = aiHealthService;
+        _aiRoutingService = aiRoutingService;
+        _aiConfigChangeNotifier = aiConfigChangeNotifier;
+        if (_aiConfigChangeNotifier is not null)
+        {
+            _aiConfigChangeNotifier.Changed += (_, _) => _ = LoadAiSettingsAndUsageAsync();
+        }
         _settingsService = settingsService;
         _memoryCacheService = memoryCacheService;
         _diskCacheService = diskCacheService;

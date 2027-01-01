@@ -123,6 +123,13 @@ public sealed class AiCapabilityValidator : IAiCapabilityValidator
                 return new CapabilityValidationResult(false, $"Model \"{model.ModelId}\" is marked as not supporting embeddings.");
             }
         }
+        else if (taskRole == AiTaskRole.ImageGeneration)
+        {
+            if (model is not null && !AiModelRecommendationPolicy.SupportsNativeImageGeneration(profile.AdapterKind, model))
+            {
+                return new CapabilityValidationResult(false, $"Model \"{model.ModelId}\" does not support native image generation. Select an image-generation model (e.g. gpt-image-1, dall-e-3, imagen-3.0) instead of a text or vision-only model.");
+            }
+        }
         else if (taskRole == AiTaskRole.MultimodalAnalysis)
         {
             if (model is { CapabilitiesKnown: true, SupportsImageInput: false })
@@ -132,6 +139,10 @@ public sealed class AiCapabilityValidator : IAiCapabilityValidator
         }
         else
         {
+            if (model is not null && AiModelRecommendationPolicy.ClassifyGeneralGenerationCompatibility(profile.AdapterKind, profile.ProviderPresetId, model) == AiModelCompatibilityTier.Unsupported)
+            {
+                return new CapabilityValidationResult(false, $"Model \"{model.ModelId}\" is not a compatible text-generation model.");
+            }
             if (model is { CapabilitiesKnown: true, SupportsTextGeneration: false })
             {
                 return new CapabilityValidationResult(false, $"Model \"{model.ModelId}\" is marked as not supporting text generation.");
@@ -170,7 +181,8 @@ public sealed class AiProviderProfileAndRoutingService(
     IAiCapabilityValidator capabilityValidator,
     TimeProvider timeProvider,
     ILogger<AiProviderProfileAndRoutingService> logger,
-    IAiProviderConfigurationService? legacyConfigService = null)
+    IAiProviderConfigurationService? legacyConfigService = null,
+    IAiConfigurationChangeNotifier? configChangeNotifier = null)
     : IAiProviderProfileService, IAiModelDiscoveryService, IAiModelRoutingService
 {
     public async Task<IReadOnlyList<AiProviderProfileDto>> ListForCurrentResearcherAsync(CancellationToken cancellationToken = default)
@@ -690,11 +702,53 @@ public sealed class AiProviderProfileAndRoutingService(
         existing.ProviderConfigurationRevision = profile.ConfigurationRevision;
         existing.UpdatedUtc = utcNow;
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        configChangeNotifier?.NotifyChanged($"Updated assignment for {AiTaskRoleCatalog.GetDisplayName(request.TaskRole)}");
 
         return new AiModelAssignmentDto(existing.Id, existing.TaskRole, existing.WorkspaceId, profile.Id, profile.ConnectionName, profile.ProviderDisplayName, profile.AdapterKind, existing.ModelId, existing.ProviderConfigurationRevision, utcNow);
     }
 
+    public async Task DeleteAssignmentAsync(AiTaskRole taskRole, Guid? workspaceId = null, CancellationToken cancellationToken = default)
+    {
+        var researcherId = EnsureAuthenticatedResearcher();
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var existing = await db.AiModelAssignments
+            .Where(a => a.ResearcherId == researcherId && a.WorkspaceId == workspaceId && a.TaskRole == taskRole)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (existing.Count > 0)
+        {
+            db.AiModelAssignments.RemoveRange(existing);
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            configChangeNotifier?.NotifyChanged($"Reset {AiTaskRoleCatalog.GetDisplayName(taskRole)} to General Default");
+        }
+    }
+
+    public async Task<int> ResetAllIndependentAssignmentsAsync(Guid? workspaceId = null, CancellationToken cancellationToken = default)
+    {
+        var researcherId = EnsureAuthenticatedResearcher();
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var rows = await db.AiModelAssignments
+            .Where(a => a.ResearcherId == researcherId &&
+                        a.WorkspaceId == workspaceId &&
+                        a.TaskRole != AiTaskRole.GeneralGenerationDefault &&
+                        a.TaskRole != AiTaskRole.GeneralEmbeddingDefault)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (rows.Count == 0) return 0;
+
+        db.AiModelAssignments.RemoveRange(rows);
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        configChangeNotifier?.NotifyChanged($"Reset {rows.Count} independent task assignment(s) to General Defaults");
+        return rows.Count;
+    }
+
     public async Task<(AiProviderProfileDto Profile, string ModelId)?> ResolveRouteAsync(AiTaskRole taskRole, Guid? workspaceId = null, CancellationToken cancellationToken = default)
+    {
+        var effective = await ResolveEffectiveRouteAsync(taskRole, workspaceId, cancellationToken).ConfigureAwait(false);
+        return effective is null ? null : (effective.Profile, effective.ModelId);
+    }
+
+    public async Task<ResolvedAiRouteDto?> ResolveEffectiveRouteAsync(AiTaskRole taskRole, Guid? workspaceId = null, CancellationToken cancellationToken = default)
     {
         var researcherId = EnsureAuthenticatedResearcher();
         var activeKind = legacyConfigService is not null
@@ -710,40 +764,96 @@ public sealed class AiProviderProfileAndRoutingService(
 
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
+        // 1. Check explicit independent task assignment (workspace-scoped, then account-scoped).
         AiModelAssignment? assignment = null;
-        if (workspaceId.HasValue)
+        if (!AiTaskRoleCatalog.IsGeneralDefaultSlot(taskRole))
         {
-            assignment = await db.AiModelAssignments.AsNoTracking()
-                .FirstOrDefaultAsync(a => a.ResearcherId == researcherId && a.WorkspaceId == workspaceId && a.TaskRole == taskRole, cancellationToken)
+            if (workspaceId.HasValue)
+            {
+                assignment = await db.AiModelAssignments.AsNoTracking()
+                    .FirstOrDefaultAsync(a => a.ResearcherId == researcherId && a.WorkspaceId == workspaceId && a.TaskRole == taskRole, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
+            assignment ??= await db.AiModelAssignments.AsNoTracking()
+                .FirstOrDefaultAsync(a => a.ResearcherId == researcherId && a.WorkspaceId == null && a.TaskRole == taskRole, cancellationToken)
                 .ConfigureAwait(false);
+
+            if (assignment is not null)
+            {
+                var p = await GetByIdAsync(assignment.ProviderProfileId, cancellationToken).ConfigureAwait(false);
+                if (p is { IsEnabled: true } && MatchesAccessMethod(p))
+                {
+                    var m = p.Models.FirstOrDefault(x => string.Equals(x.ModelId, assignment.ModelId, StringComparison.OrdinalIgnoreCase));
+                    var tier = m is null
+                        ? AiModelCompatibilityTier.RequiresVerification
+                        : AiModelRecommendationPolicy.ClassifyGeneralGenerationCompatibility(p.AdapterKind, p.ProviderPresetId, m);
+                    return new ResolvedAiRouteDto(p, assignment.ModelId, true, "Independent Assignment", tier);
+                }
+            }
         }
 
-        assignment ??= await db.AiModelAssignments.AsNoTracking()
-            .FirstOrDefaultAsync(a => a.ResearcherId == researcherId && a.WorkspaceId == null && a.TaskRole == taskRole, cancellationToken)
-            .ConfigureAwait(false);
-
-        if (assignment is not null)
+        // 2. Check authoritative General Default slot (GeneralEmbeddingDefault vs GeneralGenerationDefault).
+        if (taskRole != AiTaskRole.ImageGeneration)
         {
-            var p = await GetByIdAsync(assignment.ProviderProfileId, cancellationToken).ConfigureAwait(false);
-            if (p is { IsEnabled: true } && MatchesAccessMethod(p)) return (p, assignment.ModelId);
+            var generalSlot = taskRole is AiTaskRole.RagEmbeddings or AiTaskRole.GeneralEmbeddingDefault
+                ? AiTaskRole.GeneralEmbeddingDefault
+                : AiTaskRole.GeneralGenerationDefault;
+
+            var generalAssignment = await db.AiModelAssignments.AsNoTracking()
+                .FirstOrDefaultAsync(a => a.ResearcherId == researcherId && a.WorkspaceId == null && a.TaskRole == generalSlot, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (generalAssignment is not null)
+            {
+                var gp = await GetByIdAsync(generalAssignment.ProviderProfileId, cancellationToken).ConfigureAwait(false);
+                if (gp is { IsEnabled: true } && MatchesAccessMethod(gp))
+                {
+                    var gm = gp.Models.FirstOrDefault(x => string.Equals(x.ModelId, generalAssignment.ModelId, StringComparison.OrdinalIgnoreCase));
+                    var tier = gm is null
+                        ? AiModelCompatibilityTier.RequiresVerification
+                        : AiModelRecommendationPolicy.ClassifyGeneralGenerationCompatibility(gp.AdapterKind, gp.ProviderPresetId, gm);
+                    return new ResolvedAiRouteDto(gp, generalAssignment.ModelId, false, "General Default", tier);
+                }
+            }
         }
 
-        // Fall back to explicit default profile strictly within the active access method
-        // (never silently switching Personal API <-> Local AI <-> Skilite Cloud Managed AI!).
+        // 3. Fall back to explicit default profile strictly within the active access method
+        //    using capability-aware confirmed recommendation (never alphabetical FirstOrDefault).
         var profiles = await ListForCurrentResearcherAsync(cancellationToken).ConfigureAwait(false);
         var scopedProfiles = profiles
             .Where(p => p.IsEnabled && MatchesAccessMethod(p))
             .ToList();
 
-        var def = taskRole == AiTaskRole.RagEmbeddings
+        if (taskRole == AiTaskRole.ImageGeneration)
+        {
+            foreach (var imgProfile in scopedProfiles.OrderByDescending(p => p.IsDefaultGeneration))
+            {
+                var imgModel = AiModelRecommendationPolicy.FilterNativeImageGenerationModels(imgProfile.AdapterKind, imgProfile.Models).FirstOrDefault();
+                if (imgModel is not null)
+                {
+                    return new ResolvedAiRouteDto(imgProfile, imgModel.ModelId, false, "General Default (Image)", AiModelCompatibilityTier.ConfirmedCompatible);
+                }
+            }
+            return null;
+        }
+
+        var def = taskRole is AiTaskRole.RagEmbeddings or AiTaskRole.GeneralEmbeddingDefault
             ? scopedProfiles.FirstOrDefault(p => p.IsDefaultEmbedding)
             : scopedProfiles.FirstOrDefault(p => p.IsDefaultGeneration);
         if (def is null) return null;
 
-        var model = taskRole == AiTaskRole.RagEmbeddings
-            ? AiModelRecommendationPolicy.SelectRecommendedEmbeddingModel(def.AdapterKind, def.Models)?.ModelId
-            : AiModelRecommendationPolicy.SelectRecommendedGenerationModel(def.AdapterKind, def.ProviderPresetId, def.Models)?.ModelId;
-        return string.IsNullOrWhiteSpace(model) ? null : (def, model);
+        var selectedModel = taskRole is AiTaskRole.RagEmbeddings or AiTaskRole.GeneralEmbeddingDefault
+            ? AiModelRecommendationPolicy.SelectRecommendedEmbeddingModel(def.AdapterKind, def.Models)
+            : AiModelRecommendationPolicy.SelectRecommendedGenerationModel(def.AdapterKind, def.ProviderPresetId, def.Models);
+
+        if (selectedModel is null || string.IsNullOrWhiteSpace(selectedModel.ModelId)) return null;
+
+        var resolvedTier = taskRole is AiTaskRole.RagEmbeddings or AiTaskRole.GeneralEmbeddingDefault
+            ? AiModelCompatibilityTier.ConfirmedCompatible
+            : AiModelRecommendationPolicy.ClassifyGeneralGenerationCompatibility(def.AdapterKind, def.ProviderPresetId, selectedModel);
+
+        return new ResolvedAiRouteDto(def, selectedModel.ModelId, false, "General Default", resolvedTier);
     }
 
     public async Task<ExtendedEmbeddingCompatibilityDescriptor?> GetActiveEmbeddingCompatibilityAsync(Guid? workspaceId = null, CancellationToken cancellationToken = default)

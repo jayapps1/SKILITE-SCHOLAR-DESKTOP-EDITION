@@ -27,7 +27,8 @@ public enum AiOperationType
     EmbeddingGeneration = 1,
     ModelListing = 2,
     ConnectionTestGeneration = 3,
-    ConnectionTestEmbedding = 4
+    ConnectionTestEmbedding = 4,
+    ImageGeneration = 5
 }
 
 public enum AiErrorCategory
@@ -60,5 +61,6 @@ public enum AiModelCapability
 {
     TextGeneration = 0,
     Embedding = 1,
-    Other = 2
+    Other = 2,
+    ImageGeneration = 3
 }
