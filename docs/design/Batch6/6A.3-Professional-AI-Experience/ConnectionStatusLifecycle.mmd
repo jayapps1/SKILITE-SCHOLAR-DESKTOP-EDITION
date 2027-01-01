@@ -1,0 +1,8 @@
+flowchart LR
+    A[Not Connected] -->|Test Connection| B[Connecting]
+    B -->|Auth & Reachability OK| C[Connected]
+    B -->|Error / Auth Failed| D[Connection Failed]
+    C -->|Disable Provider| E[Disabled]
+    C -->|Text Gen Tested & OK| F[Generation: Ready]
+    C -->|Text Gen Untested| G[Generation: Not Tested]
+    C -->|Text Gen Failed| H[Generation: Action Required]

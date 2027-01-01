@@ -1,0 +1,12 @@
+flowchart TD
+    A[Writer / Assistant / Diagram / Starter Request] --> B[IAiModelRoutingService.ResolveEffectiveRouteAsync]
+    B --> C{Active Access Method}
+    C -->|Skilite Cloud AI| D[Server-Authoritative Managed Cloud Route]
+    C -->|Personal API / Local AI| E{Explicit Valid Task Override?}
+    E -->|Yes| F[Use Custom Provider & Model]
+    E -->|No| G[Use GeneralGenerationDefault / GeneralEmbeddingDefault]
+    G --> H[Never Alphabetical FirstOrDefault]
+    F --> I[Preflight Capability & System-Instruction Check]
+    H --> I
+    D --> I
+    I --> J[Execute Adapter with Exact ModelId & Record Usage]

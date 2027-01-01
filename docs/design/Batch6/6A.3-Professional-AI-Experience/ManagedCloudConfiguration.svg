@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="380" viewBox="0 0 760 380">
+  <rect width="760" height="380" fill="#F8FAFC" rx="10"/>
+  <text x="24" y="34" font-family="Segoe UI, sans-serif" font-size="18" font-weight="600" fill="#0F172A">AI Configuration — Skilite Cloud AI (Managed)</text>
+  <rect x="24" y="50" width="225" height="54" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="40" y="74" font-family="Segoe UI" font-size="13" font-weight="600" fill="#0F172A">Personal API</text>
+  <rect x="266" y="50" width="225" height="54" rx="8" fill="#EFF6FF" stroke="#2563EB" stroke-width="2"/>
+  <text x="282" y="74" font-family="Segoe UI" font-size="13" font-weight="600" fill="#1D4ED8">Skilite Cloud AI (Active)</text>
+  <text x="282" y="92" font-family="Segoe UI" font-size="11" fill="#475569">Managed AI</text>
+  <rect x="508" y="50" width="228" height="54" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="524" y="74" font-family="Segoe UI" font-size="13" font-weight="600" fill="#0F172A">Local AI</text>
+  <rect x="24" y="120" width="712" height="236" rx="10" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="44" y="150" font-family="Segoe UI" font-size="15" font-weight="600" fill="#0F172A">Skilite Cloud AI — Managed AI Research Service</text>
+  <text x="44" y="180" font-family="Segoe UI" font-size="12" fill="#334155">Connection: Connected   |   Account: [Authorised account summary]</text>
+  <text x="44" y="206" font-family="Segoe UI" font-size="12" fill="#334155">Subscription: [Server-verified plan]   |   Available Credits: [Authoritative server balance]</text>
+  <text x="44" y="236" font-family="Segoe UI" font-size="12" font-weight="600" fill="#1D4ED8">AI Management: Automatic — managed by Skilite (no personal API keys or model setup required)</text>
+  <text x="44" y="266" font-family="Segoe UI" font-size="12" fill="#475569">Available Capabilities: Plan-authorised academic writing, research assistant, and embeddings</text>
+  <rect x="44" y="294" width="150" height="32" rx="6" fill="#2563EB"/>
+  <text x="58" y="315" font-family="Segoe UI" font-size="12" font-weight="600" fill="#FFFFFF">Manage Subscription</text>
+  <rect x="208" y="294" width="160" height="32" rx="6" fill="#F1F5F9" stroke="#CBD5E1"/>
+  <text x="224" y="315" font-family="Segoe UI" font-size="12" fill="#0F172A">Refresh Account Status</text>
+</svg>

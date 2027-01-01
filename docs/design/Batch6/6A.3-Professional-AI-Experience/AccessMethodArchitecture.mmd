@@ -1,0 +1,17 @@
+flowchart TD
+    A[Researcher selects AI access method] --> B{Active access method}
+    B --> C[Personal API]
+    B --> D[Skilite Cloud AI]
+    B --> E[Local AI]
+    C --> F[Researcher-owned provider configuration]
+    F --> G[General defaults and optional task overrides]
+    D --> H[Authenticated Skilite Cloud account]
+    H --> I[Server-authorised plan and capabilities]
+    I --> J[Server-managed provider and model routing]
+    E --> K[Local runtime and installed models]
+    K --> L[Local defaults and optional compatible overrides]
+    G --> M[Unified AI request coordinator]
+    J --> M
+    L --> M
+    M --> N[Authorised operation]
+    N --> O[Usage and health synchronization]

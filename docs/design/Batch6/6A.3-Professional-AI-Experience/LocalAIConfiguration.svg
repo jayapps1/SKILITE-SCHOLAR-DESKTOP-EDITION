@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="380" viewBox="0 0 760 380">
+  <rect width="760" height="380" fill="#F8FAFC" rx="10"/>
+  <text x="24" y="34" font-family="Segoe UI, sans-serif" font-size="18" font-weight="600" fill="#0F172A">AI Configuration — Local AI (Ollama)</text>
+  <rect x="24" y="50" width="225" height="54" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="40" y="74" font-family="Segoe UI" font-size="13" font-weight="600" fill="#0F172A">Personal API</text>
+  <rect x="266" y="50" width="225" height="54" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="282" y="74" font-family="Segoe UI" font-size="13" font-weight="600" fill="#0F172A">Skilite Cloud AI</text>
+  <rect x="508" y="50" width="228" height="54" rx="8" fill="#EFF6FF" stroke="#2563EB" stroke-width="2"/>
+  <text x="524" y="74" font-family="Segoe UI" font-size="13" font-weight="600" fill="#1D4ED8">Local AI (Active)</text>
+  <text x="524" y="92" font-family="Segoe UI" font-size="11" fill="#475569">Your computer (Ollama)</text>
+  <rect x="24" y="120" width="712" height="236" rx="10" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="44" y="150" font-family="Segoe UI" font-size="14" font-weight="600" fill="#0F172A">Local AI Configuration (Zero external data transmission)</text>
+  <text x="44" y="180" font-family="Segoe UI" font-size="12" fill="#334155">Runtime: Ollama   |   Connection: [Connected / Not Connected]</text>
+  <text x="44" y="208" font-family="Segoe UI" font-size="12" fill="#334155">Local Server: [ http://localhost:11434 ]   [Connect &amp; Discover Models]</text>
+  <text x="44" y="240" font-family="Segoe UI" font-size="12" fill="#334155">Default Generation Model: [ Discovered installed local models v ]</text>
+  <text x="44" y="268" font-family="Segoe UI" font-size="12" fill="#334155">Default Embedding Model: [ Discovered installed embedding models v ]</text>
+  <rect x="44" y="294" width="150" height="32" rx="6" fill="#2563EB"/>
+  <text x="64" y="315" font-family="Segoe UI" font-size="12" font-weight="600" fill="#FFFFFF">Save Configuration</text>
+</svg>
